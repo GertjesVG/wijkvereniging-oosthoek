@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { BarChart3, Camera, ClipboardList, Download, LogOut, Mail, Map as MapIcon, PenLine, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { BarChart3, ClipboardList, Download, LogOut, Mail, Map as MapIcon, Palette, PenLine, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import type { AdminEventSummary, AdminRegistration } from "../inschrijving/api";
 import { renderConfirmation, repliesInGmail } from "../inschrijving/bevestigingsmail";
 import { registrationNotice, toBrusselsInput } from "../inschrijving/periode";
@@ -753,10 +753,10 @@ function History({ events }: { events: AdminEventSummary[] }) {
 // Vier onderdelen: inschrijvingen met GPS (zoals altijd), de kinderen op de kaart (#kaart), de teksten van de website
 // (#teksten) en de bezoekersstatistieken (#statistieken).
 // Sinterklaasbeheer (#sinterklaas): fasen, afsluiten, jaarplanning en gereden routes.
-type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "fotos" | "routes";
+type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "kleurplaat" | "routes";
 const viewOf = (hash: string): View =>
-  hash === "#fotos"
-    ? "fotos"
+  hash === "#kleurplaat"
+    ? "kleurplaat"
     : hash === "#routes"
     ? "routes"
     : hash === "#teksten"
@@ -837,9 +837,9 @@ function Dashboard({
               <Sparkles size={16} aria-hidden="true" />
               Sinterklaasbeheer
             </a>
-            <a href="#fotos" aria-current={view === "fotos" ? "page" : undefined}>
-              <Camera size={16} aria-hidden="true" />
-              Foto's en kleurplaat
+            <a href="#kleurplaat" aria-current={view === "kleurplaat" ? "page" : undefined}>
+              <Palette size={16} aria-hidden="true" />
+              Kleurplaat en afbeeldingen
             </a>
             <a href="#routes" aria-current={view === "routes" ? "page" : undefined}>
               <RouteIcon size={16} aria-hidden="true" />
@@ -889,7 +889,7 @@ function Dashboard({
         {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
         {view === "statistieken" && <StatsPanel />}
         {view === "sinterklaas" && <SinterklaasPanel events={events} />}
-        {view === "fotos" && <Suspense fallback={<p className="muted">Laden…</p>}><MediaPanel /></Suspense>}
+        {view === "kleurplaat" && <Suspense fallback={<p className="muted">Laden…</p>}><MediaPanel /></Suspense>}
         {view === "routes" && <Suspense fallback={<p className="muted">Gereden routes laden…</p>}><RoutesPanel /></Suspense>}
         {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
         {view === "kaart" &&

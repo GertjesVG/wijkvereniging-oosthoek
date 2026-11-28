@@ -26,7 +26,7 @@ import { useRegistrationStatus } from "./inschrijving/useRegistrationStatus";
 import { ShareCode } from "./ShareCode";
 import { SponsorList } from "./SponsorCards";
 import { Lines, useTexts } from "./teksten";
-import { contestPeriod, useColouring } from "./fotos/siteMedia";
+import { contestPeriod, useColouring } from "./media/siteMedia";
 import { ageLabel, timeOf, useLiveGps, type LiveGpsView } from "./gps/useLiveGps";
 import "./pages.css";
 

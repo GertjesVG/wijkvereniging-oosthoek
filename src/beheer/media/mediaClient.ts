@@ -1,8 +1,11 @@
-// Beheer-API voor foto's, kleurplaten en afbeeldingen (server/media.ts). Fouten als AdminError, zoals in client.ts.
-// Uploads via XMLHttpRequest: alleen zo is de uploadvoortgang te zien. Ze dragen de kop X-Oosthoek-Upload (zie server).
+// Beheer-API voor kleurplaten en afbeeldingen (server/media.ts). Fouten als AdminError, zoals in client.ts.
+// Uploads zijn ruwe bytes per bestand, via XMLHttpRequest: alleen zo is de uploadvoortgang te zien. Ze dragen de kop
+// X-Oosthoek-Upload (zie server).
 import type { ApiError } from "../../inschrijving/api";
-import type { AdminAlbum, AdminColouring, AdminImage, AdminMedia, AdminPhoto, ImageSlot, MediaCount } from "../../fotos/regels";
+import type { AdminColouring, AdminImage, AdminMedia, ImageSlot } from "../../media/regels";
 import { AdminError, api } from "../client";
+import type { Encoded } from "./beeld";
+import type { PreparedColouring } from "./kleurplaat";
 
 const BASE = "/api/beheer/media";
 
@@ -37,12 +40,14 @@ async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   return data as T;
 }
 
-export function upload<T>(path: string, form: FormData, onProgress?: (fraction: number) => void): Promise<T> {
+// Eén bestand als ruwe bytes. Content-Length zet de browser zelf; de server weigert een upload zonder.
+export function upload<T>(path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", BASE + path);
     xhr.withCredentials = true;
     xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.setRequestHeader("X-Oosthoek-Upload", "1");
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
@@ -58,25 +63,43 @@ export function upload<T>(path: string, form: FormData, onProgress?: (fraction: 
       else reject(toError(xhr.status, data));
     };
     xhr.onerror = () => reject(new AdminError(0, "ONBEKEND", "Geen verbinding met de server. Probeer het opnieuw."));
-    xhr.send(form);
+    xhr.send(file);
   });
 }
 
+// Een kleurplaat: eerst de bestanden één voor één (origineel, eventueel A4-pdf, voorbeeld) onder een nieuw upload-id, dan
+// één JSON-aanvraag die ze samenbrengt. Mislukt er iets, dan ruimt de server de al geüploade delen op.
+async function uploadColouring(year: number, c: PreparedColouring, onProgress?: (fraction: number) => void) {
+  const id = crypto.randomUUID();
+  const parts: [string, Blob][] = [["origineel", c.original], ["voorbeeld", c.preview.blob]];
+  if (c.a4) parts.splice(1, 0, ["a4", c.a4]);
+  const total = parts.reduce((sum, [, blob]) => sum + blob.size, 0) || 1;
+  let done = 0;
+  try {
+    for (const [part, blob] of parts) {
+      await upload(`/kleurplaten/delen/${id}/${part}?jaar=${year}`, blob, (f) => onProgress?.((done + f * blob.size) / total));
+      done += blob.size;
+    }
+    return await request<AdminColouring>("POST", "/kleurplaten", {
+      jaar: year,
+      id,
+      naam: c.original.name,
+      breedte: c.preview.width,
+      hoogte: c.preview.height,
+    });
+  } catch (e) {
+    await request("DELETE", `/kleurplaten/delen/${id}?jaar=${year}`).catch(() => {});
+    throw e;
+  }
+}
+
 export const media = {
-  count: () => request<MediaCount>("GET", "/telling"),
   overview: () => request<AdminMedia>("GET", ""),
-  album: (year: number) => request<AdminAlbum>("GET", `/albums/${year}`),
-  patchAlbum: (year: number, patch: { published?: boolean; coverId?: number | null; order?: number[] }) =>
-    request<AdminAlbum>("PATCH", `/albums/${year}`, patch),
-  patchPhoto: (id: number, patch: { published?: boolean; caption?: string | null }) => request<AdminPhoto>("PATCH", `/fotos/${id}`, patch),
-  bulk: (ids: number[], action: "publiceren" | "verbergen" | "verwijderen") =>
-    request<{ ok: true; count: number }>("POST", "/fotos/acties", { ids, action, confirm: action === "verwijderen" ? "VERWIJDEREN" : undefined }),
   patchColouring: (id: number, patch: { published?: boolean; text?: string | null; startsOn?: string | null; endsOn?: string | null }) =>
     request<AdminColouring>("PATCH", `/kleurplaten/${id}`, patch),
   deleteColouring: (id: number) => request<{ id: number }>("DELETE", `/kleurplaten/${id}`),
   deleteImage: (year: number, slot: ImageSlot) => request<{ year: number; slot: ImageSlot }>("DELETE", `/beelden/${year}/${slot}`),
-  uploadPhoto: (year: number, form: FormData, onProgress?: (f: number) => void) => upload<AdminPhoto>(`/albums/${year}/fotos`, form, onProgress),
-  uploadColouring: (form: FormData, onProgress?: (f: number) => void) => upload<AdminColouring>("/kleurplaten", form, onProgress),
-  uploadImage: (year: number, slot: ImageSlot, form: FormData, onProgress?: (f: number) => void) =>
-    upload<AdminImage>(`/beelden/${year}/${slot}`, form, onProgress),
+  uploadColouring,
+  uploadImage: (year: number, slot: ImageSlot, image: Encoded, onProgress?: (f: number) => void) =>
+    upload<AdminImage>(`/beelden/${year}/${slot}?breedte=${image.width}&hoogte=${image.height}`, image.blob, onProgress),
 };

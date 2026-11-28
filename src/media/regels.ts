@@ -1,20 +1,15 @@
-// Fotoalbums, kleurplaten en afbeeldingen per jaar: gedeelde types en regels voor de server (server/media.ts), de
-// website en het beheer. Alleen wisbare TypeScript zonder imports: de Node-tests gebruiken dit bestand rechtstreeks.
+// Kleurplaten en jaarafbeeldingen: gedeelde types en regels voor de server (server/media.ts), de website en het beheer.
+// Alleen wisbare TypeScript zonder imports: de Node-tests gebruiken dit bestand rechtstreeks.
 
-// Grenzen per bestand (bytes). Foto's komen al verkleind uit de browser; het origineel van een kleurplaat niet.
+// Grenzen per bestand (bytes). De opslag (Workers KV, server/opslag.ts) neemt hoogstens 25 MiB per bestand; het origineel van
+// een kleurplaat wordt niet verkleind, de voorvertoning en de jaarafbeeldingen komen al verkleind uit de browser.
 export const LIMITS = {
-  photo: 15 * 1024 * 1024,
-  thumb: 2 * 1024 * 1024,
-  colouring: 30 * 1024 * 1024,
+  colouring: 25 * 1024 * 1024,
   preview: 5 * 1024 * 1024,
   image: 10 * 1024 * 1024,
-  // Hele upload (alle delen samen, met wat ruimte voor de formuliervelden).
-  request: 64 * 1024 * 1024,
 } as const;
 
-// In de browser: lange zijde van de grote foto en van de miniatuur, en de kwaliteit van het opnieuw coderen.
-export const PHOTO_MAX_SIDE = 2560;
-export const THUMB_MAX_SIDE = 640;
+// In de browser: lange zijde van een jaarafbeelding en de kwaliteit van het opnieuw coderen.
 export const IMAGE_MAX_SIDE = 2400;
 export const ENCODE_QUALITY = 0.85;
 
@@ -31,9 +26,7 @@ export function sniffType(bytes: Uint8Array): MediaType | null {
 }
 
 // Welke types elk soort bestand mag hebben.
-export const ALLOWED: Record<"photo" | "thumb" | "colouring" | "a4" | "preview" | "image", readonly MediaType[]> = {
-  photo: ["image/jpeg", "image/webp", "image/png"],
-  thumb: ["image/jpeg", "image/webp", "image/png"],
+export const ALLOWED: Record<"colouring" | "a4" | "preview" | "image", readonly MediaType[]> = {
   colouring: ["application/pdf", "image/png", "image/jpeg"],
   a4: ["application/pdf"],
   preview: ["image/jpeg", "image/webp", "image/png"],
@@ -43,7 +36,12 @@ export const ALLOWED: Record<"photo" | "thumb" | "colouring" | "a4" | "preview" 
 export const extensionOf = (type: MediaType) =>
   ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" })[type];
 
-export const validHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+// Eén kleurplaat-upload bestaat uit drie delen onder één upload-id (een UUID uit de browser).
+export const validUploadId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+export type ColouringPart = "origineel" | "a4" | "voorbeeld";
+export const validPart = (value: unknown): value is ColouringPart => value === "origineel" || value === "a4" || value === "voorbeeld";
+
 export const validYear = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 2000 && value <= 2200;
 export const validSide = (value: unknown): value is number =>
@@ -52,7 +50,7 @@ export const validDay = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)) &&
   new Date(`${value}T12:00:00Z`).toISOString().startsWith(value);
 
-// Onderschrift of wedstrijdtekst: getrimd, zonder stuurtekens; "" = leeg (null); te lang = undefined (fout).
+// Wedstrijdtekst of bestandsnaam: getrimd, zonder stuurtekens; "" = leeg (null); te lang = undefined (fout).
 export function cleanText(value: unknown, max: number): string | null | undefined {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string") return undefined;
@@ -61,37 +59,7 @@ export function cleanText(value: unknown, max: number): string | null | undefine
   return text.length > max ? undefined : text;
 }
 
-// Is een foto voor bezoekers zichtbaar? Alleen een gepubliceerde foto in een gepubliceerd album.
-export const photoVisible = (photo: { published: number | boolean }, album: { published: number | boolean } | null) =>
-  Boolean(album?.published) && Boolean(photo.published);
-
-// De omslagfoto van een album: de gekozen foto als die zichtbaar is, anders de eerste zichtbare.
-export function coverOf<T extends { id: number; published: number | boolean }>(photos: T[], coverId: number | null) {
-  const visible = photos.filter((p) => p.published);
-  return visible.find((p) => p.id === coverId) ?? visible[0] ?? null;
-}
-
-// Een nieuwe volgorde: de opgegeven ids eerst (in die volgorde), daarna de rest zoals ze stonden. Onbekende ids vallen weg.
-export function reorder(current: number[], wanted: number[]) {
-  const known = new Set(current);
-  const first = [...new Set(wanted.filter((id) => known.has(id)))];
-  const taken = new Set(first);
-  return [...first, ...current.filter((id) => !taken.has(id))];
-}
-
 // ---------- Wat de server teruggeeft ----------
-
-export type PublicPhoto = {
-  id: number;
-  src: string;
-  thumb: string;
-  width: number;
-  height: number;
-  thumbWidth: number;
-  thumbHeight: number;
-  caption: string | null;
-};
-export type PublicAlbum = { years: number[]; year: number | null; cover: number | null; photos: PublicPhoto[] };
 
 export type PublicImage = { src: string; width: number; height: number };
 export type PublicColouring = {
@@ -110,13 +78,6 @@ export type SiteMedia = {
   farewell: PublicImage | null;
 };
 
-export type AdminPhoto = PublicPhoto & {
-  published: boolean;
-  originalName: string | null;
-  size: number;
-  createdAt: string;
-};
-export type AdminAlbum = { year: number; published: boolean; coverId: number | null; photos: AdminPhoto[] };
 export type AdminColouring = {
   id: number;
   year: number;
@@ -136,8 +97,8 @@ export type ImageSlot = "hero" | "bedankt";
 export type AdminImage = PublicImage & { year: number; slot: ImageSlot; updatedAt: string };
 export type AdminMedia = {
   years: number[];
-  albums: { year: number; published: boolean; total: number; visible: number }[];
+  // Het evenementjaar dat de website nu toont (null zonder evenementjaren): het beginjaar van het beheerscherm.
+  activeYear: number | null;
   colourings: AdminColouring[];
   images: AdminImage[];
 };
-export type MediaCount = { storage: boolean; year: number | null; visible: number; total: number; albumPublished: boolean };

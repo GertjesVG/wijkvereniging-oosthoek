@@ -221,7 +221,7 @@ export function fillYear(text: string, year: number | null) {
   return text.replaceAll("{jaar}", String(year)).replaceAll("{volgend jaar}", String(year + 1));
 }
 
-// Hetzelfde evenementjaar een jaar later, als concept: alleen de instellingen, nooit inschrijvingen, GPS of foto's.
+// Hetzelfde evenementjaar een jaar later, als concept: alleen de instellingen, nooit inschrijvingen, GPS, kleurplaten of jaarafbeeldingen.
 // Ook het vertrek en de keuze voor een online inschrijving gaan mee (die opent pas na het instellen van de periode).
 export function nextYearDraft(from: EventYear): EventYear {
   const shift = (value: string | null) => (value ? `${Number(value.slice(0, 4)) + 1}${value.slice(4)}` : null);
