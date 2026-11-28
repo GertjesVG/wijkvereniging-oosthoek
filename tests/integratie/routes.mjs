@@ -299,6 +299,27 @@ try {
     assert.equal(res.status, 403);
   });
 
+  await step("de oorspronkelijke metingen zijn alleen-lezen: geen enkele route kan ze wijzigen of verwijderen", async () => {
+    const stand = snapshot();
+    // Er bestaat geen schrijfroute voor metingen; elke poging (andere werkwoorden, andere paden) wordt geweigerd.
+    for (const method of ["DELETE", "PUT", "PATCH"]) {
+      for (const url of ["/api/beheer/routes", "/api/beheer/routes/2026", "/api/beheer/routes/2026/sessies", "/api/beheer/routes/2026/metingen", "/api/beheer/routes/2026/punten", "/api/beheer/routes/2026/plan", "/api/beheer/routes/2026/import"]) {
+        const res = await call(method, url, { confirm: "WISSEN", all: true });
+        assert.ok([404, 405].includes(res.status), `${method} ${url}: ${res.status}`);
+      }
+    }
+    for (const url of ["/api/beheer/routes/2026/metingen", "/api/beheer/routes/2026/punten", "/api/beheer/routes/2026/schoon", "/api/beheer/routes/2026/opschonen"]) {
+      assert.equal((await call("POST", url, { delete: true })).status, 404, url);
+    }
+    // Het plan en de indeling raken alleen hun eigen tabellen, ook met meegestuurde meetgegevens.
+    const sent = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "uitgesloten", points: [], delete: true });
+    assert.equal(sent.status, 200, JSON.stringify(sent.data));
+    await call("POST", "/api/beheer/routes/2027/plan", { action: "save", plan: { lines: [], streets: [], places: [], start: null, note: "", gps_track: [], points: [{ lat: 1, lon: 2 }] }, version: 99 });
+    // Terugzetten van de indeling (de enige schrijfactie hierboven) laat de metingen eveneens ongemoeid.
+    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: null })).status, 200);
+    assert.equal(snapshot(), stand, "de metingen zijn niet veranderd");
+  });
+
   await step("gps_track, gps_track_log en gps_live byte-gelijk na alle acties", async () => {
     assert.equal(snapshot(), before);
   });
