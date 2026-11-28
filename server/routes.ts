@@ -330,10 +330,13 @@ async function planAction(request: Request, db: D1Database, year: number) {
     if (body.confirm !== "PUBLICEREN") return fail(400, "VALIDATIE", "Bevestig de publicatie.");
     if (!current) return fail(404, "NIET_GEVONDEN", `Er is nog geen routeconcept voor ${year}.`);
     if (!sameVersion()) return fail(409, "VERBODEN", "Het concept werd intussen gewijzigd. Bekijk het opnieuw voor u publiceert.");
-    await db
+    const published = await db
       .prepare("UPDATE route_plans SET published_data = data, published_at = ?1 WHERE year = ?2 AND version = ?3")
       .bind(now, year, body.version)
       .run();
+    // Intussen gewijzigd (andere versie): niets gepubliceerd, dus geen 200.
+    if (!published.meta.changes)
+      return fail(409, "VERBODEN", "Het concept werd intussen gewijzigd. Bekijk het opnieuw voor u publiceert.");
     return json(await loadPlan(db, year));
   }
   if (body.action === "unpublish") {

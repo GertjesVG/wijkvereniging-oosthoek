@@ -163,6 +163,16 @@ const toAdminImage = (r: ImageRow): AdminImage => ({
 
 type YearRow = { year: number; title: string; event_date: string | null; season_open: string; closing: string | null; prep_from: string | null; status: "concept" | "gepland" };
 
+// Eigen jaarafbeeldingen (hero, bedankpagina) zijn pas openbaar als hun evenementjaar gepubliceerd ("gepland") is:
+// een beeld voor een conceptjaar blijft verborgen. Zonder tabel event_years: niet openbaar.
+async function yearPublished(db: D1Database, year: number) {
+  try {
+    return Boolean(await db.prepare("SELECT 1 AS n FROM event_years WHERE year = ?1 AND status = 'gepland'").bind(year).first());
+  } catch {
+    return false;
+  }
+}
+
 // Het jaar dat de website nu toont (zelfde planning als server/evenement.ts); null zonder evenementjaren.
 async function activeYear(db: D1Database): Promise<number | null> {
   try {
@@ -200,7 +210,11 @@ async function filePart(form: FormData, field: string, kind: keyof typeof ALLOWE
 }
 
 async function readUpload(request: Request): Promise<FormData | Response> {
-  const length = Number(request.headers.get("Content-Length") ?? "0");
+  // Zonder Content-Length (chunked) zou formData() alles inlezen vóór de grens per bestand: weigeren. Browsers sturen
+  // bij een FormData-upload altijd een Content-Length mee.
+  const header = request.headers.get("Content-Length");
+  const length = header === null ? Number.NaN : Number(header);
+  if (!Number.isFinite(length)) return fail(411, "VALIDATIE", "De upload mist zijn grootte.");
   if (length > LIMITS.request) return fail(413, "VALIDATIE", "De upload is te groot.");
   if (!(request.headers.get("Content-Type") ?? "").startsWith("multipart/form-data"))
     return fail(400, "VALIDATIE", "Verwacht een bestandsupload.");
@@ -669,7 +683,7 @@ async function siteMedia(env: MediaEnv, requested: number | null): Promise<SiteM
     db.prepare("SELECT * FROM media_images WHERE year = ?1").bind(year),
   ]);
   const c = (colourings.results as ColouringRow[])[0];
-  const imageRows = images.results as ImageRow[];
+  const imageRows = (await yearPublished(db, year)) ? (images.results as ImageRow[]) : [];
   const image = (slot: ImageSlot) => {
     const row = imageRows.find((r) => r.slot === slot);
     return row ? publicImage(row) : null;
@@ -760,6 +774,7 @@ export async function handleMediaPublic(request: Request, env: MediaEnv, path: s
       return serveObject(await media.get(c.a4_key), "application/pdf", PUBLIC_CACHE, `Oosthoek-kleurplaat-${c.year}.pdf`);
     }
     if (section === "beeld" && validYear(id) && validSlot(action)) {
+      if (!(await yearPublished(db, id))) return notFound();
       const r = await db.prepare("SELECT * FROM media_images WHERE year = ?1 AND slot = ?2").bind(id, action).first<ImageRow>();
       if (!r) return notFound();
       return serveObject(await media.get(r.file_key), r.file_type, PUBLIC_CACHE);

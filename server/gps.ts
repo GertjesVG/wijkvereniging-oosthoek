@@ -219,7 +219,8 @@ async function logTrack(db: D1Database, sessionSince: string, kind: string, at: 
   try {
     await db
       .prepare("INSERT INTO gps_track_log (event_id, session_since, kind, at, until) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(await gpsEventId(db), sessionSince, kind, at, until)
+      // Het jaar volgt het begin van de sessie: een sessie wordt nooit over twee evenementjaren gesplitst.
+      .bind(await gpsEventId(db, Date.parse(sessionSince) || Date.now()), sessionSince, kind, at, until)
       .run();
   } catch (error) {
     console.error("gps_track_log", errorMessage(error));
@@ -302,7 +303,9 @@ export async function receivePosition(request: Request, env: Env) {
 // verwerken, zodat latere correcties mogelijk blijven.
 async function recordTrack(db: D1Database, parsed: Extract<ParsedLocation, { kind: "fix" }>, now: string, row: GpsRow) {
   try {
-    const eventId = await gpsEventId(db);
+    // Het jaar volgt het begin van de sessie (zoals in logTrack): publiceert de beheerder tijdens een lopende stoet een
+    // volgend jaar, dan blijven alle punten van deze sessie toch bij hetzelfde evenement.
+    const eventId = await gpsEventId(db, Date.parse(row.public_since ?? "") || Date.now());
     const inserted = await db
       .prepare(
         `INSERT OR IGNORE INTO gps_track

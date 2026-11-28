@@ -172,8 +172,13 @@ async function saveYear(request: Request, db: D1Database, year: number) {
     else next.title = title;
   }
   if (Object.hasOwn(body, "eventDate")) {
-    if (body.eventDate === null || body.eventDate === "") next.eventDate = null;
-    else if (!validDay(body.eventDate)) fields.eventDate = "Ongeldige datum.";
+    if (body.eventDate === null || body.eventDate === "") {
+      // Zonder datum bestaat de jaarinschrijving niet meer (registerEventYears): dan zou ze uit het beheer en uit de
+      // automatische wisprocedure verdwijnen. Leegmaken mag dus alleen zolang er geen inschrijvingsevenement is.
+      const exists = await db.prepare("SELECT 1 AS n FROM events WHERE id = ?1").bind(`sinterklaas-${year}`).first();
+      if (exists) fields.eventDate = "Dit jaar heeft al een inschrijvingsevenement; de datum blijft nodig.";
+      else next.eventDate = null;
+    } else if (!validDay(body.eventDate)) fields.eventDate = "Ongeldige datum.";
     else next.eventDate = body.eventDate;
   }
   for (const [key, label] of [["seasonOpen", "seizoensopening"], ["closing", "afsluiting"], ["prepFrom", "voorbereiding"]] as const) {
