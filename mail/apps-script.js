@@ -106,13 +106,18 @@ function sendNewsletter_(props, base, sleutel, job, cache) {
       inline[img.cid] = image_(base, sleutel, img, cache);
     }
     MailApp.sendEmail({ to: job.to, subject: job.subject, body: job.text, htmlBody: job.html, name: job.fromName, inlineImages: inline });
-    var at = new Date().toISOString();
-    props.setProperty(key, at);
-    result.at = at;
   } catch (e) {
     result.ok = false;
     result.error = String((e && e.message) || e).slice(0, 300);
+    return result;
   }
+  // Verstuurd. Een fout bij het onthouden mag dit nooit als "mislukt" melden: dan zou "opnieuw proberen" een tweede
+  // mail sturen. De website registreert de sleutel als aanvaard; het geheugen hier is een extra vangnet.
+  var at = new Date().toISOString();
+  result.at = at;
+  try {
+    props.setProperty(key, at);
+  } catch (e) {}
   return result;
 }
 
