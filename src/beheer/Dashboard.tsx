@@ -10,9 +10,11 @@ import { SinterklaasPanel } from "./SinterklaasPanel";
 import { StatsPanel } from "./StatsPanel";
 import { TextsPanel } from "./TextsPanel";
 import { ErrorNote, formatDay, useAction } from "./ui";
+import { Route as RouteIcon } from "lucide-react";
 
 // Leaflet en de kaart pas laden als het onderdeel "Kinderen op kaart" geopend wordt.
 const MapPanel = lazy(() => import("./MapPanel"));
+const RoutesPanel = lazy(() => import("./routes/RoutesPanel")); // Gereden routes (#routes)
 
 // ---------- Inloggen ----------
 
@@ -750,9 +752,9 @@ function History({ events }: { events: AdminEventSummary[] }) {
 // Vier onderdelen: inschrijvingen met GPS (zoals altijd), de kinderen op de kaart (#kaart), de teksten van de website
 // (#teksten) en de bezoekersstatistieken (#statistieken).
 // Sinterklaasbeheer (#sinterklaas): fasen, afsluiten, jaarplanning en gereden routes.
-type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas";
+type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "routes";
 const viewOf = (hash: string): View =>
-  hash === "#teksten"
+  hash === "#routes" ? "routes" : hash === "#teksten"
     ? "teksten"
     : hash === "#statistieken"
       ? "statistieken"
@@ -830,6 +832,10 @@ function Dashboard({
               <Sparkles size={16} aria-hidden="true" />
               Sinterklaasbeheer
             </a>
+            <a href="#routes" aria-current={view === "routes" ? "page" : undefined}>
+              <RouteIcon size={16} aria-hidden="true" />
+              Gereden routes
+            </a>
             <a href="#inschrijvingen" aria-current={view === "inschrijvingen" ? "page" : undefined}>
               <ClipboardList size={16} aria-hidden="true" />
               Inschrijvingen en GPS
@@ -874,6 +880,7 @@ function Dashboard({
         {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
         {view === "statistieken" && <StatsPanel />}
         {view === "sinterklaas" && <SinterklaasPanel events={events} />}
+        {view === "routes" && <Suspense fallback={<p className="muted">Gereden routes laden…</p>}><RoutesPanel /></Suspense>}
         {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
         {view === "kaart" &&
           (!event ? (
