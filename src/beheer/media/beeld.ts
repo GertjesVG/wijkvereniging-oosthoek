@@ -85,6 +85,12 @@ export async function encode(
   return { blob, width, height };
 }
 
+// SHA-256 van een bestand (hex). Gebruikt door de nieuwsbriefafbeeldingen (src/beheer/communicatie/Editor.tsx).
+export async function sha256(blob: Blob) {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // Een vervangende afbeelding (hero of bedankpagina): in het midden bijgesneden tot de verhouding van de vaste afbeelding.
 export async function prepareImage(file: File, ratio: number) {
   const source = await decode(file);

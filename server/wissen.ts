@@ -40,6 +40,17 @@ export function eraseStatements(db: D1Database, eventId: string, now: string) {
            address_key = NULL, note = NULL, updated_at = ?2 WHERE event_id = ?1`,
       )
       .bind(eventId, now),
+    // Evenementencommunicatie (migratie 0017, server/communicatie.ts): de adressen in de verzendregistraties en de
+    // uitsluitingen van dit evenement. Tellingen en statussen blijven; wat nog wachtte, wordt overgeslagen.
+    db
+      .prepare(
+        `UPDATE comm_recipients SET email = '[gewist]', lease_until = NULL, updated_at = ?2,
+           reason = CASE WHEN status IN ('wachtend', 'in_verwerking') THEN 'Gegevens gewist vóór verzending' ELSE reason END,
+           status = CASE WHEN status IN ('wachtend', 'in_verwerking') THEN 'overgeslagen' ELSE status END
+         WHERE send_id IN (SELECT s.id FROM comm_sends s JOIN comm_newsletters n ON n.id = s.newsletter_id WHERE n.event_id = ?1)`,
+      )
+      .bind(eventId, now),
+    db.prepare("UPDATE comm_exclusions SET email = '[gewist]' WHERE newsletter_id IN (SELECT id FROM comm_newsletters WHERE event_id = ?1)").bind(eventId),
     // De kaartlocaties van de adressen (beheer → "Kinderen op kaart", migratie 0011).
     db.prepare("DELETE FROM address_locations WHERE event_id = ?1").bind(eventId),
     // In dezelfde batch dicht: een gewist evenement kan nooit open blijven, ook niet bij een gelijktijdige wijziging.
