@@ -1,7 +1,7 @@
 // Routekaart als afbeelding (PNG-download en de kaart in de PDF), zelf getekend op een canvas uit de eigen gegevens:
 // de straatligging van de geplande rondrit (route-kaart.json, © OpenStreetMap-bijdragers) en de gemeten route. Geen
 // kaarttegels: zo is de afbeelding scherp op elke grootte en vraagt ze niets aan een tegelserver.
-import { bearing, distance, type LatLon, type Pause, type StreetVisit } from "../../route/analyse";
+import { bearing, distance, distanceLL, type LatLon, type Pause, type StreetVisit } from "../../route/analyse";
 import { departure, links, streets } from "../../gps/routeLagen";
 
 export const COLORS = {
@@ -154,12 +154,18 @@ export function drawMap(ctx: CanvasRenderingContext2D, box: { x: number; y: numb
     halo("Vertrek (gepland)", x + 10 * u, y + 16 * u, 10, COLORS.navy, 700);
     dot(departure.punt, 6 * u, COLORS.navy);
   }
-  if (d.start) {
+  // Start en einde op dezelfde plaats (rondrit): één stip, anders zou de "E" de "S" verbergen.
+  const together = d.start && d.end && distanceLL(d.start, d.end) < 40;
+  if (together && d.start) {
+    dot(d.start, 14 * u, COLORS.navy, "#fff", "S·E", 10);
+    const [x, y] = px(d.start);
+    halo("Start en einde", x + 17 * u, y - 14 * u, 12, COLORS.navy, 700);
+  } else if (d.start) {
     dot(d.start, 13 * u, COLORS.driven, "#fff", "S", 13);
     const [x, y] = px(d.start);
     halo("Start", x + 16 * u, y - 14 * u, 12, COLORS.drivenDark, 700);
   }
-  if (d.end) {
+  if (d.end && !together) {
     dot(d.end, 13 * u, COLORS.navy, "#fff", "E", 13);
     const [x, y] = px(d.end);
     halo("Einde", x + 16 * u, y + 14 * u, 12, COLORS.navy, 700);
@@ -210,7 +216,7 @@ export const legendItems = (d: MapDrawing): LegendItem[] => [
         { label: "Verbinding / aanloop (gepland)", kind: "dash", color: COLORS.navy } as LegendItem,
       ]
     : []),
-  { label: "Start en einde (gemeten)", kind: "badge", color: COLORS.driven, text: "S" },
+  { label: "Start (S) en einde (E), gemeten", kind: "badge", color: COLORS.driven, text: "S" },
   { label: "Middagpauze (pauzeknop)", kind: "badge", color: COLORS.pause, text: "P" },
   { label: "Stilstand van 3 min of meer (afgeleid)", kind: "dot", color: COLORS.stop },
   { label: "GPS-onderbreking (geen lijn getekend)", kind: "ring", color: COLORS.gap },

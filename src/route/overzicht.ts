@@ -47,8 +47,8 @@ export function statRows(a: Analysis): StatRow[] {
     { key: "segmenten", label: "Routesegmenten", value: String(s.segments), kind: "gemeten", note: "Aantal segmenten van de meegetelde sessies; een nieuw segment begint bij de start en na elke pauze." },
     {
       key: "nauwkeurigheid",
-      label: "GPS-nauwkeurigheid",
-      value: acc.median === null ? "onbekend" : `mediaan ${acc.median} m · 90 % ≤ ${acc.p90} m`,
+      label: "GPS-nauwkeurigheid (mediaan)",
+      value: acc.median === null ? "onbekend" : `${acc.median} m (90 % ≤ ${acc.p90} m)`,
       kind: "gemeten",
       note: `Foutmarge volgens de telefoon; ${acc.over} punten boven ${LIMITS.maxAccuracy} m (weggelaten in de opgeschoonde weergave).`,
     },
