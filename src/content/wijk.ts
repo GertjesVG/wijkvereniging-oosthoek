@@ -119,7 +119,7 @@ export const sinterklaas = {
 export const privacyPage = { slug: "privacy", title: "Privacyverklaring – VZW Wijkvereniging Oosthoek" };
 export const privacyHref = (section?: string) => `#/${privacyPage.slug}${section ? `?${section}` : ""}`;
 // Datum van de laatste inhoudelijke wijziging, bovenaan de verklaring. Pas aan bij elke inhoudelijke wijziging.
-export const privacyUpdated = "2026-11-17";
+export const privacyUpdated = "2026-11-28";
 
 // Aantal sponsors van de vereniging, bevestigd door de opdrachtgever (Gert, 17 november 2026). De website toont er
 // sponsors.json.length van; geen namen of redenen vermelden voor wie er niet bij staat.

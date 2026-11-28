@@ -18,6 +18,19 @@ database_name = "oosthoek-inschrijvingen"
 database_id = "2885e43b-710d-4c88-b905-87d7ab91f72f"
 migrations_dir = "migrations"
 
+# Foto's, kleurplaten en afbeeldingen per jaar (server/media.ts) staan in Cloudflare R2, binding "MEDIA". NOG NIET ACTIEF:
+# R2 is in het account niet geactiveerd (besluit Gert: kosten en betaalgegevens). Zonder binding meldt het beheer
+# "Foto-opslag nog niet geactiveerd" en gebruikt de website de vaste kleurplaat en afbeeldingen. Een binding naar een
+# bucket die niet bestaat, kan de publicatie doen mislukken: dit blok pas aanzetten na stap 1-3. Activeren:
+#   1. Dashboard › R2 › R2 activeren (gratis: 10 GB opslag, 1 miljoen schrijf- en 10 miljoen leesbewerkingen per maand).
+#   2. npx wrangler r2 bucket create oosthoek-media --jurisdiction eu
+#   3. npx wrangler d1 migrations apply oosthoek-inschrijvingen --remote   (migratie 0015_media.sql)
+#   4. De vier regels hieronder aanzetten (# weghalen), committen en publiceren.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "oosthoek-media"
+# jurisdiction = "eu"
+
 # Previews van andere takken krijgen bewust geen database: daar kan niemand echt inschrijven.
 [env.preview.vars]
 TURNSTILE_SITE_KEY = ""

@@ -5,9 +5,11 @@ import { sponsorTotal } from "./content/wijk";
 import { ButtonLink, DateTag, FeatureCard } from "./components";
 import { useLiveGps } from "./gps/useLiveGps";
 import { Lines, useTexts } from "./teksten";
+import { useColouring, useYearImage } from "./fotos/siteMedia";
 
 export default function Home() {
   const t = useTexts();
+  const colouring = useColouring();
   // Eén keer kijken of de live GPS loopt; verversen gebeurt alleen op de routepagina.
   const { view } = useLiveGps({ poll: false });
   return (
@@ -92,16 +94,16 @@ export default function Home() {
               </h2>
               <p>{t("sint.home.kleurplaat-tekst")}</p>
               <ButtonLink
-                href={asset(event.downloads.colouring)}
+                href={colouring.download}
                 variant="outline"
-                download="Oosthoek-kleurplaat.pdf"
+                download={colouring.fileName}
                 icon={<Download size={17} aria-hidden="true" />}
               >
                 Download de kleurplaat
               </ButtonLink>
             </div>
             <img
-              src={asset("assets/kleurplaat.webp")}
+              src={colouring.preview}
               alt="De officiële Oosthoek-kleurplaat met Sinterklaas, de huifkar en paarden"
               width="715"
               height="1010"
@@ -137,16 +139,17 @@ export default function Home() {
 
 export function Hero() {
   const t = useTexts();
+  const image = useYearImage("hero");
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-stage">
         <div className="hero-illustration">
           <img
-            src={asset("assets/hero.webp")}
+            src={image?.src ?? asset("assets/hero.webp")}
             alt="Sinterklaas zwaait vanuit een feestelijk verlichte huifkar, getrokken door twee paarden."
             fetchPriority="high"
-            width="1817"
-            height="866"
+            width={image?.width ?? 1817}
+            height={image?.height ?? 866}
           />
         </div>
         <span className="ribbon ribbon-left" aria-hidden="true" />

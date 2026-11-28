@@ -276,8 +276,8 @@ export default function PrivacyPage() {
                 of in een publicatie wil staan.
               </p>
               <p>
-                Op deze website publiceren we geen foto’s van deelnemers, geen tekeningen, geen uitslagen en geen namen
-                van kinderen.
+                Op deze website publiceren we geen tekeningen, geen uitslagen en geen namen van kinderen. Foto’s van een
+                activiteit tonen we alleen in het fotoalbum van de Sinterklaaswebsite, zoals hieronder beschreven.
               </p>
               <p>
                 Deelnemen aan een activiteit betekent niet dat we foto’s, tekeningen, uitslagen, namen of adressen mogen
@@ -285,6 +285,21 @@ export default function PrivacyPage() {
                 de winnaars van een wedstrijd, dan zeggen we vooraf wat we publiceren, waar en op welke grond, en vullen
                 we deze verklaring aan. Bij herkenbare foto’s houden we ook rekening met het recht op afbeelding; bij
                 kinderen zijn we extra voorzichtig.
+              </p>
+              <h3>Fotoalbum van Sinterklaas</h3>
+              <p>
+                Na de Sinterklaasstoet kan het bestuur foto’s van de dag tonen in het fotoalbum op de Sinterklaaswebsite.
+                Een foto verschijnt daar pas nadat het bestuur ze bewust publiceert, en alleen als de vereniging daarvoor
+                toestemming of een andere geldige grond heeft. Nieuwe foto’s zijn eerst nooit zichtbaar.
+              </p>
+              <p>
+                Bij het uploaden worden de foto’s verkleind en opnieuw opgeslagen, zonder de verborgen gegevens uit het
+                fotobestand: geen locatie (GPS), geen toestel en geen tijdstip. De foto’s staan bij Cloudflare (zie{" "}
+                <To id="ontvangers">Met wie delen we gegevens?</To>).
+              </p>
+              <p>
+                Sta jij of je kind op een foto en wil je dat we die weghalen? <To id="contact">Laat het ons weten</To>. We
+                halen de foto dan zo snel mogelijk offline; daarvoor hoef je geen reden te geven.
               </p>
             </Section>
 
@@ -348,7 +363,8 @@ export default function PrivacyPage() {
               <ul>
                 <li>
                   <strong>Cloudflare</strong> host de website en bewaart de inschrijvingen in een database in de Europese
-                  Unie; Cloudflare Turnstile beveiligt het inschrijfformulier.
+                  Unie; Cloudflare Turnstile beveiligt het inschrijfformulier. Ook de foto’s van het fotoalbum staan
+                  bij Cloudflare, in de Europese Unie.
                 </li>
                 <li>
                   <strong>Google</strong> (Google Ireland Limited) levert het gratis Gmail-account van de vereniging. Voor
