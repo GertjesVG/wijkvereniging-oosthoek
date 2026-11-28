@@ -27,7 +27,8 @@ import { handleStatsAdmin } from "./bezoek.ts";
 import { handleMediaAdmin } from "./media.ts";
 import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
-import { deleteByPassed, eraseExpired, eraseStatements } from "./wissen.ts";
+import { handleRetentionAdmin } from "./bewaren.ts";
+import { deleteByPassed, eraseEvent, eraseExpired } from "./wissen.ts";
 import { handleMapAdmin, loadMap, mapKey } from "./locaties.ts";
 import { xlsx, type Sheet } from "./xlsx.ts";
 
@@ -711,7 +712,7 @@ async function erase(request: Request, db: D1Database, eventId: string) {
   const current = await summary(db, eventId);
   if (!current) return fail(404, "NIET_GEVONDEN", "Onbekend evenement.");
   if (current.status !== "closed") return fail(409, "VERBODEN", "Sluit eerst de inschrijvingen.");
-  await db.batch(eraseStatements(db, eventId, nowIso()));
+  await eraseEvent(db, eventId, "handmatig");
   return json(await summary(db, eventId));
 }
 
@@ -743,6 +744,7 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   // Bezoekersstatistieken (server/bezoek.ts).
   if (section === "statistieken") return handleStatsAdmin(request, db, path);
   if (section === "routes") return handleRoutesAdmin(request, db, path); // Gereden routes (server/routes.ts).
+  if (section === "bewaren") return handleRetentionAdmin(request, db, path); // Bewaartermijn en wissen (server/bewaren.ts).
   if (section === "evenementen") {
     await ensureEvents(db);
     await eraseExpired(db);

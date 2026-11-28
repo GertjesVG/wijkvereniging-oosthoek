@@ -5,6 +5,7 @@ import { brusselsToMs, type EventYear, type Phase, type Stage } from "../eveneme
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
 import { PublishedPhotos } from "./media/PublishedPhotos";
+import { BewarenPanel } from "./BewarenPanel";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
 // automatische planning per evenementjaar, afsluiten en heropenen, en de stand van de gereden route.
@@ -568,43 +569,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         ))}
       </section>
 
-      <section className="panel" aria-labelledby="bewaar-title">
-        <h2 id="bewaar-title">
-          <ShieldCheck size={18} aria-hidden="true" /> Bewaren en wissen
-        </h2>
-        <div className="sint-retention">
-          <div>
-            <h3>Blijvende evenementhistoriek</h3>
-            <p className="muted small">Blijft per jaar bewaard; een nieuw jaar, een afsluiting of een publicatie wist niets.</p>
-            <ul>
-              <li>Evenementjaren met datums, vertrek en planning</li>
-              <li>Teksten per jaar en de bedankpagina</li>
-              <li>Werkelijk gereden GPS-routes (per jaar, zonder namen)</li>
-              <li>Aantallen en leeftijden van de ingeschreven kinderen</li>
-              <li>Gepubliceerde foto's en kleurplaten</li>
-            </ul>
-          </div>
-          <div>
-            <h3>Persoonsgegevens met bewaartermijn</h3>
-            <p className="muted small">
-              Namen, e-mailadressen en adressen van inschrijvingen. Op de wisdatum wist de server ze automatisch; met de knop
-              onder Inschrijvingen kan het eerder.
-            </p>
-            <ul>
-              {events
-                .filter((e) => e.id.startsWith("sinterklaas-"))
-                .map((e) => (
-                  <li key={e.id}>
-                    <strong>{e.title}</strong>:{" "}
-                    {e.personalDataErased
-                      ? "persoonsgegevens gewist"
-                      : `${e.registrations} inschrijvingen, gewist op ${dayText(e.deleteBy)}${e.autoErase ? " (automatisch)" : ""}`}
-                  </li>
-                ))}
-            </ul>
-          </div>
-        </div>
-      </section>
+      <BewarenPanel />
 
       <section className="panel" aria-labelledby="routes-title">
         <h2 id="routes-title">Gereden routes</h2>

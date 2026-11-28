@@ -25,6 +25,32 @@ export type AdminEventPhase = {
   log: { at: string; action: string; detail: string | null }[];
 };
 
+// Bewaren en wissen per evenement (server/bewaren.ts).
+export type AdminRetentionEvent = {
+  id: string;
+  title: string;
+  year: number;
+  date: string;
+  status: "open" | "closed";
+  // Vaste editie (2026): wisregel goedgekeurd in de code, niet te wijzigen in het beheer.
+  fixed: boolean;
+  deleteBy: string;
+  proposedDeleteBy: string;
+  autoErase: boolean;
+  deleteByPassed: boolean;
+  personalDataErased: boolean;
+  erasedAt: string | null;
+  // Aantallen persoonsgegevens die er nu nog staan, per soort (sleutels = labels); null na het wissen.
+  counts: Record<string, number> | null;
+};
+export type AdminRetention = {
+  labels: Record<string, string>;
+  events: AdminRetentionEvent[];
+  log: { id: number; at: string; eventId: string; kind: string; detail: Record<string, unknown> | null }[] | null;
+  // false = migratie 0018 ontbreekt: bewaartermijn per jaar en logboek zijn dan nog niet beschikbaar.
+  settings: boolean;
+};
+
 const yearQuery = (year: number | null) => (year === null ? "" : `?jaar=${year}`);
 
 export class AdminError extends Error {
@@ -165,6 +191,9 @@ export const api = {
   sinterklaasAction: (action: SinterklaasAction) => request<AdminEventPhase>("POST", "/api/beheer/sinterklaas", { action }),
   saveYear: (year: number, patch: Partial<Omit<EventYear, "year">>) =>
     request<AdminEventPhase>("PATCH", `/api/beheer/sinterklaas/jaren/${year}`, patch),
+  retention: () => request<AdminRetention>("GET", "/api/beheer/bewaren"),
+  saveRetention: (id: string, patch: { deleteBy?: string; autoErase?: boolean; approved?: boolean }) =>
+    request<AdminRetention>("PATCH", `/api/beheer/bewaren/${enc(id)}`, patch),
   // Teksten van de website: alleen de aangepaste; value null = terug naar de oorspronkelijke tekst.
   stats: () => request<AdminStats>("GET", "/api/beheer/statistieken"),
   // year = de teksten van één evenementjaar (Sinterklaasbeheer); zonder year de algemene teksten.
