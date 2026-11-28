@@ -290,6 +290,32 @@ try {
     assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].n, 1);
   });
 
+  await step("de datum van een jaar met inschrijvingsevenement leegmaken kan niet: de inschrijving blijft in beheer en wisprocedure", async () => {
+    for (const [year, event] of [[2027, "sinterklaas-2027"], [2026, "sinterklaas-2026"]]) {
+      for (const empty of [null, ""]) {
+        const res = await call("PATCH", `/api/beheer/sinterklaas/jaren/${year}`, { eventDate: empty });
+        assert.equal(res.status, 400, `${year} ${JSON.stringify(empty)}: ${JSON.stringify(res.data)}`);
+        assert.ok(res.data.fields.eventDate, "melding bij het veld datum");
+      }
+      assert.notEqual(sql(dir, `SELECT event_date FROM event_years WHERE year = ${year}`)[0].event_date, null, `datum ${year} bewaard`);
+      // De inschrijving staat nog in het beheer, met haar wisdatum (zo ziet de automatische wisprocedure ze ook).
+      const list = await call("GET", "/api/beheer/evenementen");
+      const found = list.data.find((e) => e.id === event);
+      assert.ok(found, `${event} nog in het beheer`);
+      assert.match(found.deleteBy, /^\d{4}-01-31$/);
+    }
+    // Het evenement zelf en de inschrijvingen blijven ongemoeid.
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].n, 1);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id IN ('sinterklaas-2026', 'sinterklaas-2027')")[0].n, 2);
+    // Een jaar zonder inschrijvingsevenement mag de datum wel leegmaken (en weer invullen).
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id = 'sinterklaas-2028'")[0].n, 0);
+    let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2028", { eventDate: "2028-11-25" });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2028", { eventDate: null });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    assert.equal(res.data.years.find((y) => y.year === 2028).eventDate, null);
+  });
+
   await step("GPS per jaar: na goedkeuring van 2027 komen nieuwe punten bij 2027, die van 2026 blijven", async () => {
     // 2027 goedkeuren met een voorbereiding die al begonnen is en een seizoensopening later.
     let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", {
