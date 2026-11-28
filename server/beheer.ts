@@ -25,6 +25,7 @@ import { handleTextsAdmin } from "./teksten.ts";
 import { handleEventAdmin, registerEventYears } from "./evenement.ts";
 import { handleStatsAdmin } from "./bezoek.ts";
 import { handleMediaAdmin } from "./media.ts";
+import { handleCommunicationAdmin } from "./communicatie.ts";
 import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { deleteByPassed, eraseExpired, eraseStatements } from "./wissen.ts";
@@ -724,6 +725,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   const method = request.method;
   // Foto's, kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
   if (path[0] === "media") return handleMediaAdmin(request, env, path);
+  // Evenementencommunicatie (server/communicatie.ts): eigen controle op sessie en herkomst (afbeeldingen zijn ruwe bytes).
+  if (path[0] === "communicatie") return handleCommunicationAdmin(request, env, path);
   if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
   const [section, key, action] = path;
   if (section === "login" && !key && method === "POST") return login(request, env);
