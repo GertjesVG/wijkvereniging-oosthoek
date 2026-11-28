@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CalendarClock, Download, Eye, Lock, PenLine, RotateCcw, ShieldCheck, Unlock, Wand2 } from "lucide-react";
 import type { AdminEventSummary } from "../inschrijving/api";
-import { brusselsToMs, type EventYear, type Phase, type Stage } from "../evenement/fase";
+import { brusselsToMs, withEventDate, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
 import { PublishedPhotos } from "./media/PublishedPhotos";
@@ -234,13 +234,13 @@ function YearForm({
           <input
             type="date"
             value={draft.eventDate ?? ""}
-            onChange={(e) => setDraft({ ...draft, eventDate: e.target.value || null })}
+            onChange={(e) => setDraft(withEventDate(draft, e.target.value || null))}
             disabled={busy}
           />
         </label>
         {field("prepFrom", "Voorbereiding vanaf", "Alleen een aanduiding in het beheer.")}
         {field("seasonOpen", "Seizoensopening", "Vanaf dan de volledige Sinterklaaswebsite.")}
-        {field("closing", "Afsluiting", "Dan de bedankpagina, zodra de live GPS gestopt is.")}
+        {field("closing", "Afsluiting", "Standaard 20.00 uur op de dag van de stoet (volgt de datum zolang je het niet aanpast). Dan de bedankpagina, zodra de live GPS gestopt is.")}
         {settings && (
           <>
             <label className="field">
@@ -275,7 +275,9 @@ function YearForm({
               <small className="muted">
                 {registration
                   ? `Inschrijvingsevenement ${registration.id}: ${registration.registrations} inschrijvingen, ${
-                      registration.period ? "periode ingesteld" : "nog geen periode"
+                      registration.period
+                        ? `inschrijven van ${fmt(registration.period.opensAt)} tot ${fmt(registration.period.closesAt)}`
+                        : "nog geen periode"
                     }. Open- en sluitdatum stelt u in onder Inschrijvingen.`
                   : draft.registration
                     ? draft.eventDate

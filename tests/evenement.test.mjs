@@ -17,6 +17,8 @@ import {
   nextYearDraft,
   overrideUntilFor,
   publicPhase,
+  defaultClosing,
+  withEventDate,
 } from "../src/evenement/fase.ts";
 import {
   isFixedEdition,
@@ -113,6 +115,22 @@ test("gepubliceerd volgend jaar opent vanzelf op de seizoensopening", () => {
   const oct = computePhase(list, auto, at("2027-10-01T00:00"), false);
   assert.equal(oct.show, "site");
   assert.equal(oct.year, 2027);
+});
+
+test("afsluiting volgt standaard de datum van de stoet (20.00 uur), tot ze met de hand is aangepast", () => {
+  const draft = nextYearDraft(y2026);
+  // Standaard seizoensopening 1 oktober en voorbereiding 1 september, zonder datum nog geen afsluiting.
+  assert.deepEqual([draft.seasonOpen, draft.prepFrom, draft.eventDate, draft.closing], ["2027-10-01T00:00", "2027-09-01T00:00", null, null]);
+  assert.equal(defaultClosing("2027-11-27"), "2027-11-27T20:00");
+  const dated = withEventDate(draft, "2027-11-27");
+  assert.equal(dated.closing, "2027-11-27T20:00");
+  // De datum verschuift: de standaard volgt.
+  assert.equal(withEventDate(dated, "2027-11-20").closing, "2027-11-20T20:00");
+  // Met de hand aangepast (21.30 uur): blijft staan.
+  const manual = { ...dated, closing: "2027-11-27T21:30" };
+  assert.equal(withEventDate(manual, "2027-11-20").closing, "2027-11-27T21:30");
+  // Datum leeggemaakt terwijl de afsluiting nog de standaard was: ook die gaat leeg.
+  assert.equal(withEventDate(dated, null).closing, null);
 });
 
 test("bezoekers verversen uiterlijk vlak na de volgende wijziging", () => {

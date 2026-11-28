@@ -276,3 +276,11 @@ export function fillEventText(text: string, year: number | null, date: string | 
   if (!text.includes("{")) return text;
   return fillYear(text, year).replaceAll("{datum}", dayLabel(date) ?? "datum volgt");
 }
+
+// De afsluiting volgt standaard de datum van de stoet: 20.00 uur die dag (Belgische tijd). Ze volgt een nieuwe datum alleen zolang ze
+// leeg is of nog de standaardwaarde van de vorige datum heeft; een met de hand aangepast tijdstip blijft staan.
+export const defaultClosing = (date: string | null) => (date ? `${date}T20:00` : null);
+export function withEventDate(draft: EventYear, date: string | null): EventYear {
+  const follows = !draft.closing || draft.closing === defaultClosing(draft.eventDate);
+  return { ...draft, eventDate: date, closing: follows ? defaultClosing(date) : draft.closing };
+}
