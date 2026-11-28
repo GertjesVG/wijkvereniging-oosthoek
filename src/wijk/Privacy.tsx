@@ -237,6 +237,23 @@ export default function PrivacyPage() {
                 De bevestigingsmail en onze antwoorden lopen via het gratis Gmail-account van de vereniging. Hoe lang we
                 dit alles bewaren, lees je bij <To id="bewaring">Hoe lang bewaren we gegevens?</To>
               </p>
+              {/* VOORSTEL – nog goed te keuren door Gert/bestuur: onderdeel "Evenementencommunicatie" (28-11-2026). */}
+              <h3>Evenementencommunicatie</h3>
+              <p>
+                Het e-mailadres uit je inschrijving gebruiken we alleen voor berichten over dat evenement: de
+                bevestiging, een herinnering, een praktische mededeling, een wijziging of annulering en na afloop een
+                bedankmail. We gebruiken het nooit voor algemene promotie, tenzij je daar apart toestemming voor geeft.
+              </p>
+              <p>
+                We sturen die berichten één voor één, vanaf <MailLink />, via Google (Gmail). De afbeeldingen in die mails
+                staan niet openbaar op onze website.
+              </p>
+              <p>
+                Van elk verstuurd bericht bewaren we het e-mailadres, het tijdstip en de status (bijvoorbeeld verstuurd of
+                mislukt), zodat we kunnen nagaan of het is aangekomen. Dat register wissen we samen met de gegevens van de
+                inschrijving (zie <To id="bewaring">Hoe lang bewaren we gegevens?</To>).
+              </p>
+              <p>Geen berichten meer ontvangen? Antwoord op de mail en laat het ons weten, dan sturen we je niets meer.</p>
               <h3>Kleurwedstrijd</h3>
               <p>
                 Op de tekening die je kind aan Sinterklaas geeft, staan de naam en de leeftijd van het kind. Zo weten we
@@ -275,9 +292,10 @@ export default function PrivacyPage() {
                 We delen graag mooie momenten uit de wijk. Tegelijk begrijpen we dat niet iedereen herkenbaar op een foto
                 of in een publicatie wil staan.
               </p>
+              {/* VOORSTEL – nog goed te keuren door Gert/bestuur: de publieke fotogalerij bestaat niet meer (besluit Gert 28-11-2026), dus ook de tekst erover. */}
               <p>
-                Op deze website publiceren we geen tekeningen, geen uitslagen en geen namen van kinderen. Foto’s van een
-                activiteit tonen we alleen in het fotoalbum van de Sinterklaaswebsite, zoals hieronder beschreven.
+                Op deze website publiceren we geen tekeningen, geen uitslagen, geen namen van kinderen en geen foto’s van
+                activiteiten.
               </p>
               <p>
                 Deelnemen aan een activiteit betekent niet dat we foto’s, tekeningen, uitslagen, namen of adressen mogen
@@ -285,21 +303,6 @@ export default function PrivacyPage() {
                 de winnaars van een wedstrijd, dan zeggen we vooraf wat we publiceren, waar en op welke grond, en vullen
                 we deze verklaring aan. Bij herkenbare foto’s houden we ook rekening met het recht op afbeelding; bij
                 kinderen zijn we extra voorzichtig.
-              </p>
-              <h3>Fotoalbum van Sinterklaas</h3>
-              <p>
-                Na de Sinterklaasstoet kan het bestuur foto’s van de dag tonen in het fotoalbum op de Sinterklaaswebsite.
-                Een foto verschijnt daar pas nadat het bestuur ze bewust publiceert, en alleen als de vereniging daarvoor
-                toestemming of een andere geldige grond heeft. Nieuwe foto’s zijn eerst nooit zichtbaar.
-              </p>
-              <p>
-                Bij het uploaden worden de foto’s verkleind en opnieuw opgeslagen, zonder de verborgen gegevens uit het
-                fotobestand: geen locatie (GPS), geen toestel en geen tijdstip. De foto’s staan bij Cloudflare (zie{" "}
-                <To id="ontvangers">Met wie delen we gegevens?</To>).
-              </p>
-              <p>
-                Sta jij of je kind op een foto en wil je dat we die weghalen? <To id="contact">Laat het ons weten</To>. We
-                halen de foto dan zo snel mogelijk offline; daarvoor hoef je geen reden te geven.
               </p>
             </Section>
 
@@ -363,8 +366,7 @@ export default function PrivacyPage() {
               <ul>
                 <li>
                   <strong>Cloudflare</strong> host de website en bewaart de inschrijvingen in een database in de Europese
-                  Unie; Cloudflare Turnstile beveiligt het inschrijfformulier. Ook de foto’s van het fotoalbum staan
-                  bij Cloudflare, in de Europese Unie.
+                  Unie; Cloudflare Turnstile beveiligt het inschrijfformulier.
                 </li>
                 <li>
                   <strong>Google</strong> (Google Ireland Limited) levert het gratis Gmail-account van de vereniging. Voor
@@ -411,6 +413,14 @@ export default function PrivacyPage() {
                     Op {deleteByLabel} wist de website automatisch de namen van ouders en kinderen, de e-mailadressen,
                     de adressen, de plaatsen op de kaart en de notities uit de database. Mails in Gmail, gedownloade lijsten en papieren kopieën
                     ruimen we apart op, ook uiterlijk die dag.
+                  </dd>
+                </div>
+                {/* VOORSTEL – nog goed te keuren door Gert/bestuur: wisdatum van het verzendregister (voorstel: 31 januari na het evenement). */}
+                <div>
+                  <dt>Register van verstuurde berichten</dt>
+                  <dd>
+                    E-mailadres, tijdstip en status van de berichten over het evenement: we wissen ze op dezelfde dag als de
+                    inschrijving, voor Sinterklaas {event.year} op {deleteByLabel}.
                   </dd>
                 </div>
                 <div>

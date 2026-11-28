@@ -103,7 +103,8 @@ function ColouringPage() {
             Print op A4
           </span>
           <img
-            src={colouring.preview}
+            src={colouring.ready ? colouring.preview : undefined}
+            style={colouring.ready ? undefined : { visibility: "hidden" }}
             alt="Officiële kleurplaat met Sinterklaas in de huifkar, twee paarden en kinderen"
             width="660"
             height="934"

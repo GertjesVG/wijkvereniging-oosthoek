@@ -103,7 +103,8 @@ export default function Home() {
               </ButtonLink>
             </div>
             <img
-              src={colouring.preview}
+              src={colouring.ready ? colouring.preview : undefined}
+              style={colouring.ready ? undefined : { visibility: "hidden" }}
               alt="De officiële Oosthoek-kleurplaat met Sinterklaas, de huifkar en paarden"
               width="715"
               height="1010"
