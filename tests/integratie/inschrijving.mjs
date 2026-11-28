@@ -52,7 +52,7 @@ function replaceOnce(source, from, to) {
 
 // edit past alleen in de kopie src/inschrijving/evenementen.ts aan.
 function prepare(dir, edit = (source) => source) {
-  for (const part of ["functions", "server", "migrations", "wrangler.toml"])
+  for (const part of ["functions", "server", "src", "migrations", "wrangler.toml"])
     cpSync(path.join(repo, part), path.join(dir, part), { recursive: true });
   mkdirSync(path.join(dir, "src/inschrijving"), { recursive: true });
   for (const file of ["api.ts", "evenementen.ts", "periode.ts", "bevestigingsmail.ts"])
@@ -203,7 +203,9 @@ let failed = false;
 try {
   // Fase A: een beslissing nog niet goedgekeurd.
   const dirA = path.join(work, "a");
-  prepare(dirA, (source) => replaceOnce(source, "pendingDecisions: []", 'pendingDecisions: ["testbeslissing"]'));
+  // Alleen de vaste editie 2026 (sinterklaasEdition voor volgende jaren heeft ook "pendingDecisions: []").
+  prepare(dirA, (source) =>
+    replaceOnce(source, "autoErase: true,\n    pendingDecisions: []", 'autoErase: true,\n    pendingDecisions: ["testbeslissing"]'));
   server = await start(dirA, serverVars(1));
   await step("niet goedgekeurd evenement: beheer kan niet openen, publiek blijft dicht", async () => {
     await login();

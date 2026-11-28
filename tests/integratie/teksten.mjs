@@ -21,7 +21,7 @@ const KEY = "sint.praktisch.waar-tekst";
 const stateOf = (dir) => path.join(work, "state", path.basename(dir));
 
 function prepare(dir, { withTextsMigration = true } = {}) {
-  for (const part of ["functions", "server", "migrations", "wrangler.toml"])
+  for (const part of ["functions", "server", "src", "migrations", "wrangler.toml"])
     cpSync(path.join(repo, part), path.join(dir, part), { recursive: true });
   for (const file of ["inschrijving/api.ts", "inschrijving/evenementen.ts", "inschrijving/periode.ts", "inschrijving/bevestigingsmail.ts", "gps/api.ts", "bezoek/paginas.ts", "evenement/fase.ts", "content/event.ts"]) {
     mkdirSync(path.dirname(path.join(dir, "src", file)), { recursive: true });
