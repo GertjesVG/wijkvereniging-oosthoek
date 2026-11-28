@@ -5,6 +5,8 @@
 // 3 november 2026 de gegevens op het perkament gezet (leesbaar in Gmail donker) en de beelden als lichtere JPG.
 // De beelden staan in public/email/ en zijn pas bereikbaar na publicatie op Cloudflare; de gegevens zelf zijn HTML-tekst.
 
+import { registrationEvents } from "./evenementen.ts";
+
 export type ConfirmationTemplate = {
   subject: string;
   // Naam van de afzender zoals de ontvanger die ziet; het adres is altijd het verenigingsaccount.
@@ -78,9 +80,37 @@ export const confirmationTemplates: Record<string, ConfirmationTemplate> = {
   },
 };
 
+// Volgende Sinterklaasedities uit het beheer (src/inschrijving/evenementen.ts, sinterklaasEdition): dezelfde
+// goedgekeurde mail als 2026, met het jaar en de datum van die editie. De beelden blijven dezelfde. Het Gmail-label
+// "<jaar> - Sinterklaas" en zijn filter maakt de vereniging zelf in Gmail.
+const BASE_ID = "sinterklaas-2026";
+const BASE_DATE = "zaterdag 28 november 2026";
+const longDate = (date: string) =>
+  new Intl.DateTimeFormat("nl-BE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${date}T12:00:00Z`),
+  );
+
+export function templateFor(eventId: string): ConfirmationTemplate | null {
+  if (Object.hasOwn(confirmationTemplates, eventId)) return confirmationTemplates[eventId];
+  const match = /^sinterklaas-(\d{4})$/.exec(eventId);
+  const config = match && Object.hasOwn(registrationEvents, eventId) ? registrationEvents[eventId] : null;
+  const base = confirmationTemplates[BASE_ID];
+  if (!match || !config) return null;
+  const year = match[1];
+  const date = longDate(config.date);
+  const swap = (text: string) => text.replaceAll(BASE_DATE, date).replaceAll("Sinterklaas Oosthoek 2026", `Sinterklaas Oosthoek ${year}`);
+  return {
+    subject: swap(base.subject),
+    fromName: base.fromName,
+    html: swap(base.html),
+    text: swap(base.text),
+    gmail: { label: `${year} - Sinterklaas`, subjectFilter: `Sinterklaas Oosthoek ${year}` },
+  };
+}
+
 // Link voor het beheer naar de antwoorden van ouders (Gmail-label van het verenigingsaccount); null = geen label.
 export function repliesInGmail(eventId: string) {
-  const label = confirmationTemplates[eventId]?.gmail?.label;
+  const label = templateFor(eventId)?.gmail?.label;
   return label
     ? `https://mail.google.com/mail/u/?authuser=vzwoosthoek@gmail.com#label/${encodeURIComponent(label).replace(/%20/g, "+")}`
     : null;
@@ -102,7 +132,7 @@ function fill(template: string, reference: string, names: string) {
 
 // null = geen sjabloon voor dit evenement (dan wordt er niets verstuurd).
 export function renderConfirmation(eventId: string, values: ConfirmationValues) {
-  const template = confirmationTemplates[eventId];
+  const template = templateFor(eventId);
   if (!template) return null;
   const names = joinNames(values.childNames);
   return {

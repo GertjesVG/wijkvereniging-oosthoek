@@ -5,6 +5,7 @@
 // De gereden route (migratie 0012) staat apart in gps_track, alleen voor het beheer, en wordt nooit overschreven.
 import type { AdminGps, PublicGps } from "../src/gps/api.ts";
 import { errorMessage, fail, json, nowIso, readJson, sameText, sha256Hex, type Env } from "./basis.ts";
+import { gpsYear, type EventYear } from "../src/evenement/fase.ts";
 
 // Huifkar op wandeltempo: de telefoon meldt zich elke 30 s, bezoekers verversen elke minuut (alleen als de pagina
 // zichtbaar is): de kar rijdt intussen hooguit ±80 m, en het halveert de aanvragen van bezoekers op het gratis plan.
@@ -22,8 +23,36 @@ const HOUR_MS = 3600_000;
 // Een telefoonklok die tot 5 minuten voorloopt telt als "nu"; verder vooruit is onbetrouwbaar.
 const MAX_FUTURE_MS = 5 * 60_000;
 const MIN_TOKEN_LENGTH = 32;
-// Elke routeregistratie hoort bij één evenement; volgend jaar hier het nieuwe evenement zetten.
+// Elke routeregistratie hoort bij één evenement: "sinterklaas-<jaar>" volgt het evenementjaar uit het
+// Sinterklaasbeheer (gpsYear in src/evenement/fase.ts: het laatste gepubliceerde jaar waarvan de voorbereiding
+// begonnen is). Zonder evenementjaren (migratie 0013 ontbreekt), zonder gepubliceerd jaar of bij een fout: dit vaste
+// evenement. Bestaande punten houden altijd hun eigen event_id.
 export const GPS_EVENT_ID = "sinterklaas-2026";
+
+export async function gpsEventId(db: D1Database, nowMs = Date.now()) {
+  try {
+    const { results } = await db
+      .prepare("SELECT year, title, event_date, season_open, closing, prep_from, status FROM event_years")
+      .all<{ year: number; title: string; event_date: string | null; season_open: string; closing: string | null; prep_from: string | null; status: EventYear["status"] }>();
+    const year = gpsYear(
+      results.map((r) => ({
+        year: r.year,
+        title: r.title,
+        eventDate: r.event_date,
+        seasonOpen: r.season_open,
+        closing: r.closing,
+        prepFrom: r.prep_from,
+        status: r.status,
+      })),
+      nowMs,
+    );
+    return year === null ? GPS_EVENT_ID : `sinterklaas-${year}`;
+  } catch (error) {
+    // De GPS mag hierdoor nooit stilvallen.
+    if (!errorMessage(error).includes("no such table")) console.error("gps_event_id", errorMessage(error));
+    return GPS_EVENT_ID;
+  }
+}
 
 export type GpsRow = {
   // Migratie 0012; ontbreken ze (oude database), dan gelden ze als NULL.
@@ -190,7 +219,7 @@ async function logTrack(db: D1Database, sessionSince: string, kind: string, at: 
   try {
     await db
       .prepare("INSERT INTO gps_track_log (event_id, session_since, kind, at, until) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(GPS_EVENT_ID, sessionSince, kind, at, until)
+      .bind(await gpsEventId(db), sessionSince, kind, at, until)
       .run();
   } catch (error) {
     console.error("gps_track_log", errorMessage(error));
@@ -273,6 +302,7 @@ export async function receivePosition(request: Request, env: Env) {
 // verwerken, zodat latere correcties mogelijk blijven.
 async function recordTrack(db: D1Database, parsed: Extract<ParsedLocation, { kind: "fix" }>, now: string, row: GpsRow) {
   try {
+    const eventId = await gpsEventId(db);
     const inserted = await db
       .prepare(
         `INSERT OR IGNORE INTO gps_track
@@ -282,7 +312,7 @@ async function recordTrack(db: D1Database, parsed: Extract<ParsedLocation, { kin
            AND (paused_since IS NULL OR ?2 < paused_since)`,
       )
       .bind(
-        GPS_EVENT_ID,
+        eventId,
         parsed.fixAt,
         parsed.track.lat,
         parsed.track.lon,
@@ -330,8 +360,8 @@ type TrackRow = {
 
 // Stand van de routeregistratie voor het beheer, uit de tellers in gps_live (één rij lezen; het beheer ververst elke
 // 10 s). Na Stop blijft de stand van de laatste sessie staan tot een nieuwe Start.
-function trackSummary(row: GpsRow | null): AdminGps["track"] {
-  const base = { eventId: GPS_EVENT_ID, sessionSince: row?.public_since ?? null };
+function trackSummary(row: GpsRow | null, eventId: string): AdminGps["track"] {
+  const base = { eventId, sessionSince: row?.public_since ?? null };
   if (!hasRouteColumns(row))
     return { ...base, points: 0, segments: 0, lastAt: null, error: "Routeopslag nog niet ingesteld: databasemigratie 0012 ontbreekt." };
   return {
@@ -345,12 +375,13 @@ function trackSummary(row: GpsRow | null): AdminGps["track"] {
 
 // Export van alle gereden routes van het evenement, onbewerkt, per sessie en segment (nooit een lijn over een pauze).
 async function exportTrack(db: D1Database, format: "geojson" | "gpx") {
+  const eventId = await gpsEventId(db);
   const { results } = await db
     .prepare(
       `SELECT session_since, segment_since, fix_at, lat, lon, accuracy, speed, course, altitude FROM gps_track
        WHERE event_id = ?1 ORDER BY session_since, segment_since, fix_at`,
     )
-    .bind(GPS_EVENT_ID)
+    .bind(eventId)
     .all<TrackRow>();
   const segments = new Map<string, TrackRow[]>();
   for (const r of results) {
@@ -361,7 +392,7 @@ async function exportTrack(db: D1Database, format: "geojson" | "gpx") {
   }
   const headers = (type: string, ext: string) => ({
     "Content-Type": type,
-    "Content-Disposition": `attachment; filename="${GPS_EVENT_ID}-gereden-route.${ext}"`,
+    "Content-Disposition": `attachment; filename="${eventId}-gereden-route.${ext}"`,
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
@@ -377,7 +408,7 @@ async function exportTrack(db: D1Database, format: "geojson" | "gpx") {
     const trk = [...sessions.entries()]
       .map(
         ([since, segs]) =>
-          `<trk><name>${esc(`${GPS_EVENT_ID} sessie ${since}`)}</name>${segs
+          `<trk><name>${esc(`${eventId} sessie ${since}`)}</name>${segs
             .map((pts) => `<trkseg>${pts.map(point).join("")}</trkseg>`)
             .join("")}</trk>`,
       )
@@ -389,7 +420,7 @@ async function exportTrack(db: D1Database, format: "geojson" | "gpx") {
     type: "Feature",
     geometry: { type: "LineString", coordinates: pts.map((p) => [p.lon, p.lat]) },
     properties: {
-      event: GPS_EVENT_ID,
+      event: eventId,
       session: pts[0].session_since,
       segment: pts[0].segment_since,
       times: pts.map((p) => p.fix_at),
@@ -449,7 +480,7 @@ export async function handleGpsAdmin(request: Request, env: Env, db: D1Database)
       const format = new URL(request.url).searchParams.get("export");
       if (format === "geojson" || format === "gpx") return await exportTrack(db, format);
       const row = await loadRow(db, nowMs);
-      return json(adminView(row, nowMs, configured(env), trackSummary(row)));
+      return json(adminView(row, nowMs, configured(env), trackSummary(row, await gpsEventId(db))));
     }
     if (request.method !== "POST") return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
     const body = (await readJson(request)) ?? {};
@@ -509,7 +540,7 @@ export async function handleGpsAdmin(request: Request, env: Env, db: D1Database)
       }
     } else return fail(400, "VALIDATIE", "Onbekende actie.");
     const row = await loadRow(db, Date.now());
-    return json(adminView(row, Date.now(), configured(env), trackSummary(row)));
+    return json(adminView(row, Date.now(), configured(env), trackSummary(row, await gpsEventId(db))));
   } catch (error) {
     if (missingTable(error))
       return fail(503, "NIET_GECONFIGUREERD", "Live GPS nog niet ingesteld: de databasemigratie 0006 ontbreekt.");

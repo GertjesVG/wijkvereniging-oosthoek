@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Download, Eye, Lock, PenLine, RotateCcw, Unlock, Wand2 } from "lucide-react";
+import { CalendarClock, Download, Eye, Lock, PenLine, RotateCcw, ShieldCheck, Unlock, Wand2 } from "lucide-react";
 import type { AdminEventSummary } from "../inschrijving/api";
-import type { EventYear, Stage } from "../evenement/fase";
+import { brusselsToMs, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
 
@@ -25,6 +25,95 @@ const short = new Intl.DateTimeFormat("nl-BE", {
   timeZone: "Europe/Brussels",
 });
 const fmt = (iso: string | null) => (iso ? when.format(new Date(iso)) : "–");
+// "2027-10-01T00:00" (Belgische tijd) → "vrijdag 1 oktober 2027 om 00:00".
+const fmtLocal = (local: string | null) => {
+  const ms = brusselsToMs(local);
+  return ms === null ? "nog niet ingesteld" : when.format(new Date(ms));
+};
+const dayText = (day: string | null) =>
+  day
+    ? new Intl.DateTimeFormat("nl-BE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+        new Date(`${day}T12:00:00Z`),
+      )
+    : "nog niet ingesteld";
+
+// ---------- Levenscyclus van een evenementjaar ----------
+// 1 voorbereiden (concept, onzichtbaar) → 2 goedkeuren (gepland) → 3 automatische seizoensopening → 4 afsluiting
+// (wacht op een gestopte live GPS) → 5 buiten seizoen (bedankpagina en fotoalbum).
+type StepState = "klaar" | "nu" | "later";
+type Step = { title: string; detail: string; state: StepState };
+
+function lifecycle(phase: Phase, years: EventYear[]): { year: EventYear | null; steps: Step[] } {
+  const active = years.find((y) => y.year === phase.year) ?? null;
+  // Tijdens het seizoen: het actieve jaar. Daarna: het eerstvolgende jaar (in voorbereiding of gepland), als dat er is.
+  const target = phase.show === "site" ? active : (years.find((y) => y.year > (phase.year ?? 0)) ?? null);
+  const current =
+    phase.show === "site" ? (phase.closingPending ? 4 : 3) : !target ? 5 : target.status === "concept" ? 2 : 3;
+  const state = (n: number): StepState => (n < current ? "klaar" : n === current ? "nu" : "later");
+  const steps: Step[] = [
+    {
+      title: "Nieuw evenement voorbereiden",
+      detail: !target
+        ? "Nog geen volgend evenementjaar aangemaakt"
+        : target.status === "concept"
+          ? `${target.title}: concept, onzichtbaar voor bezoekers`
+          : `${target.title} voorbereid`,
+      state: target ? "klaar" : current === 5 ? "later" : state(1),
+    },
+    {
+      title: "Goedkeuren voor automatische publicatie",
+      detail:
+        target?.status === "gepland"
+          ? "Goedgekeurd: opent vanzelf, zonder nieuwe publicatie"
+          : target
+            ? "Na goedkeuring opent de website vanzelf op de seizoensopening"
+            : "–",
+      state: current === 5 ? "later" : state(2),
+    },
+    {
+      title: "Automatische seizoensopening",
+      detail: !target
+        ? "Standaard 1 oktober, instelbaar per jaar"
+        : `${phase.show === "site" ? "Geopend op " : ""}${fmtLocal(target.seasonOpen)}`,
+      state: current === 5 ? "later" : state(3),
+    },
+    {
+      title: "Afsluiting",
+      detail: target?.closing
+        ? `${fmtLocal(target.closing)}; wacht tot de live GPS gestopt is`
+        : "Standaard de dag van de stoet om 20.00 uur",
+      state: current === 5 ? "later" : state(4),
+    },
+    {
+      title: "Buiten seizoen",
+      detail: phase.show === "bedankt" ? `Nu: bedankpagina en fotoalbum${phase.year ? ` van ${phase.year}` : ""}` : "Bedankpagina en fotoalbum",
+      state: phase.show === "bedankt" ? "nu" : "later",
+    },
+  ];
+  return { year: target, steps };
+}
+
+function Lifecycle({ phase, years }: { phase: Phase; years: EventYear[] }) {
+  const { year, steps } = lifecycle(phase, years);
+  return (
+    <div className="sint-lifecycle">
+      <h3 className="sint-subtitle">Levenscyclus{year ? ` · ${year.title}` : ""}</h3>
+      <ol className="sint-steps">
+        {steps.map((step, i) => (
+          <li key={step.title} className={`sint-step sint-step-${step.state}`} aria-current={step.state === "nu" ? "step" : undefined}>
+            <span className="sint-step-number" aria-hidden="true">
+              {step.state === "klaar" ? "✓" : i + 1}
+            </span>
+            <span>
+              <strong>{step.title}</strong>
+              <small>{step.detail}</small>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 const stageLabels: Record<Stage, string> = {
   seizoen: "Actief Sinterklaasseizoen",
@@ -82,7 +171,19 @@ function Confirm({
   );
 }
 
-function YearForm({ year, busy, onSave }: { year: EventYear; busy: boolean; onSave: (patch: Partial<EventYear>) => void }) {
+function YearForm({
+  year,
+  busy,
+  settings,
+  registration,
+  onSave,
+}: {
+  year: EventYear;
+  busy: boolean;
+  settings: boolean; // migratie 0016: vertrek en inschrijving per jaar
+  registration: AdminEventSummary | undefined;
+  onSave: (patch: Partial<EventYear>) => void;
+}) {
   const [draft, setDraft] = useState(year);
   useEffect(() => setDraft(year), [year]);
   const changed = JSON.stringify(draft) !== JSON.stringify(year);
@@ -109,6 +210,9 @@ function YearForm({ year, busy, onSave }: { year: EventYear; busy: boolean; onSa
           seasonOpen: draft.seasonOpen,
           closing: draft.closing,
           prepFrom: draft.prepFrom,
+          ...(settings
+            ? { departureTime: draft.departureTime ?? null, departurePlace: draft.departurePlace ?? null, registration: Boolean(draft.registration) }
+            : {}),
         });
       }}
     >
@@ -135,6 +239,51 @@ function YearForm({ year, busy, onSave }: { year: EventYear; busy: boolean; onSa
         {field("prepFrom", "Voorbereiding vanaf", "Alleen een aanduiding in het beheer.")}
         {field("seasonOpen", "Seizoensopening", "Vanaf dan de volledige Sinterklaaswebsite.")}
         {field("closing", "Afsluiting", "Dan de bedankpagina, zodra de live GPS gestopt is.")}
+        {settings && (
+          <>
+            <label className="field">
+              <span>Vertrekuur</span>
+              <input
+                value={draft.departureTime ?? ""}
+                placeholder="10.30"
+                inputMode="decimal"
+                onChange={(e) => setDraft({ ...draft, departureTime: e.target.value || null })}
+                disabled={busy}
+              />
+            </label>
+            <label className="field year-wide">
+              <span>Vertrekplaats</span>
+              <input
+                value={draft.departurePlace ?? ""}
+                onChange={(e) => setDraft({ ...draft, departurePlace: e.target.value || null })}
+                disabled={busy}
+              />
+              <small className="muted">Op de website: "Vertrek om {draft.departureTime || "…"} uur aan {draft.departurePlace || "…"}."</small>
+            </label>
+            <label className="field field-check year-wide">
+              <span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.registration)}
+                  onChange={(e) => setDraft({ ...draft, registration: e.target.checked })}
+                  disabled={busy || Boolean(registration)}
+                />{" "}
+                Online inschrijving voor de cadeauactie
+              </span>
+              <small className="muted">
+                {registration
+                  ? `Inschrijvingsevenement ${registration.id}: ${registration.registrations} inschrijvingen, ${
+                      registration.period ? "periode ingesteld" : "nog geen periode"
+                    }. Open- en sluitdatum stelt u in onder Inschrijvingen.`
+                  : draft.registration
+                    ? draft.eventDate
+                      ? "Na opslaan verschijnt dit jaar onder Inschrijvingen (dicht, zonder periode). Oude inschrijvingen gaan niet mee."
+                      : "Vul eerst de datum van de stoet in; daarna verschijnt dit jaar onder Inschrijvingen."
+                    : "Uit: de website toont dan geen inschrijfformulier voor dit jaar."}
+              </small>
+            </label>
+          </>
+        )}
       </div>
       <div className="year-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !changed}>
@@ -162,6 +311,9 @@ function YearForm({ year, busy, onSave }: { year: EventYear; busy: boolean; onSa
           />
         )}
         {changed && <span className="muted small">Eerst opslaan.</span>}
+        <a className="btn btn-quiet" href={`/sinterklaas/?voorvertoning&jaar=${year.year}#/home`} target="_blank" rel="noopener">
+          <Eye size={15} aria-hidden="true" /> Voorvertoning {year.year}
+        </a>
       </div>
     </form>
   );
@@ -222,6 +374,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
       : `${next.show === "bedankt" ? "Bedankpagina" : `Sinterklaaswebsite ${next.year}`} op ${fmt(next.at)}`;
   const concept = years.find((y) => y.status === "concept" && y.year > (year ?? 0));
   const busy = action.busy;
+  const settings = status.yearSettings !== false;
 
   return (
     <>
@@ -276,8 +429,11 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
             <dd>{control.auto ? nextText : "Automatische planning staat uit"}</dd>
           </div>
           <div>
-            <dt>Inschrijvingsstatus</dt>
-            <dd>{registration ? registrationLabels[registration.publicStatus] : "–"}</dd>
+            <dt>Inschrijvingsstatus {year}</dt>
+            <dd>
+              {registration ? registrationLabels[registration.publicStatus] : "Geen online inschrijving"}
+              {registration && <small> · {registration.registrations} inschrijvingen</small>}
+            </dd>
           </div>
           <div>
             <dt>Live GPS</dt>
@@ -296,6 +452,8 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
             <dd>0 · het fotoalbum heeft nog geen foto's</dd>
           </div>
         </dl>
+
+        <Lifecycle phase={phase} years={years} />
 
         <h3 className="sint-subtitle">Bediening</h3>
         <div className="sint-actions">
@@ -385,7 +543,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           {!concept && (
             <Confirm
               label="Nieuw evenementjaar voorbereiden"
-              question="Een nieuw evenementjaar als concept aanmaken met de instellingen van het laatste jaar (een jaar later)? Inschrijvingen, GPS-registraties en foto's worden niet meegekopieerd."
+              question="Een nieuw evenementjaar als concept aanmaken met de instellingen van het laatste jaar (een jaar later): seizoensopening, vertrek, de keuze voor een online inschrijving en de teksten van dat jaar. Inschrijvingen, GPS-registraties en foto's worden niet meegekopieerd."
               confirmLabel="Ja, voorbereiden"
               icon={<CalendarClock size={15} aria-hidden="true" />}
               tone="quiet"
@@ -394,9 +552,57 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
             />
           )}
         </div>
+        {!settings && (
+          <p className="note">Vertrek, online inschrijving en teksten per jaar worden instelbaar na de databasemigratie 0016.</p>
+        )}
         {[...years].reverse().map((y) => (
-          <YearForm key={y.year} year={y} busy={busy} onSave={(patch) => void saveYear(y.year, patch)} />
+          <YearForm
+            key={y.year}
+            year={y}
+            busy={busy}
+            settings={settings}
+            registration={events.find((e) => e.id === `sinterklaas-${y.year}`)}
+            onSave={(patch) => void saveYear(y.year, patch)}
+          />
         ))}
+      </section>
+
+      <section className="panel" aria-labelledby="bewaar-title">
+        <h2 id="bewaar-title">
+          <ShieldCheck size={18} aria-hidden="true" /> Bewaren en wissen
+        </h2>
+        <div className="sint-retention">
+          <div>
+            <h3>Blijvende evenementhistoriek</h3>
+            <p className="muted small">Blijft per jaar bewaard; een nieuw jaar, een afsluiting of een publicatie wist niets.</p>
+            <ul>
+              <li>Evenementjaren met datums, vertrek en planning</li>
+              <li>Teksten per jaar en de bedankpagina</li>
+              <li>Werkelijk gereden GPS-routes (per jaar, zonder namen)</li>
+              <li>Aantallen en leeftijden van de ingeschreven kinderen</li>
+              <li>Gepubliceerde foto's en kleurplaten</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Persoonsgegevens met bewaartermijn</h3>
+            <p className="muted small">
+              Namen, e-mailadressen en adressen van inschrijvingen. Op de wisdatum wist de server ze automatisch; met de knop
+              onder Inschrijvingen kan het eerder.
+            </p>
+            <ul>
+              {events
+                .filter((e) => e.id.startsWith("sinterklaas-"))
+                .map((e) => (
+                  <li key={e.id}>
+                    <strong>{e.title}</strong>:{" "}
+                    {e.personalDataErased
+                      ? "persoonsgegevens gewist"
+                      : `${e.registrations} inschrijvingen, gewist op ${dayText(e.deleteBy)}${e.autoErase ? " (automatisch)" : ""}`}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </div>
       </section>
 
       <section className="panel" aria-labelledby="routes-title">

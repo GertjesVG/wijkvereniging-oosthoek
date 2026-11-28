@@ -22,7 +22,7 @@ import {
 } from "./basis.ts";
 import { handleGpsAdmin } from "./gps.ts";
 import { handleTextsAdmin } from "./teksten.ts";
-import { handleEventAdmin } from "./evenement.ts";
+import { handleEventAdmin, registerEventYears } from "./evenement.ts";
 import { handleStatsAdmin } from "./bezoek.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { deleteByPassed, eraseExpired, eraseStatements } from "./wissen.ts";
@@ -727,6 +727,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
     return json(null, 204, { "Set-Cookie": sessionCookie("", 0) });
   if (!(await validSession(env, request.headers.get("Cookie"))))
     return fail(401, "NIET_INGELOGD", "Log opnieuw in.");
+  // Inschrijvingen van de jaren uit het Sinterklaasbeheer (sinterklaas-<jaar>) aanmelden (server/evenement.ts).
+  await registerEventYears(db);
 
   // Live GPS: status, Start en Stop (server/gps.ts).
   if (section === "gps" && !key) return handleGpsAdmin(request, env, db);

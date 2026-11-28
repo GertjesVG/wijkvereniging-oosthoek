@@ -9,6 +9,7 @@ import {
   type TurnstileSlotProps,
 } from "./RegistrationForm";
 import { useRegistrationStatus } from "./useRegistrationStatus";
+import { useActiveRegistration } from "./actief";
 
 type TurnstileApi = {
   render(
@@ -158,7 +159,9 @@ async function submitRegistration(
 }
 
 export function RegistrationPanel() {
-  const status = useRegistrationStatus();
+  // De inschrijving van het getoonde evenementjaar (Sinterklaasbeheer); zonder database die van 2026.
+  const config = useActiveRegistration();
+  const status = useRegistrationStatus(config.id);
   const renderTurnstile = useCallback(
     (props: TurnstileSlotProps) => <TurnstileWidget {...props} />,
     [],
@@ -168,6 +171,7 @@ export function RegistrationPanel() {
       status={status}
       submit={submitRegistration}
       renderTurnstile={renderTurnstile}
+      config={config}
     />
   );
 }

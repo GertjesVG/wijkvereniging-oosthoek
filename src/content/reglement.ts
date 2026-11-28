@@ -48,3 +48,26 @@ export const reglement = {
   ] satisfies ReglementArticle[],
   signature: "VZW Wijkvereniging Oosthoek – Beerse",
 };
+
+// Hetzelfde reglement voor een volgend evenementjaar (Sinterklaasbeheer): alleen het jaar en de datum wisselen. Voor
+// 2026 verandert er niets. longDate = "zaterdag 27 november 2027", shortDate = "27 november 2027"; null = nog geen datum.
+export function reglementFor(
+  year: number,
+  longDate: string | null,
+  shortDate: string | null,
+): Omit<typeof reglement, "articles"> & { articles: ReglementArticle[] } {
+  const swap = (text: string) =>
+    text
+      .replaceAll(reglement.eventDate, longDate ?? "datum volgt")
+      .replaceAll("28 november 2026", shortDate ?? "de dag van het evenement")
+      .replaceAll("Oosthoek 2026", `Oosthoek ${year}`);
+  return {
+    ...reglement,
+    title: swap(reglement.title),
+    eventDate: swap(reglement.eventDate),
+    articles: (reglement.articles as ReglementArticle[]).map((a) => ({
+      ...a,
+      body: a.body.map((part) => (Array.isArray(part) ? part.map(swap) : swap(part))),
+    })),
+  };
+}
