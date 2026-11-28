@@ -1,7 +1,7 @@
 // Beeldverwerking in de browser van de beheerder, vóór de upload: decoderen, verkleinen en opnieuw coderen (WebP, of
 // JPEG als de browser geen WebP kan maken). Opnieuw coderen via een canvas neemt geen EXIF-gegevens mee: geen
 // GPS-locatie, geen toestel, geen tijdstip. De draaiing uit EXIF wordt wel eerst toegepast.
-import { ENCODE_QUALITY, IMAGE_MAX_SIDE, PHOTO_MAX_SIDE, THUMB_MAX_SIDE } from "../../fotos/regels";
+import { ENCODE_QUALITY, IMAGE_MAX_SIDE } from "../../media/regels";
 
 export class ImageError extends Error {}
 
@@ -85,26 +85,6 @@ export async function encode(
   return { blob, width, height };
 }
 
-export async function sha256(blob: Blob) {
-  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-export type PreparedPhoto = { full: Encoded; thumb: Encoded; hash: string; name: string };
-
-// Een foto voor het album: grote versie (lange zijde 2560 px) en miniatuur (640 px), plus de hash van het origineel.
-export async function preparePhoto(file: File): Promise<PreparedPhoto> {
-  const hash = await sha256(file);
-  const source = await decode(file);
-  try {
-    const full = await encode(source, PHOTO_MAX_SIDE);
-    const thumb = await encode(source, THUMB_MAX_SIDE);
-    return { full, thumb, hash, name: file.name };
-  } finally {
-    source.close();
-  }
-}
-
 // Een vervangende afbeelding (hero of bedankpagina): in het midden bijgesneden tot de verhouding van de vaste afbeelding.
 export async function prepareImage(file: File, ratio: number) {
   const source = await decode(file);
@@ -113,18 +93,4 @@ export async function prepareImage(file: File, ratio: number) {
   } finally {
     source.close();
   }
-}
-
-export function photoForm(photo: PreparedPhoto) {
-  const form = new FormData();
-  const ext = (b: Blob) => (b.type === "image/webp" ? "webp" : "jpg");
-  form.append("groot", photo.full.blob, `groot.${ext(photo.full.blob)}`);
-  form.append("klein", photo.thumb.blob, `klein.${ext(photo.thumb.blob)}`);
-  form.append("hash", photo.hash);
-  form.append("naam", photo.name);
-  form.append("breedte", String(photo.full.width));
-  form.append("hoogte", String(photo.full.height));
-  form.append("kbreedte", String(photo.thumb.width));
-  form.append("khoogte", String(photo.thumb.height));
-  return form;
 }

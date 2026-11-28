@@ -1,12 +1,12 @@
-// De bedankpagina na het evenement en het fotoalbum. Vervangt de volledige Sinterklaaswebsite zolang de evenementfase
+// De bedankpagina na het evenement. Vervangt de volledige Sinterklaaswebsite zolang de evenementfase
 // "bedankt" is (src/evenement/fase.ts). Alle teksten en cijfers zijn aanpasbaar in het beheer ("Teksten van de
 // website", onderdeel Bedankpagina); {jaar} en {volgend jaar} vullen zich vanzelf in.
-import { ArrowRight, Camera, Heart, Sparkles, Star } from "lucide-react";
+import { ArrowRight, Heart, Star } from "lucide-react";
 import { asset } from "./content/event";
 import type { TextKey } from "./content/teksten";
 import { fillYear } from "./evenement/fase";
 import { Lines, useTexts } from "./teksten";
-import { useYearImage } from "./fotos/siteMedia";
+import { useYearImage } from "./media/siteMedia";
 import "./afsluiting.css";
 
 const OOSTHOEK = "https://wijkvereniging-oosthoek.pages.dev/";
@@ -18,7 +18,7 @@ function useYearTexts(year: number) {
 
 export function Afsluiting({ year }: { year: number }) {
   const t = useYearTexts(year);
-  // Vervangende afbeelding van het jaar uit het beheer (src/fotos/siteMedia.ts); anders de vaste.
+  // Vervangende afbeelding van het jaar uit het beheer (src/media/siteMedia.ts); anders de vaste.
   const image = useYearImage("bedankt");
   const figures = [
     { value: t("sint.bedankt.cijfer1-waarde"), label: t("sint.bedankt.cijfer1-tekst") },
@@ -90,28 +90,6 @@ export function Afsluiting({ year }: { year: number }) {
           <p className="farewell-signature">{t("sint.bedankt.ondertekening")}</p>
         </article>
 
-        <section className="farewell-photos" aria-labelledby="farewell-photos-title">
-          <div className="farewell-photos-art" aria-hidden="true">
-            <img src={asset("assets/afscheid-768.webp")} alt="" width="768" height="512" loading="lazy" />
-            <span className="farewell-photos-badge">
-              <Camera size={26} />
-            </span>
-          </div>
-          <div className="farewell-photos-copy">
-            <p className="eyebrow">
-              <Sparkles size={15} aria-hidden="true" />
-              FOTOALBUM {year}
-            </p>
-            <h2 id="farewell-photos-title">{t("sint.bedankt.fotos-titel")}</h2>
-            <p>{t("sint.bedankt.fotos-tekst")}</p>
-            <a className="button button-gold" href="#/fotos">
-              <Camera size={19} aria-hidden="true" />
-              {t("sint.bedankt.fotos-knop")}
-              <ArrowRight size={18} aria-hidden="true" />
-            </a>
-          </div>
-        </section>
-
         <section className="farewell-closing" aria-labelledby="farewell-closing-title">
           <img src={asset("assets/oosthoek-logo-2026.webp")} alt="Logo van VZW Wijkvereniging Oosthoek" width="160" height="160" loading="lazy" />
           <div>
@@ -128,6 +106,3 @@ export function Afsluiting({ year }: { year: number }) {
     </div>
   );
 }
-
-// Het fotoalbum per evenementjaar staat in src/fotos/Fotoalbum.tsx.
-export { Fotoalbum } from "./fotos/Fotoalbum";

@@ -1,4 +1,4 @@
-/* Bedankpagina en fotoalbum (src/Afsluiting.tsx), in de bestaande Sinterklaashuisstijl (styles.css, layout.css). */
+/* Bedankpagina (src/Afsluiting.tsx), in de bestaande Sinterklaashuisstijl (styles.css, layout.css). */
 .farewell-hero {
   background: #fff8ec;
   isolation: isolate;
@@ -162,57 +162,6 @@
   margin: 1.6rem 0 0 !important;
 }
 
-/* Fotopaneel */
-.farewell-photos {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  align-items: center;
-  gap: clamp(1.5rem, 4vw, 3.5rem);
-  margin-top: clamp(3rem, 6vw, 5rem);
-  padding: clamp(1.4rem, 3vw, 2.4rem);
-  background: var(--navy);
-  color: #fff8ec;
-  border-radius: 26px;
-  box-shadow: 0 22px 46px rgba(12, 41, 61, 0.2);
-}
-.farewell-photos-art {
-  position: relative;
-}
-.farewell-photos-art img {
-  width: 100%;
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
-  border-radius: 18px;
-  border: 3px solid rgba(220, 163, 65, 0.8);
-  transform: rotate(-1.5deg);
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.3);
-}
-.farewell-photos-badge {
-  position: absolute;
-  right: -0.6rem;
-  bottom: -0.8rem;
-  display: grid;
-  place-items: center;
-  width: 4rem;
-  height: 4rem;
-  border-radius: 50%;
-  background: var(--red);
-  color: #fff;
-  border: 3px solid #ffd98a;
-}
-.farewell-photos .eyebrow {
-  color: #ffd98a;
-}
-.farewell-photos h2 {
-  font-size: clamp(2.2rem, 3.6vw, 3.2rem);
-  color: #fff8ec;
-  margin-bottom: 1rem;
-}
-.farewell-photos p:not(.eyebrow) {
-  color: rgba(255, 248, 236, 0.86);
-  margin-bottom: 1.5rem;
-}
-
 /* Slot: de vereniging */
 .farewell-closing {
   display: grid;
@@ -239,56 +188,6 @@
 }
 .farewell-closing .eyebrow {
   margin-bottom: 0.6rem;
-}
-
-/* Fotoalbum */
-.album {
-  padding-block: clamp(2.5rem, 5vw, 4.5rem);
-}
-.album-heading {
-  text-align: center;
-  max-width: 46rem;
-  margin: 0 auto clamp(2rem, 4vw, 3rem);
-}
-.album-heading .eyebrow {
-  justify-content: center;
-  text-transform: uppercase;
-}
-.album-heading h1 {
-  color: var(--navy);
-  margin-bottom: 1rem;
-}
-.album-empty {
-  max-width: 40rem;
-  margin: 0 auto;
-  text-align: center;
-  padding: clamp(2rem, 5vw, 3.2rem) clamp(1.4rem, 4vw, 3rem);
-  background: #fffdf7;
-  border: 1px dashed rgba(220, 163, 65, 0.8);
-  border-radius: 24px;
-}
-.album-empty-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 5rem;
-  height: 5rem;
-  border-radius: 50%;
-  background: #fff3dc;
-  color: var(--red);
-  margin-bottom: 1.2rem;
-}
-.album-empty h2 {
-  font-size: clamp(2rem, 3.2vw, 2.6rem);
-  color: var(--navy);
-  margin-bottom: 0.8rem;
-}
-.album-empty p {
-  margin: 0;
-  color: var(--muted);
-}
-.album-back {
-  text-align: center;
-  margin-top: 2rem;
 }
 
 /* Voorvertoning voor beheerders */
@@ -336,9 +235,6 @@
   }
   .farewell-figure:nth-child(n + 3) {
     border-top: 1px solid rgba(220, 163, 65, 0.35);
-  }
-  .farewell-photos {
-    grid-template-columns: minmax(0, 1fr);
   }
   .farewell-closing {
     grid-template-columns: minmax(0, 1fr);

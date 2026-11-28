@@ -6,7 +6,7 @@ import Home from "./Home";
 import { ContentPage } from "./Pages";
 import { useTexts } from "./teksten";
 import { useEventInfo, useEventPhase } from "./evenement/useFase";
-import { Afsluiting, Fotoalbum } from "./Afsluiting";
+import { Afsluiting } from "./Afsluiting";
 
 function readPage() {
   return window.location.hash.replace(/^#\/?/, "").split("?")[0] || "home";
@@ -52,12 +52,8 @@ function Village() {
   );
 }
 const menuLinks = pageLinks.filter(([key]) => key !== "privacy");
-// Na het evenement (bedankpagina): alleen de bedankpagina en het fotoalbum. De actiepagina's (cadeauactie,
-// kleurwedstrijd, route, praktische info, contact) tonen dan ook via een rechtstreeks adres de bedankpagina.
-const closedLinks = [
-  ["bedankt", "Bedankt"],
-  ["fotos", "Foto's"],
-] as const;
+// Na het evenement (bedankpagina): alleen de bedankpagina, zonder menu. De actiepagina's (cadeauactie, kleurwedstrijd,
+// route, praktische info, contact) tonen dan ook via een rechtstreeks adres de bedankpagina.
 export default function App() {
   const phase = useEventPhase();
   const info = useEventInfo();
@@ -86,12 +82,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    const label =
-      page === "fotos"
-        ? "Foto's"
-        : closed
-          ? "Bedankt"
-          : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
+    const label = closed ? "Bedankt" : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
     document.title = `${label} · Sinterklaas Oosthoek ${year}`;
   }, [page, closed, year]);
   useEffect(() => {
@@ -173,43 +164,44 @@ export default function App() {
       <header className="site-header">
         <div className="header-inner">
           <Brand onNavigate={() => setMenuOpen(false)} year={year} />
-          <button
-            className="menu-toggle"
-            id="menu-toggle"
-            aria-label={menuOpen ? "Menu sluiten" : "Menu openen"}
-            aria-expanded={menuOpen}
-            aria-controls="main-nav"
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            {menuOpen ? <X /> : <Menu />}
-          </button>
-          <nav
-            id="main-nav"
-            className={menuOpen ? "navigation is-open" : "navigation"}
-            aria-label="Hoofdnavigatie"
-          >
-            {/* Privacy staat in het menu van de wijkwebsite; hier alleen in de voet en bij het formulier. */}
-            {(phase.status === "loading" ? [] : closed ? closedLinks : menuLinks).map(([key, label]) => (
-              <a
-                key={key}
-                href={`#/${key}`}
-                aria-current={
-                  (closed ? (page === "fotos" ? "fotos" : "bedankt") : page) === key ? "page" : undefined
-                }
-                onClick={() => setMenuOpen(false)}
+          {/* Na het evenement is er maar één pagina: geen menu. */}
+          {!closed && (
+            <>
+              <button
+                className="menu-toggle"
+                id="menu-toggle"
+                aria-label={menuOpen ? "Menu sluiten" : "Menu openen"}
+                aria-expanded={menuOpen}
+                aria-controls="main-nav"
+                onClick={() => setMenuOpen(!menuOpen)}
               >
-                {label}
-              </a>
-            ))}
-          </nav>
+                {menuOpen ? <X /> : <Menu />}
+              </button>
+              <nav
+                id="main-nav"
+                className={menuOpen ? "navigation is-open" : "navigation"}
+                aria-label="Hoofdnavigatie"
+              >
+                {/* Privacy staat in het menu van de wijkwebsite; hier alleen in de voet en bij het formulier. */}
+                {(phase.status === "loading" ? [] : menuLinks).map(([key, label]) => (
+                  <a
+                    key={key}
+                    href={`#/${key}`}
+                    aria-current={page === key ? "page" : undefined}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {label}
+                  </a>
+                ))}
+              </nav>
+            </>
+          )}
         </div>
       </header>
       <main id="inhoud" ref={main} tabIndex={-1} aria-busy={phase.status === "loading"}>
         {phase.status === "loading" ? (
           // Even wachten op de evenementfase (hoogstens 5 s), zodat na het evenement nooit kort de oude website verschijnt.
           <div className="phase-loading" />
-        ) : page === "fotos" ? (
-          <Fotoalbum year={year} />
         ) : closed ? (
           <Afsluiting year={year} />
         ) : page === "home" ? (

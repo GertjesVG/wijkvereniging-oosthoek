@@ -8,9 +8,16 @@ const PREVIEW_SIDE = 1400;
 const A4 = { w: 595.28, h: 841.89 };
 const MARGIN = 14;
 
-export type PreparedColouring = { original: File; preview: Encoded; a4: Blob | null; pages: number };
+// sizeMm: het papierformaat van pagina 1 van een pdf (null bij een afbeelding: daar maakt het beheer zelf een A4-pdf).
+export type PreparedColouring = { original: File; preview: Encoded; a4: Blob | null; pages: number; sizeMm: { w: number; h: number } | null };
 
-async function pdfPreview(file: File): Promise<{ preview: Encoded; pages: number }> {
+// Is dit (ongeveer) A4, staand of liggend? Marge 2 mm voor afrondingen in pdf-bestanden.
+export function isA4(size: { w: number; h: number }) {
+  const [short, long] = size.w < size.h ? [size.w, size.h] : [size.h, size.w];
+  return Math.abs(short - 210) <= 2 && Math.abs(long - 297) <= 2;
+}
+
+async function pdfPreview(file: File): Promise<{ preview: Encoded; pages: number; sizeMm: { w: number; h: number } }> {
   const [pdfjs, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   // Alleen pagina 1 tekenen; scripts in de pdf worden niet uitgevoerd (geen scripting-laag van pdf.js geladen).
@@ -25,7 +32,8 @@ async function pdfPreview(file: File): Promise<{ preview: Encoded; pages: number
     canvas.height = Math.round(viewport.height);
     await page.render({ canvas, viewport, background: "#ffffff" }).promise;
     const preview = await encode({ image: canvas, width: canvas.width, height: canvas.height }, PREVIEW_SIDE);
-    return { preview, pages: doc.numPages };
+    const mm = (points: number) => Math.round(((points * 25.4) / 72) * 10) / 10;
+    return { preview, pages: doc.numPages, sizeMm: { w: mm(base.width), h: mm(base.height) } };
   } finally {
     await task.destroy();
   }
@@ -36,8 +44,8 @@ export async function prepareColouring(file: File): Promise<PreparedColouring> {
   const isPdf = String.fromCharCode(...head) === "%PDF-";
   if (isPdf) {
     try {
-      const { preview, pages } = await pdfPreview(file);
-      return { original: file, preview, a4: null, pages };
+      const { preview, pages, sizeMm } = await pdfPreview(file);
+      return { original: file, preview, a4: null, pages, sizeMm };
     } catch {
       throw new ImageError("Deze pdf kon niet gelezen worden. Is het een geldige, niet-beveiligde pdf?");
     }
@@ -50,7 +58,7 @@ export async function prepareColouring(file: File): Promise<PreparedColouring> {
     // Voor de A4-pdf: hoge kwaliteit, hoogstens 300 dpi op A4 (3508 px).
     const print = await encode(source, 3508, { type: "image/jpeg", quality: 0.95 });
     const a4 = jpegToA4Pdf(new Uint8Array(await print.blob.arrayBuffer()), print.width, print.height);
-    return { original: file, preview, a4, pages: 1 };
+    return { original: file, preview, a4, pages: 1, sizeMm: null };
   } finally {
     source.close();
   }
@@ -92,16 +100,4 @@ export function jpegToA4Pdf(jpeg: Uint8Array, width: number, height: number): Bl
   push(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
   push(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts as BlobPart[], { type: "application/pdf" });
-}
-
-export function colouringForm(year: number, c: PreparedColouring) {
-  const form = new FormData();
-  form.append("jaar", String(year));
-  form.append("naam", c.original.name);
-  form.append("origineel", c.original, c.original.name);
-  form.append("voorbeeld", c.preview.blob, c.preview.blob.type === "image/webp" ? "voorbeeld.webp" : "voorbeeld.jpg");
-  form.append("breedte", String(c.preview.width));
-  form.append("hoogte", String(c.preview.height));
-  if (c.a4) form.append("a4", c.a4, "kleurplaat-A4.pdf");
-  return form;
 }

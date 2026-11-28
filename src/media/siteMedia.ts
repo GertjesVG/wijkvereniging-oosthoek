@@ -7,6 +7,8 @@ import type { PublicImage, SiteMedia } from "./regels";
 
 let pending: Promise<SiteMedia | null> | null = null;
 let known: SiteMedia | null = null;
+// Het antwoord (of de mislukking) is binnen: pas dan weet een pagina welke kleurplaat ze moet tonen.
+let settled = false;
 
 const validImage = (value: unknown): value is PublicImage => {
   const v = value as PublicImage | null;
@@ -34,6 +36,7 @@ export function loadSiteMedia() {
       known = null;
     } finally {
       window.clearTimeout(timer);
+      settled = true;
     }
     return known;
   })();
@@ -41,24 +44,28 @@ export function loadSiteMedia() {
 }
 
 export function useSiteMedia() {
-  const [media, setMedia] = useState<SiteMedia | null>(known);
+  const [state, setState] = useState({ media: known, ready: settled });
   useEffect(() => {
     let live = true;
-    void loadSiteMedia().then((value) => live && setMedia(value));
+    void loadSiteMedia().then((media) => live && setState({ media, ready: true }));
     return () => {
       live = false;
     };
   }, []);
-  return media;
+  return state;
 }
 
 const STATIC_COLOURING = { preview: "assets/kleurplaat.webp", download: event.downloads.colouring };
 
 // De kleurplaat voor de homepage, de kleurwedstrijdpagina en de downloadknoppen. De versie staat in het adres (?v=…),
 // zodat een nieuwe kleurplaat nooit uit een oude cache komt.
+// ready: pas dan is bekend of het jaar een eigen kleurplaat heeft; tot dan blijft de voorvertoning verborgen, zodat nooit
+// eerst de vaste kleurplaat verschijnt en dan wisselt.
 export function useColouring() {
-  const c = useSiteMedia()?.colouring ?? null;
+  const { media, ready } = useSiteMedia();
+  const c = media?.colouring ?? null;
   return {
+    ready,
     preview: c ? c.preview.src : asset(STATIC_COLOURING.preview),
     download: c ? c.download : asset(STATIC_COLOURING.download),
     fileName: c ? `Oosthoek-kleurplaat-${c.year}.pdf` : "Oosthoek-kleurplaat.pdf",
@@ -70,7 +77,7 @@ export function useColouring() {
 
 // Vervangende afbeelding van het jaar ("hero" = Sinterklaaswebsite, "bedankt" = bedankpagina); null = de vaste.
 export function useYearImage(slot: "hero" | "bedankt") {
-  const media = useSiteMedia();
+  const { media } = useSiteMedia();
   return (slot === "hero" ? media?.hero : media?.farewell) ?? null;
 }
 

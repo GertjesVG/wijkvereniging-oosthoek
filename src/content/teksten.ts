@@ -25,7 +25,6 @@ export const textSections = [
   { id: "sint-praktisch", title: "Sinterklaas · Praktische info", href: "/sinterklaas/#/praktisch" },
   { id: "sint-contact", title: "Sinterklaas · Contact", href: "/sinterklaas/#/contact" },
   { id: "sint-bedankt", title: "Sinterklaas · Bedankpagina (na het evenement)", href: "/sinterklaas/?voorvertoning=bedankt#/bedankt" },
-  { id: "sint-fotos", title: "Sinterklaas · Fotoalbum", href: "/sinterklaas/?voorvertoning=bedankt#/fotos" },
 ] as const;
 
 export type TextSectionId = (typeof textSections)[number]["id"];
@@ -272,7 +271,7 @@ const catalogue = {
     text: "Een vraag over de Sinterklaasdag of de vereniging? Neem gerust contact met ons op.",
   },
 
-  // ---------- Bedankpagina en fotoalbum (na het evenement; src/Afsluiting.tsx) ----------
+  // ---------- Bedankpagina (na het evenement; src/Afsluiting.tsx) ----------
   // {jaar} wordt het evenementjaar en {volgend jaar} het jaar erna (src/evenement/fase.ts, fillYear).
   "sint.bedankt.boventitel": { section: "sint-bedankt", label: BOVENREGEL, text: "Bedankt voor een onvergetelijke dag!" },
   "sint.bedankt.titel": { section: "sint-bedankt", label: "Titel", text: "Tot de volgende keer,\nlieve kindjes!", lines: true },
@@ -317,31 +316,11 @@ const catalogue = {
   "sint.bedankt.cijfer3-tekst": { section: "sint-bedankt", label: "Resultaat 3: tekst", text: "mooie herinneringen" },
   "sint.bedankt.cijfer4-waarde": { section: "sint-bedankt", label: "Resultaat 4: getal", text: "Eén" },
   "sint.bedankt.cijfer4-tekst": { section: "sint-bedankt", label: "Resultaat 4: tekst", text: "fantastische wijk" },
-  "sint.bedankt.fotos-titel": { section: "sint-bedankt", label: "Fotopaneel: titel", text: "Herbeleef de mooiste momenten!" },
-  "sint.bedankt.fotos-tekst": {
-    section: "sint-bedankt",
-    label: "Fotopaneel: tekst",
-    text: "Van de eerste glimlach tot het laatste zwaaimoment: ontdek de prachtige herinneringen aan Sinterklaas in Oosthoek.",
-  },
-  "sint.bedankt.fotos-knop": { section: "sint-bedankt", label: "Fotopaneel: knop", text: "Bekijk het fotoalbum van {jaar}" },
   "sint.bedankt.slot-titel": { section: "sint-bedankt", label: "Slot: titel", text: "Samen maken we onze wijk bijzonder." },
   "sint.bedankt.slot-tekst": {
     section: "sint-bedankt",
     label: "Slot: tekst",
     text: "Benieuwd wat de wijkvereniging nog allemaal organiseert? Ontdek onze activiteiten op de website van Oosthoek.",
-  },
-  "sint.fotos.boventitel": { section: "sint-fotos", label: BOVENREGEL, text: "Fotoalbum Sinterklaas in Oosthoek" },
-  "sint.fotos.titel": { section: "sint-fotos", label: "Titel", text: "De mooiste momenten van {jaar}" },
-  "sint.fotos.intro": {
-    section: "sint-fotos",
-    label: "Inleiding",
-    text: "Van de eerste glimlach tot het laatste zwaaimoment: herbeleef de Sinterklaasstoet door onze wijk.",
-  },
-  "sint.fotos.leeg-titel": { section: "sint-fotos", label: "Nog geen foto's: titel", text: "De mooiste herinneringen komen eraan!" },
-  "sint.fotos.leeg-tekst": {
-    section: "sint-fotos",
-    label: "Nog geen foto's: tekst",
-    text: "Binnenkort kunnen jullie hier alle prachtige momenten van onze Sinterklaasstoet opnieuw beleven.",
   },
 } satisfies Record<string, TextField>;
 

@@ -1,7 +1,7 @@
-// Fotoalbums en kleurplaten (src/fotos/regels.ts): bestandstype uit de magische bytes en de publicatieregels.
+// Kleurplaten en jaarafbeeldingen (src/media/regels.ts): bestandstype uit de magische bytes en de invoerregels.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanText, coverOf, photoVisible, reorder, sniffType, validDay, validHash } from "../src/fotos/regels.ts";
+import { ALLOWED, LIMITS, cleanText, sniffType, validDay, validPart, validUploadId } from "../src/media/regels.ts";
 
 const bytes = (...values) => new Uint8Array([...values, ...new Array(16).fill(0)]);
 const ascii = (text) => [...text].map((c) => c.charCodeAt(0));
@@ -20,38 +20,22 @@ test("bestandstype komt uit de eerste bytes, niet uit de naam", () => {
   assert.equal(sniffType(new Uint8Array([0xff, 0xd8])), null);
 });
 
-test("een foto is alleen zichtbaar als foto én album gepubliceerd zijn", () => {
-  assert.equal(photoVisible({ published: 1 }, { published: 1 }), true);
-  assert.equal(photoVisible({ published: 0 }, { published: 1 }), false);
-  assert.equal(photoVisible({ published: 1 }, { published: 0 }), false);
-  assert.equal(photoVisible({ published: 1 }, null), false);
-});
-
-test("omslagfoto: de gekozen als die publiek is, anders de eerste publieke", () => {
-  const photos = [
-    { id: 1, published: 0 },
-    { id: 2, published: 1 },
-    { id: 3, published: 1 },
-  ];
-  assert.equal(coverOf(photos, 3)?.id, 3);
-  assert.equal(coverOf(photos, 1)?.id, 2);
-  assert.equal(coverOf(photos, null)?.id, 2);
-  assert.equal(coverOf([{ id: 1, published: 0 }], 1), null);
-});
-
-test("volgorde: opgegeven ids eerst, onbekende weg, de rest behouden", () => {
-  assert.deepEqual(reorder([1, 2, 3, 4], [3, 1]), [3, 1, 2, 4]);
-  assert.deepEqual(reorder([1, 2, 3], [9, 2, 2]), [2, 1, 3]);
-  assert.deepEqual(reorder([1, 2], []), [1, 2]);
-});
-
-test("onderschrift, datum en hash worden nagekeken", () => {
-  assert.equal(cleanText("  Sint zwaait \u0007 ", 300), "Sint zwaait");
-  assert.equal(cleanText("", 300), null);
-  assert.equal(cleanText("x".repeat(301), 300), undefined);
-  assert.equal(cleanText(42, 300), undefined);
+test("wedstrijdtekst, datum en upload-id worden nagekeken", () => {
+  assert.equal(cleanText("  Kleur mee  ", 1000), "Kleur mee");
+  assert.equal(cleanText("", 1000), null);
+  assert.equal(cleanText("x".repeat(1001), 1000), undefined);
+  assert.equal(cleanText(42, 1000), undefined);
   assert.equal(validDay("2027-11-27"), true);
   assert.equal(validDay("2027-02-30"), false);
-  assert.equal(validHash("a".repeat(64)), true);
-  assert.equal(validHash("A".repeat(64)), false);
+  assert.equal(validUploadId("123e4567-e89b-42d3-a456-426614174000"), true);
+  assert.equal(validUploadId("../../beelden/2026/hero"), false);
+  assert.equal(validUploadId("123E4567-E89B-42D3-A456-426614174000"), false);
+  assert.equal(validPart("a4"), true);
+  assert.equal(validPart("groot"), false);
+});
+
+test("een kleurplaat past in één KV-bestand (25 MiB) en een foto is geen toegelaten soort meer", () => {
+  assert.ok(LIMITS.colouring <= 25 * 1024 * 1024);
+  assert.deepEqual(Object.keys(ALLOWED).sort(), ["a4", "colouring", "image", "preview"]);
+  assert.deepEqual(ALLOWED.a4, ["application/pdf"]);
 });

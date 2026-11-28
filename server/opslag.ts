@@ -18,6 +18,8 @@ export type StoredFile = { body: ReadableStream; size: number; contentType: stri
 export interface FileStore {
   put(key: string, bytes: ArrayBuffer | Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<StoredFile | null>;
+  // Alleen type en grootte (zonder de bytes te lezen); null = bestaat niet.
+  head(key: string): Promise<{ size: number; contentType: string } | null>;
   delete(keys: string | string[]): Promise<void>;
 }
 
@@ -36,6 +38,12 @@ export function fileStore(env: StoreEnv): FileStore | null {
       const { value, metadata } = await kv.getWithMetadata<Meta>(key, { type: "stream" });
       if (!value) return null;
       return { body: value, size: metadata?.size ?? 0, contentType: metadata?.type ?? "application/octet-stream" };
+    },
+    async head(key) {
+      const { value, metadata } = await kv.getWithMetadata<Meta>(key, { type: "stream" });
+      if (!value) return null;
+      await value.cancel();
+      return { size: metadata?.size ?? 0, contentType: metadata?.type ?? "application/octet-stream" };
     },
     async delete(keys) {
       for (const key of Array.isArray(keys) ? keys : [keys]) await kv.delete(key);

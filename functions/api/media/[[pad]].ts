@@ -1,4 +1,4 @@
-// Openbaar: fotoalbum, kleurplaat en afbeeldingen per jaar (server/media.ts). Alleen wat gepubliceerd is.
+// Openbaar: kleurplaat en afbeeldingen per jaar (server/media.ts). Alleen wat gepubliceerd is.
 import { handleMediaPublic, type MediaEnv } from "../../../server/media.ts";
 
 export const onRequest: PagesFunction<MediaEnv> = (context) => {

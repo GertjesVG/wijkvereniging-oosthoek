@@ -246,7 +246,7 @@ async function saveYear(request: Request, db: D1Database, year: number) {
 }
 
 // Nieuw evenementjaar voorbereiden: de instellingen van het laatste jaar een jaar later, als concept. Inschrijvingen,
-// GPS-registraties en foto's horen bij hun eigen jaar en worden nooit meegekopieerd.
+// GPS-registraties, kleurplaten en jaarafbeeldingen horen bij hun eigen jaar en worden nooit meegekopieerd.
 // Met migratie 0016 gaan ook het vertrek, de keuze voor een online inschrijving en de jaarteksten mee; de
 // inschrijving zelf (open/dicht, periode) begint leeg en dicht in het inschrijvingsbeheer.
 async function prepareYear(db: D1Database) {

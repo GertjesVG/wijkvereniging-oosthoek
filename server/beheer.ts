@@ -722,7 +722,7 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
     return fail(503, "NIET_GECONFIGUREERD", "Het beheer is nog niet ingesteld.");
   const db = env.DB;
   const method = request.method;
-  // Foto's, kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
+  // Kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
   if (path[0] === "media") return handleMediaAdmin(request, env, path);
   if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
   const [section, key, action] = path;

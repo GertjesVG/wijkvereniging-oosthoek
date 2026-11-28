@@ -4,7 +4,6 @@ import type { AdminEventSummary } from "../inschrijving/api";
 import { brusselsToMs, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
-import { PublishedPhotos } from "./media/PublishedPhotos";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
 // automatische planning per evenementjaar, afsluiten en heropenen, en de stand van de gereden route.
@@ -40,7 +39,7 @@ const dayText = (day: string | null) =>
 
 // ---------- Levenscyclus van een evenementjaar ----------
 // 1 voorbereiden (concept, onzichtbaar) → 2 goedkeuren (gepland) → 3 automatische seizoensopening → 4 afsluiting
-// (wacht op een gestopte live GPS) → 5 buiten seizoen (bedankpagina en fotoalbum).
+// (wacht op een gestopte live GPS) → 5 buiten seizoen (bedankpagina).
 type StepState = "klaar" | "nu" | "later";
 type Step = { title: string; detail: string; state: StepState };
 
@@ -87,7 +86,7 @@ function lifecycle(phase: Phase, years: EventYear[]): { year: EventYear | null; 
     },
     {
       title: "Buiten seizoen",
-      detail: phase.show === "bedankt" ? `Nu: bedankpagina en fotoalbum${phase.year ? ` van ${phase.year}` : ""}` : "Bedankpagina en fotoalbum",
+      detail: phase.show === "bedankt" ? `Nu: bedankpagina${phase.year ? ` van ${phase.year}` : ""}` : "Bedankpagina",
       state: phase.show === "bedankt" ? "nu" : "later",
     },
   ];
@@ -421,7 +420,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           <div>
             <dt>Huidige publieke weergave</dt>
             <dd>
-              {phase.show === "site" ? "Volledige Sinterklaaswebsite" : "Bedankpagina met fotoalbum"}
+              {phase.show === "site" ? "Volledige Sinterklaaswebsite" : "Bedankpagina"}
               <small> · {phase.source === "handmatig" ? "handmatig" : "automatisch"}</small>
             </dd>
           </div>
@@ -447,10 +446,6 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
                 ? `${gps.track.points.toLocaleString("nl-BE")} punten · ${gps.track.sessions} sessies · ${gps.track.segments} segmenten`
                 : "–"}
             </dd>
-          </div>
-          <div>
-            <dt>Gepubliceerde foto's</dt>
-            <dd><PublishedPhotos /></dd>
           </div>
         </dl>
 
@@ -544,7 +539,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           {!concept && (
             <Confirm
               label="Nieuw evenementjaar voorbereiden"
-              question="Een nieuw evenementjaar als concept aanmaken met de instellingen van het laatste jaar (een jaar later): seizoensopening, vertrek, de keuze voor een online inschrijving en de teksten van dat jaar. Inschrijvingen, GPS-registraties en foto's worden niet meegekopieerd."
+              question="Een nieuw evenementjaar als concept aanmaken met de instellingen van het laatste jaar (een jaar later): seizoensopening, vertrek, de keuze voor een online inschrijving en de teksten van dat jaar. Inschrijvingen, GPS-registraties, kleurplaten en jaarafbeeldingen worden niet meegekopieerd."
               confirmLabel="Ja, voorbereiden"
               icon={<CalendarClock size={15} aria-hidden="true" />}
               tone="quiet"
@@ -581,7 +576,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
               <li>Teksten per jaar en de bedankpagina</li>
               <li>Werkelijk gereden GPS-routes (per jaar, zonder namen)</li>
               <li>Aantallen en leeftijden van de ingeschreven kinderen</li>
-              <li>Gepubliceerde foto's en kleurplaten</li>
+              <li>Kleurplaten en jaarafbeeldingen</li>
             </ul>
           </div>
           <div>

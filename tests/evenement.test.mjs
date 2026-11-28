@@ -220,5 +220,5 @@ test("reglement: voor 2026 letterlijk hetzelfde, voor 2027 met jaar en datum van
 
 test("{jaar} en {volgend jaar} in teksten", () => {
   assert.equal(fillYear("Tot in {volgend jaar}!", 2026), "Tot in 2027!");
-  assert.equal(fillYear("Fotoalbum van {jaar}", 2026), "Fotoalbum van 2026");
+  assert.equal(fillYear("Bedankt voor {jaar}", 2026), "Bedankt voor 2026");
 });
