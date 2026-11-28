@@ -1,12 +1,14 @@
 // Routeconcept voor een evenementjaar bewerken: punten verslepen, toevoegen en verwijderen, uitstulpingen wegknippen,
 // straten overslaan, toevoegen en herschikken, ontmoetings- en pauzeplaatsen, verwachte tijden. Bewaren als concept;
 // publiceren pas na bevestiging (dan gebruikt de publieke routekaart van dat jaar dit plan).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Save, Scissors, Trash2, Undo2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Eye, EyeOff, Plus, Save, Scissors, SearchCheck, Trash2, Undo2, Upload } from "lucide-react";
 import type { AdminPlan, PlanPlace, RoutePlan } from "../../route/plan";
-import { addRoute, numberIcon, RED } from "../../gps/routeLagen";
+import { applyRecognition, recognizeStreets } from "../../route/herkennen";
+import { DEFAULT_ESTIMATE, estimateTimes, locateAll, routeProfile, toMinutes } from "../../route/tijden";
+import { addRoute, numberIcon, RED, streets as knownStreets } from "../../gps/routeLagen";
 import { osmTiles } from "../kaart";
 import { describeError } from "../client";
 import { ErrorNote, formatDateTime } from "../ui";
@@ -32,11 +34,13 @@ export function PlanEditor({
   year,
   initial,
   reference,
+  defaults,
   onSaved,
 }: {
   year: number;
   initial: AdminPlan;
   reference: [number, number][][]; // gereden route ter vergelijking (groen)
+  defaults?: { kmh: number; dwellMinutes: number }; // gemeten snelheid en oponthoud van de gereden route, als beginwaarde
   onSaved: (plan: AdminPlan) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -57,6 +61,14 @@ export function PlanEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [est, setEst] = useState({
+    kmh: initial.plan.estimate?.kmh ?? defaults?.kmh ?? DEFAULT_ESTIMATE.kmh,
+    dwell: initial.plan.estimate?.dwellMinutes ?? defaults?.dwellMinutes ?? DEFAULT_ESTIMATE.dwellMinutes,
+    round: initial.plan.estimate?.roundMinutes ?? DEFAULT_ESTIMATE.roundMinutes,
+    overwrite: false,
+  });
+  const [notice, setNotice] = useState<string[] | null>(null);
+  const profile = useMemo(() => routeProfile(plan.lines), [plan.lines]);
   const changed = JSON.stringify(plan) !== JSON.stringify(saved.plan);
   const publishedDiffers = saved.published !== null && JSON.stringify(saved.published) !== JSON.stringify(saved.plan);
 
@@ -264,6 +276,55 @@ export function PlanEditor({
       d.streets.splice(i + dir, 0, s);
     });
   const setPlace = (i: number, patch: Partial<PlanPlace>) => change((d) => Object.assign(d.places[i], patch));
+  // Het hele lijnstuk van het gekozen punt weg (bv. een omweg die er niet in hoort).
+  const removeLine = () => {
+    if (!selected) return;
+    change((d) => {
+      d.lines.splice(selected.line, 1);
+    });
+    setSelected(null);
+  };
+  // Straatnamen herkennen zonder externe dienst: de bekende straten (route-kaart.json) tegenover de lijnen van het plan.
+  const recognise = () => {
+    const found = recognizeStreets(plan.lines, knownStreets);
+    const result = applyRecognition(plan.streets, found, knownStreets.map((s) => s.naam));
+    change((d) => {
+      d.streets = result.streets;
+    });
+    setNotice([
+      `${found.filter((f) => f.status === "zeker").length} bekende straten zeker herkend, ${found.filter((f) => f.status === "onzeker").length} onzeker.`,
+      ...(result.added.length ? [`Toegevoegd aan de lijst: ${result.added.join(", ")}.`] : []),
+      ...(result.flagged.length ? [`Gemarkeerd om na te kijken (de route volgt ze niet of nauwelijks): ${result.flagged.join(", ")}.`] : []),
+      ...(result.unknown.length ? [`Niet in de bekende lijst, door u ingevoerd en ongemoeid gelaten: ${result.unknown.join(", ")}.`] : []),
+      "Straten buiten de bekende lijst worden nooit geraden: typ ze zelf in.",
+    ]);
+  };
+  // Volgorde van de straten volgens hun ligging langs de route (alleen straten met een nummer op de kaart).
+  const sortAlongRoute = () => {
+    const along = (i: number) => {
+      const label = plan.streets[i].label;
+      return label ? locateAll(profile, label).sort((a, b) => a.off - b.off)[0]?.along ?? null : null;
+    };
+    const order = plan.streets.map((s, i) => ({ s, a: along(i) }));
+    const placed = order.filter((o) => o.a !== null).sort((x, y) => x.a! - y.a!);
+    change((d) => {
+      d.streets = [...placed, ...order.filter((o) => o.a === null)].map((o) => o.s);
+    });
+    setNotice(["Straten gesorteerd op hun ligging langs de route; straten zonder nummer op de kaart staan achteraan."]);
+  };
+  const calcTimes = () => {
+    const r = estimateTimes(plan, { kmh: est.kmh, dwellMinutes: est.dwell, roundMinutes: est.round, overwrite: est.overwrite, known: knownStreets });
+    change((d) => {
+      d.streets = r.plan.streets;
+      d.places = r.plan.places;
+      d.estimate = r.plan.estimate;
+    });
+    setNotice([
+      r.endTime ? `${r.changed} tijden berekend; einde ongeveer ${r.endTime.replace(":", ".")} uur (${(r.lengthM / 1000).toFixed(1)} km).` : "Geen tijden berekend.",
+      ...r.warnings,
+      "Indicatief: pas elke tijd met de hand aan waar u het beter weet.",
+    ]);
+  };
   const vertices = plan.lines.reduce((n, l) => n + l.length, 0);
   let streetNr = 0;
 
@@ -299,6 +360,9 @@ export function PlanEditor({
         <button type="button" className="btn btn-small btn-quiet" disabled={!selected} onClick={removeSelected}>
           <Trash2 size={14} aria-hidden="true" /> Gekozen punt weg
         </button>
+        <button type="button" className="btn btn-small btn-quiet" disabled={!selected} onClick={removeLine}>
+          <Trash2 size={14} aria-hidden="true" /> Lijnstuk weg
+        </button>
         <button type="button" className="btn btn-small btn-quiet" disabled={!history.length} onClick={undo}>
           <Undo2 size={14} aria-hidden="true" /> Ongedaan maken
         </button>
@@ -327,9 +391,15 @@ export function PlanEditor({
               return (
                 <li key={`${s.name}-${i}`} className={`${s.skip ? "is-skipped" : ""}${street === i ? " is-active" : ""}`}>
                   <span className="plan-nr">{s.skip ? "–" : streetNr}</span>
-                  <button type="button" className="plan-name" onClick={() => setStreet(i)} title="Kies deze straat">
-                    {s.name}
-                  </button>
+                  <input
+                    type="text"
+                    className="plan-name"
+                    value={s.name}
+                    aria-label={`Naam van straat ${i + 1}`}
+                    maxLength={80}
+                    onFocus={() => setStreet(i)}
+                    onChange={(e) => change((d) => { d.streets[i].name = e.target.value; })}
+                  />
                   <input
                     type="time"
                     aria-label={`Verwachte aankomst ${s.name}`}
@@ -361,6 +431,16 @@ export function PlanEditor({
                     >
                       <Plus size={14} aria-hidden="true" />
                     </button>
+                    {s.uncertain && (
+                      <button
+                        type="button"
+                        className="btn btn-small plan-uncertain"
+                        title="Deze straatnaam is niet zeker herkend. Klik als u ze nagekeken hebt."
+                        onClick={() => change((d) => { delete d.streets[i].uncertain; })}
+                      >
+                        Onzeker: nagekeken
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="icon-btn"
@@ -370,10 +450,29 @@ export function PlanEditor({
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </span>
+                  {s.skip && (
+                    <input
+                      type="text"
+                      className="plan-skip-note"
+                      value={s.note ?? ""}
+                      placeholder="Reden van overslaan (bv. moeilijk bereikbaar)"
+                      aria-label={`Reden om ${s.name} over te slaan`}
+                      maxLength={200}
+                      onChange={(e) => change((d) => { if (e.target.value) d.streets[i].note = e.target.value; else delete d.streets[i].note; })}
+                    />
+                  )}
                 </li>
               );
             })}
           </ol>
+          <div className="plan-street-tools">
+            <button type="button" className="btn btn-small btn-quiet" onClick={recognise} disabled={!plan.lines.length}>
+              <SearchCheck size={14} aria-hidden="true" /> Straten herkennen
+            </button>
+            <button type="button" className="btn btn-small btn-quiet" onClick={sortAlongRoute} disabled={!plan.lines.length}>
+              Sorteer langs de route
+            </button>
+          </div>
           <form
             className="plan-add"
             onSubmit={(e) => {
@@ -402,6 +501,51 @@ export function PlanEditor({
             <p className="muted small">Geen vertrekpunt.</p>
           )}
 
+          <h4>Indicatieve tijden</h4>
+          <p className="muted small">
+            Berekend uit de vertrektijd, de afstand langs de route ({(profile.total / 1000).toFixed(1)} km), de gemiddelde snelheid en de
+            pauzes. Het blijft een schatting; elke tijd is hierboven met de hand te verbeteren.
+          </p>
+          <div className="plan-estimate">
+            <label>
+              Snelheid (km/u)
+              <input type="number" min={1} max={30} step={0.1} value={est.kmh} onChange={(e) => setEst({ ...est, kmh: Number(e.target.value) })} />
+            </label>
+            <label>
+              Oponthoud per straat (min)
+              <input type="number" min={0} max={60} step={0.5} value={est.dwell} onChange={(e) => setEst({ ...est, dwell: Number(e.target.value) })} />
+            </label>
+            <label>
+              Afronden op (min)
+              <input type="number" min={1} max={30} step={1} value={est.round} onChange={(e) => setEst({ ...est, round: Math.max(1, Math.round(Number(e.target.value))) })} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={est.overwrite} onChange={(e) => setEst({ ...est, overwrite: e.target.checked })} />
+              Ook al ingevulde tijden vervangen
+            </label>
+            <button
+              type="button"
+              className="btn btn-small btn-quiet"
+              disabled={!plan.lines.length || toMinutes(plan.start?.time ?? null) === null || !(est.kmh > 0) || est.dwell < 0}
+              onClick={calcTimes}
+            >
+              <Clock size={14} aria-hidden="true" /> Bereken tijden
+            </button>
+            {toMinutes(plan.start?.time ?? null) === null && <small className="muted">Vul eerst een vertrektijd in.</small>}
+            {plan.estimate && (
+              <small className="muted">
+                Laatste berekening: {plan.estimate.kmh} km/u, {plan.estimate.dwellMinutes} min per straat, afgerond op {plan.estimate.roundMinutes} min.
+              </small>
+            )}
+          </div>
+          {notice && (
+            <ul className="plan-notice" role="status">
+              {notice.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+
           <h4>Ontmoetings- en pauzeplaatsen</h4>
           {!plan.places.length && <p className="muted small">Nog geen plaatsen. Kies hierboven "Ontmoetingsplaats" of "Pauzeplaats".</p>}
           {plan.places.map((p, i) => (
@@ -409,6 +553,17 @@ export function PlanEditor({
               <span className={`plan-place-badge is-${p.kind}`} aria-hidden="true">{p.kind === "pauze" ? "P" : "K"}</span>
               <input type="text" value={p.name} aria-label="Naam van de plaats" onChange={(e) => setPlace(i, { name: e.target.value })} />
               <input type="time" value={p.time ?? ""} aria-label="Tijd" onChange={(e) => setPlace(i, { time: e.target.value || null })} />
+              <input
+                type="number"
+                min={0}
+                max={240}
+                step={1}
+                className="plan-minutes"
+                value={p.minutes ?? ""}
+                placeholder="min"
+                aria-label={p.kind === "pauze" ? "Duur van de pauze in minuten" : "Duur van de ontmoeting in minuten"}
+                onChange={(e) => change((d) => { if (e.target.value === "") delete d.places[i].minutes; else d.places[i].minutes = Math.max(0, Math.min(240, Math.round(Number(e.target.value)))); })}
+              />
               <button type="button" className="icon-btn" aria-label="Plaats verwijderen" onClick={() => change((d) => { d.places.splice(i, 1); })}>
                 <Trash2 size={14} aria-hidden="true" />
               </button>

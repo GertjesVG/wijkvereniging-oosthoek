@@ -91,6 +91,13 @@ export default function RoutesPanel() {
   const visits = useMemo(() => streetVisits(analysis.cleaned.pieces.map((p) => p.valid), streets), [analysis]);
   const report: Report | null = data && year !== null ? { year, title: `Sinterklaas in Oosthoek ${year}`, source: "Opname GPS-telefoon (live GPS)", points, analysis, visits } : null;
   const rows = useMemo(() => statRows(analysis), [analysis]);
+  // Beginwaarden voor de indicatieve tijden van een volgend jaar: wat de gereden route zelf haalde.
+  const planDefaults = useMemo(() => {
+    const s = analysis.stats;
+    const driven = visits.filter((v) => v.arrival !== null).length;
+    if (!s.avgKmh || !driven) return undefined;
+    return { kmh: Math.round(s.avgKmh * 10) / 10, dwellMinutes: Math.round((s.stoppedMs / 60_000 / driven) * 2) / 2 };
+  }, [analysis, visits]);
   const reference = useMemo(() => analysis.cleaned.pieces.map((p) => p.line.map((q) => [q.lat, q.lon] as [number, number])), [analysis]);
 
   const setKind = async (session: string, kind: SessionKind | null) => {
@@ -483,6 +490,7 @@ export default function RoutesPanel() {
                   year={y}
                   initial={plan}
                   reference={reference}
+                  defaults={planDefaults}
                   onSaved={(saved) => setData((d) => (d ? (y === d.year ? { ...d, plan: saved } : { ...d, nextPlan: saved }) : d))}
                 />
               </Suspense>
