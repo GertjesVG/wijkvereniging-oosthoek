@@ -61,6 +61,11 @@ function prepare(dir, edit = (source) => source) {
   cpSync(path.join(repo, "src/bezoek/paginas.ts"), path.join(dir, "src/bezoek/paginas.ts"));
   mkdirSync(path.join(dir, "src/content"), { recursive: true });
   cpSync(path.join(repo, "src/content/event.ts"), path.join(dir, "src/content/event.ts"));
+  // functions/api/evenement.ts en de jaarinschrijvingen (server/evenement.ts) gebruiken de fasenlogica en gps/api.ts.
+  for (const file of ["evenement/fase.ts", "gps/api.ts"]) {
+    mkdirSync(path.dirname(path.join(dir, "src", file)), { recursive: true });
+    cpSync(path.join(repo, "src", file), path.join(dir, "src", file));
+  }
   const serverFile = path.join(dir, "server/inschrijven.ts");
   const serverSource = readFileSync(serverFile, "utf8");
   const local = serverSource.replace("https://challenges.cloudflare.com/turnstile/v0/siteverify", `http://127.0.0.1:${VERIFY_PORT}/siteverify`);

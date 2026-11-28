@@ -4,7 +4,7 @@
 // als gewone tekst getoond, nooit als HTML. "lines": een nieuwe regel in de tekst wordt op de website een nieuwe regel.
 // Een tekst toevoegen: hier een regel, en in de pagina t("sleutel") (src/teksten.tsx) in plaats van de vaste tekst.
 // Niet hier: adressen, datums, de route, sponsors, het reglement en de privacyverklaring. Die blijven vaste gegevens.
-import { dateLabel, event } from "./event.ts";
+import { event } from "./event.ts";
 import { activities, infoPages, lifeMoments, sinterklaas } from "./wijk.ts";
 
 // Gelijk aan MAX_TEXT_LENGTH in server/teksten.ts (tests/teksten.test.mjs bewaakt dat).
@@ -153,7 +153,8 @@ const catalogue = {
   "sint.cadeau.stap3-tekst": {
     section: "sint-cadeauactie",
     label: "Stap 3: tekst",
-    text: `Breng je ingekleurde tekening mee op ${dateLabel}.`,
+    // {datum} = de datum van het getoonde evenementjaar (Sinterklaasbeheer).
+    text: "Breng je ingekleurde tekening mee op {datum}.",
   },
 
   "sint.kleur.boventitel": { section: "sint-kleurwedstrijd", label: BOVENREGEL, text: "CREATIEF VOOR SINTERKLAAS" },

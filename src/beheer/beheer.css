@@ -1151,3 +1151,85 @@ textarea:disabled {
   padding-left: 18px;
   font-size: 0.9rem;
 }
+/* Jaarbeheer: levenscyclus, vertrek, inschrijving, bewaren */
+.sint-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sint-step {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 10px;
+  background: #fff;
+}
+.sint-step strong,
+.sint-step small {
+  display: block;
+}
+.sint-step small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.sint-step-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.sint-step-klaar .sint-step-number {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.sint-step-nu {
+  border: 2px solid var(--warn);
+  background: #fbf6ea;
+}
+.sint-step-nu .sint-step-number {
+  border-color: var(--warn);
+}
+.sint-step-later {
+  opacity: 0.75;
+}
+.year-wide {
+  grid-column: 1 / -1;
+}
+.field-check span {
+  font-weight: 600;
+}
+.sint-retention {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+.sint-retention h3 {
+  margin: 8px 0 4px;
+  font-size: 1rem;
+}
+.sint-retention ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+#bewaar-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.texts-year {
+  margin: 12px 0 4px;
+  max-width: 520px;
+}

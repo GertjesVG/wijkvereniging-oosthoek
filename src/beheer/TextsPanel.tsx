@@ -6,6 +6,8 @@ import { ErrorNote, formatDateTime, useAction } from "./ui";
 
 // Teksten van de website aanpassen (lijst: src/content/teksten.ts, opslag: server/teksten.ts). De website toont een
 // aangepaste tekst zodra een bezoeker de pagina opent of vernieuwt; opnieuw publiceren is niet nodig.
+// Per evenementjaar (migratie 0016): kies bovenaan een jaar om de Sinterklaasteksten alleen voor dat jaar aan te
+// passen. Een jaartekst gaat voor op de algemene tekst; "Nieuw evenementjaar voorbereiden" neemt ze over.
 
 const allKeys = Object.keys(texts) as TextKey[];
 const sections = textSections.map((section) => ({
@@ -31,6 +33,8 @@ function TextEditor({
   hidden,
   onSaved,
   onDirty,
+  year = null,
+  general,
 }: {
   id: TextKey;
   field: TextField;
@@ -39,9 +43,15 @@ function TextEditor({
   hidden: boolean;
   onSaved: (row: AdminText) => void;
   onDirty: (id: string, dirty: boolean) => void;
+  // Een evenementjaar: saved = de jaartekst, general = de algemene tekst (aangepast of oorspronkelijk).
+  year?: number | null;
+  general?: string;
 }) {
-  // Wat bezoekers nu zien: de aangepaste tekst, anders de oorspronkelijke.
-  const shown = saved?.value ?? field.text;
+  // De basis waarop deze tekst terugvalt: per jaar de algemene tekst, anders de oorspronkelijke.
+  const base = year === null ? field.text : (general ?? field.text);
+  const baseName = year === null ? "Oorspronkelijke tekst" : "Algemene tekst";
+  // Wat bezoekers nu zien: de aangepaste tekst, anders de basis.
+  const shown = saved?.value ?? base;
   const [draft, setDraft] = useState(shown);
   const [done, setDone] = useState<string | null>(null);
   const action = useAction();
@@ -71,8 +81,11 @@ function TextEditor({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!dirty || !value || action.busy) return;
-    // Is het weer exact de oorspronkelijke tekst, dan volgt de website voortaan gewoon de tekst uit de code.
-    void store(() => api.saveText(id, value === field.text ? null : value), "Opgeslagen. Bezoekers zien nu deze tekst.");
+    // Is het weer exact de basistekst, dan volgt de website voortaan gewoon die tekst.
+    void store(
+      () => api.saveText(id, value === base ? null : value, year),
+      year === null ? "Opgeslagen. Bezoekers zien nu deze tekst." : `Opgeslagen voor ${year}.`,
+    );
   }
 
   const fieldId = `tekst-${id}`;
@@ -83,7 +96,7 @@ function TextEditor({
     <form className="text-field" onSubmit={submit} hidden={hidden}>
       <label className="text-label" htmlFor={fieldId}>
         {field.label}
-        {changed && <span className="badge badge-ok">Aangepast</span>}
+        {changed && <span className="badge badge-ok">{year === null ? "Aangepast" : `Aangepast voor ${year}`}</span>}
         {dirty && <span className="badge badge-warn">Niet opgeslagen</span>}
       </label>
       <textarea
@@ -99,9 +112,9 @@ function TextEditor({
         aria-invalid={dirty && !value ? true : undefined}
       />
       {field.lines && <p className="muted small">Een nieuwe regel (Enter) wordt op de website ook een nieuwe regel.</p>}
-      {(changed || dirty) && value !== field.text && (
+      {(changed || dirty) && value !== base && (
         <p className="text-original">
-          <span>Oorspronkelijke tekst:</span> {field.text}
+          <span>{baseName}:</span> {base}
         </p>
       )}
       {dirty && !value && <p className="note note-error">Een tekst mag niet leeg zijn.</p>}
@@ -118,7 +131,7 @@ function TextEditor({
           <button
             type="button"
             className="btn btn-small"
-            onClick={() => void store(() => api.previousText(id), "Vorige versie teruggezet.")}
+            onClick={() => void store(() => api.previousText(id, year), "Vorige versie teruggezet.")}
             disabled={action.busy}
           >
             <Undo2 size={15} aria-hidden="true" />
@@ -129,11 +142,11 @@ function TextEditor({
           <button
             type="button"
             className="btn btn-small btn-quiet"
-            onClick={() => void store(() => api.saveText(id, null), "Oorspronkelijke tekst teruggezet.")}
+            onClick={() => void store(() => api.saveText(id, null, year), `${baseName} teruggezet.`)}
             disabled={action.busy}
           >
             <RotateCcw size={15} aria-hidden="true" />
-            Oorspronkelijke tekst terugzetten
+            {baseName} terugzetten
           </button>
         )}
       </div>
@@ -155,6 +168,10 @@ function TextEditor({
 
 export function TextsPanel() {
   const [saved, setSaved] = useState<Record<string, AdminText> | null>(null);
+  // Gekozen evenementjaar (null = alle jaren) en zijn teksten.
+  const [year, setYear] = useState<number | null>(null);
+  const [years, setYears] = useState<number[]>([]);
+  const [yearSaved, setYearSaved] = useState<Record<string, AdminText> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // Een tekst die tijdens deze zoekopdracht is opgeslagen, blijft zichtbaar (met zijn bevestiging), ook als hij niet
@@ -176,6 +193,31 @@ export function TextsPanel() {
     void load();
   }, [load]);
 
+  // De evenementjaren uit het Sinterklaasbeheer; zonder (migratie 0013/0016 ontbreekt) geen jaarkeuze.
+  useEffect(() => {
+    api
+      .sinterklaas()
+      .then((status) => setYears(status.yearSettings ? status.years.map((y) => y.year).reverse() : []))
+      .catch(() => setYears([]));
+  }, []);
+
+  useEffect(() => {
+    setYearSaved(null);
+    if (year === null) return;
+    let stopped = false;
+    api
+      .texts(year)
+      .then((list) => {
+        if (!stopped) setYearSaved(Object.fromEntries(list.map((row) => [row.key, row])));
+      })
+      .catch((e) => {
+        if (!stopped) setLoadError(describeError(e));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [year]);
+
   // Waarschuwen als het venster sluit terwijl er nog een tekst niet opgeslagen is.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -189,17 +231,26 @@ export function TextsPanel() {
     if (dirty) unsaved.current.add(id);
     else unsaved.current.delete(id);
   }, []);
-  const onSaved = useCallback((row: AdminText) => {
-    setSaved((all) => ({ ...all, [row.key]: row }));
-    setKept((keys) => new Set(keys).add(row.key));
-  }, []);
+  const onSaved = useCallback(
+    (row: AdminText) => {
+      if (year === null) setSaved((all) => ({ ...all, [row.key]: row }));
+      else setYearSaved((all) => ({ ...all, [row.key]: row }));
+      setKept((keys) => new Set(keys).add(row.key));
+    },
+    [year],
+  );
+  const rows = year === null ? saved : yearSaved;
+  // Per jaar alleen de teksten van de Sinterklaaswebsite.
+  const shownSections = year === null ? sections : sections.filter((section) => section.id.startsWith("sint-"));
 
   const q = fold(query.trim());
   const matches = (key: TextKey, sectionTitle: string) =>
     !q ||
     kept.has(key) ||
-    [texts[key].label, sectionTitle, texts[key].text, saved?.[key]?.value ?? ""].some((part) => fold(part).includes(q));
-  const found = saved ? sections.reduce((n, s) => n + s.keys.filter((key) => matches(key, s.title)).length, 0) : 0;
+    [texts[key].label, sectionTitle, texts[key].text, saved?.[key]?.value ?? "", rows?.[key]?.value ?? ""].some((part) =>
+      fold(part).includes(q),
+    );
+  const found = rows ? shownSections.reduce((n, s) => n + s.keys.filter((key) => matches(key, s.title)).length, 0) : 0;
 
   return (
     <section className="panel texts-panel" aria-labelledby="texts-title">
@@ -220,8 +271,34 @@ export function TextsPanel() {
           </button>
         </div>
       )}
-      {saved === null && !loadError && <p className="muted">Teksten laden…</p>}
-      {saved && (
+      {years.length > 0 && (
+        <label className="field texts-year">
+          <span>Teksten voor</span>
+          <select
+            value={year ?? ""}
+            onChange={(e) => {
+              if (unsaved.current.size > 0 && !window.confirm("Er zijn nog niet opgeslagen teksten. Toch van jaar wisselen?")) return;
+              unsaved.current.clear();
+              setKept(new Set());
+              setYear(e.target.value ? Number(e.target.value) : null);
+            }}
+          >
+            <option value="">Alle jaren (algemene teksten)</option>
+            {years.map((y) => (
+              <option key={y} value={y}>
+                Alleen Sinterklaas {y}
+              </option>
+            ))}
+          </select>
+          <small className="muted">
+            {year === null
+              ? "Een algemene tekst geldt voor elk jaar, tenzij een jaar een eigen tekst heeft. {jaar}, {volgend jaar} en {datum} vullen zich vanzelf in."
+              : `Een tekst voor ${year} geldt alleen voor dat jaar en gaat voor op de algemene tekst. Bezoekers zien hem zodra ${year} op de website staat; vooraf bekijken kan met de voorvertoning in het Sinterklaasbeheer.`}
+          </small>
+        </label>
+      )}
+      {rows === null && !loadError && <p className="muted">Teksten laden…</p>}
+      {saved && rows && (
         <>
           <label className="field texts-search">
             <span>Zoek een tekst</span>
@@ -242,9 +319,9 @@ export function TextsPanel() {
             </p>
           )}
           <div className="text-sections">
-            {sections.map((section) => {
+            {shownSections.map((section) => {
               const visible = section.keys.filter((key) => matches(key, section.title));
-              const changedCount = section.keys.filter((key) => saved[key]?.value != null).length;
+              const changedCount = section.keys.filter((key) => rows[key]?.value != null).length;
               return (
                 <details className="text-section" key={section.id} open={q ? true : undefined} hidden={visible.length === 0}>
                   <summary>
@@ -258,10 +335,12 @@ export function TextsPanel() {
                     </a>
                     {section.keys.map((key) => (
                       <TextEditor
-                        key={key}
+                        key={`${year ?? "alle"}-${key}`}
                         id={key}
                         field={texts[key]}
-                        saved={saved[key]}
+                        saved={rows[key]}
+                        year={year}
+                        general={saved[key]?.value ?? texts[key].text}
                         href={section.href}
                         hidden={!visible.includes(key)}
                         onSaved={onSaved}

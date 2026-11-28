@@ -18,7 +18,33 @@ export type EventYear = {
   closing: string | null; // "2026-11-28T20:00", Belgische tijd
   prepFrom: string | null; // "2027-09-01T00:00", Belgische tijd: vanaf dan toont het beheer "Voorbereiding"
   status: "concept" | "gepland";
+  // Migratie 0016. Ontbreekt die, dan gelden de waarden uit de code (src/content/event.ts).
+  departureTime?: string | null; // "10.30"
+  departurePlace?: string | null; // "Wijkhuis Oosthoek, Oosteneinde, bij de kanaalbrug, 2340 Beerse"
+  registration?: boolean; // online inschrijving "sinterklaas-<jaar>"
 };
+
+// Wat de publieke website van één evenementjaar nodig heeft (GET /api/evenement, alleen voor een gepubliceerd jaar;
+// voorvertoning van een concept alleen voor het beheer).
+export type EventDetails = {
+  year: number;
+  title: string;
+  date: string | null;
+  departureTime: string | null;
+  departurePlace: string | null;
+  registrationId: string | null;
+};
+
+export const registrationIdOf = (year: number) => `sinterklaas-${year}`;
+
+export const detailsOf = (y: EventYear): EventDetails => ({
+  year: y.year,
+  title: y.title,
+  date: y.eventDate,
+  departureTime: y.departureTime ?? null,
+  departurePlace: y.departurePlace ?? null,
+  registrationId: y.registration ? registrationIdOf(y.year) : null,
+});
 
 // Handmatige bediening. override = de keuze van de beheerder; die gaat voor tot overrideUntil (de eerstvolgende
 // automatische wijziging op het moment van de keuze). overrideUntil null = tot de beheerder ze zelf opheft.
@@ -44,8 +70,15 @@ export type Phase = {
   closingPending: boolean; // afsluitingstijd voorbij, maar de live GPS loopt nog of staat op pauze
 };
 
-// Wat elke bezoeker krijgt (GET /api/evenement). Geen GPS-details of beheerinformatie.
-export type PublicPhase = { show: Show; year: number | null; refreshSeconds: number };
+// Wat elke bezoeker krijgt (GET /api/evenement). Geen GPS-details of beheerinformatie. event en texts (migratie 0016):
+// de gegevens en de jaarteksten van het getoonde jaar, alleen als dat jaar gepubliceerd is.
+export type PublicPhase = {
+  show: Show;
+  year: number | null;
+  refreshSeconds: number;
+  event?: EventDetails | null;
+  texts?: Record<string, string>;
+};
 
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -189,6 +222,7 @@ export function fillYear(text: string, year: number | null) {
 }
 
 // Hetzelfde evenementjaar een jaar later, als concept: alleen de instellingen, nooit inschrijvingen, GPS of foto's.
+// Ook het vertrek en de keuze voor een online inschrijving gaan mee (die opent pas na het instellen van de periode).
 export function nextYearDraft(from: EventYear): EventYear {
   const shift = (value: string | null) => (value ? `${Number(value.slice(0, 4)) + 1}${value.slice(4)}` : null);
   const year = from.year + 1;
@@ -200,5 +234,45 @@ export function nextYearDraft(from: EventYear): EventYear {
     closing: null,
     prepFrom: shift(from.prepFrom) ?? `${year}-09-01T00:00`,
     status: "concept",
+    departureTime: from.departureTime ?? null,
+    departurePlace: from.departurePlace ?? null,
+    registration: from.registration ?? false,
   };
+}
+
+// Bij welk evenementjaar een nieuwe GPS-registratie hoort: het laatste gepubliceerde jaar waarvan de voorbereiding
+// (of, zonder voorbereidingsdatum, de seizoensopening) begonnen is. Een concept krijgt nooit GPS-punten; zo blijft
+// een proefrit in september bij het nieuwe jaar en blijven de punten van vorige jaren bij hun eigen jaar.
+export function gpsYear(years: EventYear[], nowMs: number): number | null {
+  const started = years
+    .filter((y) => y.status === "gepland")
+    .filter((y) => (brusselsToMs(y.prepFrom) ?? brusselsToMs(y.seasonOpen) ?? Infinity) <= nowMs)
+    .sort((a, b) => b.year - a.year);
+  return started[0]?.year ?? null;
+}
+
+// "2026-11-28" → "zaterdag 28 november 2026"; null = nog geen datum.
+export function dayLabel(date: string | null, withWeekday = true) {
+  if (!date || !validDay(date)) return null;
+  return new Intl.DateTimeFormat("nl-BE", {
+    ...(withWeekday ? { weekday: "long" as const } : {}),
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));
+}
+
+// "Vertrek om 10.30 uur aan <plaats>." Zonder tijd of plaats: zo veel als bekend is.
+export function departureText(time: string | null, place: string | null) {
+  if (time && place) return `Vertrek om ${time} uur aan ${place}.`;
+  if (place) return `Vertrek aan ${place}.`;
+  if (time) return `Vertrek om ${time} uur.`;
+  return "Het vertrekuur volgt nog.";
+}
+
+// Plaatshouders in teksten: {jaar}, {volgend jaar} en {datum} ("zaterdag 28 november 2026"; zonder datum: "datum volgt").
+export function fillEventText(text: string, year: number | null, date: string | null) {
+  if (!text.includes("{")) return text;
+  return fillYear(text, year).replaceAll("{datum}", dayLabel(date) ?? "datum volgt");
 }

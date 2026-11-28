@@ -39,6 +39,10 @@ export const event = {
   // Vertrektijd van 3 november. Vertrekplaats gecorrigeerd door Gert op 22 november 2026: het wijkhuis in Oosteneinde
   // bij de kanaalbrug, niet het zeteladres Opstal 5 (dat ligt ± 230 m verder, aan de overkant van het kanaal).
   // Plaats en aanloop op de kaart: route-kaart.json, "vertrek".
+  // Vanaf migratie 0016 per jaar in het Sinterklaasbeheer (vertrekuur en -plaats); dit is de waarde van 2026 en de
+  // terugval zonder database.
+  departureTime: "10.30",
+  departurePlace: `Wijkhuis Oosthoek, ${wijkhuisAddress}`,
   departure: `Vertrek om 10.30 uur aan Wijkhuis Oosthoek, ${wijkhuisAddress}.`,
   programme: [
     {

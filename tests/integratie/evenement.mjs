@@ -14,13 +14,13 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const wranglerBin = path.join(repo, "node_modules/wrangler/bin/wrangler.js");
 const wranglerEnv = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 const work = mkdtempSync(path.join(tmpdir(), "oosthoek-evenement-"));
-const PORT = 8798;
+const PORT = Number(process.env.EVENEMENT_TEST_PORT ?? 8831);
 const BASE = `http://127.0.0.1:${PORT}`;
 const beheerWachtwoord = randomBytes(24).toString("hex");
 const gpsSleutel = randomBytes(24).toString("hex");
 const stateOf = (dir) => path.join(work, "state", path.basename(dir));
 
-function prepare(dir, { withEventMigration = true } = {}) {
+function prepare(dir, { withEventMigration = true, withYearMigration = true } = {}) {
   for (const part of ["functions", "server", "migrations", "wrangler.toml"])
     cpSync(path.join(repo, part), path.join(dir, part), { recursive: true });
   for (const file of ["inschrijving/api.ts", "inschrijving/evenementen.ts", "inschrijving/periode.ts", "inschrijving/bevestigingsmail.ts", "gps/api.ts", "bezoek/paginas.ts", "content/event.ts", "evenement/fase.ts"]) {
@@ -28,6 +28,7 @@ function prepare(dir, { withEventMigration = true } = {}) {
     cpSync(path.join(repo, "src", file), path.join(dir, "src", file));
   }
   if (!withEventMigration) rmSync(path.join(dir, "migrations", "0013_evenementfasen.sql"));
+  if (!withEventMigration || !withYearMigration) rmSync(path.join(dir, "migrations", "0016_jaarbeheer.sql"));
   mkdirSync(path.join(dir, "_site"), { recursive: true });
   writeFileSync(path.join(dir, "_site/index.html"), "<!doctype html><title>test</title>");
   const run = spawnSync(process.execPath, [wranglerBin, "d1", "migrations", "apply", "oosthoek-inschrijvingen", "--local", "--persist-to", stateOf(dir)], {
@@ -136,7 +137,8 @@ try {
     const res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2026", { closing: past });
     assert.equal(res.status, 200, JSON.stringify(res.data));
     assert.equal(res.data.phase.show, "bedankt");
-    assert.deepEqual(await shown(), { show: "bedankt", year: 2026, refreshSeconds: 300 });
+    const { show, year, refreshSeconds } = await shown();
+    assert.deepEqual({ show, year, refreshSeconds }, { show: "bedankt", year: 2026, refreshSeconds: 300 });
   });
 
   await step("loopt de live GPS, dan wacht de afsluiting (stoet niet onderbreken)", async () => {
@@ -195,6 +197,163 @@ try {
     assert.equal(y2028.seasonOpen, "2028-10-01T00:00");
     assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM gps_track")[0].n, 1);
     assert.ok(res.data.log.length >= 5);
+  });
+
+  // ---------- Jaarbeheer (migratie 0016) ----------
+  await step("evenementgegevens 2026 uit de database = de waarden van de huidige website", async () => {
+    const res = await shown();
+    assert.deepEqual(res.event, {
+      year: 2026,
+      title: "Sinterklaas in Oosthoek 2026",
+      date: "2026-11-28",
+      departureTime: "10.30",
+      departurePlace: "Wijkhuis Oosthoek, Oosteneinde, bij de kanaalbrug, 2340 Beerse",
+      registrationId: "sinterklaas-2026",
+    });
+    assert.deepEqual(res.texts, {});
+  });
+
+  await step("concept 2027 blijft onzichtbaar, ook na zijn seizoensopening; voorvertoning alleen voor het beheer", async () => {
+    let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", {
+      eventDate: "2027-11-27",
+      seasonOpen: msToBrussels(Date.now() - 3600_000),
+      closing: "2027-11-27T20:00",
+      departureTime: "11:00",
+      departurePlace: "Fictieve vertrekplaats",
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const y = res.data.years.find((x) => x.year === 2027);
+    assert.equal(y.departureTime, "11.00");
+    const pub = await shown();
+    assert.equal(pub.year, 2026);
+    assert.equal(pub.event.year, 2026);
+    assert.doesNotMatch(JSON.stringify(pub), /Fictieve vertrekplaats/);
+    res = await call("GET", "/api/beheer/sinterklaas/jaren/2027");
+    assert.equal(res.status, 200);
+    assert.equal(res.data.event.departurePlace, "Fictieve vertrekplaats");
+    assert.equal(res.data.event.registrationId, "sinterklaas-2027");
+    const saved = cookie;
+    cookie = "";
+    assert.equal((await call("GET", "/api/beheer/sinterklaas/jaren/2027")).status, 401);
+    cookie = saved;
+    res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", { departureTime: "half elf" });
+    assert.equal(res.status, 400);
+    assert.ok(res.data.fields.departureTime);
+  });
+
+  await step("teksten per jaar: alleen het getoonde jaar is publiek; nieuw jaar neemt ze over", async () => {
+    let res = await call("PATCH", "/api/beheer/teksten/sint.bedankt.titel?jaar=2026", { value: "Fictieve titel 2026" });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    res = await call("PATCH", "/api/beheer/teksten/sint.home.intro?jaar=2027", { value: "Fictieve inleiding 2027" });
+    assert.equal(res.status, 200);
+    const pub = await shown();
+    assert.deepEqual(pub.texts, { "sint.bedankt.titel": "Fictieve titel 2026" });
+    // De algemene teksten blijven onaangeroerd.
+    assert.deepEqual((await call("GET", "/api/beheer/teksten")).data, []);
+    assert.equal((await call("GET", "/api/beheer/teksten?jaar=2027")).data[0].value, "Fictieve inleiding 2027");
+    assert.equal((await call("POST", "/api/beheer/teksten/sint.home.intro/vorige?jaar=2027", {})).status, 200);
+    assert.equal((await call("GET", "/api/beheer/teksten?jaar=2027")).data[0].value, null);
+    assert.equal((await call("GET", "/api/beheer/teksten?jaar=abc")).status, 404);
+  });
+
+  await step("inschrijving per jaar: 2027 krijgt een eigen, dicht evenement zonder de inschrijvingen van 2026", async () => {
+    // Een fictieve inschrijving van 2026 (de databaseregels laten dat alleen toe binnen een open periode).
+    const day = 86400_000;
+    sql(
+      dir,
+      `INSERT OR REPLACE INTO events (id, status, capacity, capacity_limited, registration_opens_at, registration_closes_at) VALUES ('sinterklaas-2026', 'open', 0, 0, '${new Date(Date.now() - day).toISOString()}', '${new Date(Date.now() + day).toISOString()}')`,
+    );
+    sql(
+      dir,
+      `INSERT INTO registrations (event_id, submission_id, seq, reference, parent_name, email, created_at, updated_at) VALUES ('sinterklaas-2026', 'fictief-1', 1, 'SINT26-0001', 'Fictieve ouder', 'fictief@example.invalid', '${new Date().toISOString()}', '${new Date().toISOString()}')`,
+    );
+    sql(dir, "UPDATE events SET status = 'closed' WHERE id = 'sinterklaas-2026'");
+    const res = await call("GET", "/api/beheer/evenementen");
+    assert.equal(res.status, 200);
+    const e2026 = res.data.find((e) => e.id === "sinterklaas-2026");
+    const e2027 = res.data.find((e) => e.id === "sinterklaas-2027");
+    assert.equal(e2026.registrations, 1);
+    assert.equal(e2026.deleteBy, "2027-01-31");
+    assert.equal(e2027.title, "Sinterklaas in Oosthoek 2027");
+    assert.equal(e2027.date, "2027-11-27");
+    assert.equal(e2027.status, "closed");
+    assert.equal(e2027.registrations, 0);
+    assert.equal(e2027.period, null);
+    assert.equal(e2027.deleteBy, "2028-01-31");
+    // Openbaar: dicht tot het beheer een periode instelt en opent.
+    const status = await call("GET", "/api/evenementen/sinterklaas-2027");
+    assert.equal(status.status, 200);
+    assert.equal(status.data.status, "closed");
+    // Uitzetten kan niet meer zodra het evenement bestaat.
+    const off = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", { registration: false });
+    assert.equal(off.status, 400);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].n, 1);
+  });
+
+  await step("GPS per jaar: na goedkeuring van 2027 komen nieuwe punten bij 2027, die van 2026 blijven", async () => {
+    // 2027 goedkeuren met een voorbereiding die al begonnen is en een seizoensopening later.
+    let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", {
+      prepFrom: msToBrussels(Date.now() - 3600_000),
+      seasonOpen: msToBrussels(Date.now() + 30 * 86400_000),
+      closing: msToBrussels(Date.now() + 40 * 86400_000),
+      status: "gepland",
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    // Gepland, maar nog niet open: bezoekers zien nog de bedankpagina van 2026.
+    assert.equal((await shown()).year, 2026);
+    assert.equal(res.data.phase.next.year, 2027);
+    assert.equal((await call("POST", "/api/beheer/gps", { action: "start", hours: 1 })).status, 200);
+    await new Promise((r) => setTimeout(r, 1200));
+    const auth = { Authorization: `Basic ${Buffer.from(`sinterklaas:${gpsSleutel}`).toString("base64")}` };
+    const pos = await fetch(`${BASE}/api/gps/positie`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...auth },
+      body: JSON.stringify({ _type: "location", lat: 51.31912, lon: 4.85401, acc: 6, tst: Math.floor(Date.now() / 1000), tid: "SK" }),
+    });
+    assert.equal(pos.status, 200);
+    assert.equal((await call("POST", "/api/beheer/gps", { action: "stop" })).status, 200);
+    const rows = sql(dir, "SELECT event_id, COUNT(*) AS n FROM gps_track GROUP BY event_id ORDER BY event_id");
+    assert.deepEqual(rows, [
+      { event_id: "sinterklaas-2026", n: 1 },
+      { event_id: "sinterklaas-2027", n: 1 },
+    ]);
+    const gps = await call("GET", "/api/beheer/gps");
+    assert.equal(gps.data.track.eventId, "sinterklaas-2027");
+  });
+
+  await step("nieuw evenementjaar neemt vertrek, inschrijvingskeuze en jaarteksten over, geen inschrijvingen of GPS", async () => {
+    // 2028 bestaat al (vorige stap, toen zonder jaarinstellingen van 2027); 2029 komt van 2028.
+    await call("PATCH", "/api/beheer/sinterklaas/jaren/2028", { departureTime: "10.45", departurePlace: "Plaats 2028", registration: true });
+    await call("PATCH", "/api/beheer/teksten/sint.home.intro?jaar=2028", { value: "Inleiding 2028" });
+    const res = await act("nieuw-jaar");
+    assert.equal(res.status, 200);
+    const y2029 = res.data.years.find((y) => y.year === 2029);
+    assert.deepEqual(
+      [y2029.status, y2029.eventDate, y2029.departureTime, y2029.departurePlace, y2029.registration],
+      ["concept", null, "10.45", "Plaats 2028", true],
+    );
+    assert.equal((await call("GET", "/api/beheer/teksten?jaar=2029")).data[0].value, "Inleiding 2028");
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id = 'sinterklaas-2029'")[0].n, 0);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id <> 'sinterklaas-2026'")[0].n, 0);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM gps_track WHERE event_id = 'sinterklaas-2029'")[0].n, 0);
+  });
+  stop(child);
+  child = undefined;
+
+  const zonder0016 = path.join(work, "zonder-0016");
+  prepare(zonder0016, { withYearMigration: false });
+  child = await start(zonder0016);
+  await step("zonder migratie 0016: website en beheer zoals voorheen (geen jaargegevens, GPS bij 2026)", async () => {
+    const pub = await shown();
+    assert.equal(pub.event, undefined);
+    assert.equal(pub.texts, undefined);
+    await login();
+    const res = await call("GET", "/api/beheer/sinterklaas");
+    assert.equal(res.status, 200);
+    assert.equal(res.data.yearSettings, false);
+    assert.equal((await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", { departureTime: "10.30" })).status, 503);
+    assert.equal((await call("GET", "/api/beheer/evenementen")).status, 200);
+    assert.equal((await call("GET", "/api/beheer/gps")).data.track.eventId, "sinterklaas-2026");
   });
   stop(child);
   child = undefined;

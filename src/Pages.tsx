@@ -15,7 +15,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { ButtonLink, PageHeading, Reglement, StatusNote } from "./components";
-import { asset, dateLabel, event } from "./content/event";
+import { asset, event } from "./content/event";
+import { useEventInfo } from "./evenement/useFase";
+import { useActiveRegistration } from "./inschrijving/actief";
 import sponsors from "./content/sponsors.json";
 import { sponsorIntro } from "./content/wijk";
 import { registrationNotice } from "./inschrijving/periode";
@@ -200,6 +202,7 @@ function LiveCaption({ view }: { view: LiveGpsView }) {
 
 function RoutePage() {
   const t = useTexts();
+  const info = useEventInfo();
   // Kaart pas na een klik (privacy: dan pas verbinding met OpenStreetMap), of vanzelf zolang er een livepositie is.
   const [mapOpen, setMapOpen] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
@@ -304,7 +307,7 @@ function RoutePage() {
                 <MapPinned size={76} strokeWidth={1} />
                 <i>✦</i>
               </span>
-              <p className="eyebrow">DE RONDRIT VAN {event.year}</p>
+              <p className="eyebrow">DE RONDRIT VAN {info.year}</p>
               <h2>
                 {stops.length} straten,
                 <br />
@@ -342,13 +345,13 @@ function RoutePage() {
             <CalendarDays size={23} aria-hidden="true" />
             <div>
               <span>De Sint komt op</span>
-              <strong>{dateLabel}</strong>
+              <strong>{info.dateLabel}</strong>
             </div>
           </div>
           <dl className="compact-facts">
             <div>
               <dt>Vertrek</dt>
-              <dd>{event.departure}</dd>
+              <dd>{info.departure}</dd>
             </div>
             <div>
               <dt>Vervoer</dt>
@@ -407,7 +410,8 @@ const faqs = [
 
 function PracticalPage() {
   const t = useTexts();
-  const signup = useRegistrationStatus();
+  const info = useEventInfo();
+  const signup = useRegistrationStatus(useActiveRegistration().id);
   return (
     <>
       <PageHeading eyebrow={t("sint.praktisch.boventitel")} title={t("sint.praktisch.titel")}>
@@ -417,8 +421,8 @@ function PracticalPage() {
         <article>
           <CalendarDays size={28} aria-hidden="true" />
           <span className="eyebrow">DATUM</span>
-          <h2>{dateLabel}</h2>
-          <p>{event.departure}</p>
+          <h2>{info.dateLabel}</h2>
+          <p>{info.departure}</p>
         </article>
         <article>
           <MapPin size={28} aria-hidden="true" />

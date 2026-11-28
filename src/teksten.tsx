@@ -1,8 +1,12 @@
 // De beheerbare teksten op de website (lijst en oorspronkelijke teksten: src/content/teksten.ts).
 // De pagina toont meteen de oorspronkelijke tekst en haalt op de achtergrond één keer /api/teksten op. Geen antwoord,
 // een fout of een lege lijst: dan blijft alles zoals het was. Teksten worden als gewone tekst getoond, nooit als HTML.
+// Teksten van het getoonde evenementjaar (Sinterklaasbeheer, via GET /api/evenement) gaan voor op de algemene; de
+// plaatshouders {jaar}, {volgend jaar} en {datum} vullen zich met dat jaar in (src/evenement/fase.ts).
 import { Fragment, useSyncExternalStore } from "react";
 import { textOverrides, texts, type TextKey } from "./content/teksten";
+import { fillEventText } from "./evenement/fase";
+import { useEventInfo } from "./evenement/useFase";
 
 let current: Partial<Record<TextKey, string>> = {};
 let started = false;
@@ -31,10 +35,12 @@ export function loadTexts() {
     .catch(() => {});
 }
 
-// t("sleutel") = de aangepaste tekst, anders de oorspronkelijke.
+// t("sleutel") = de jaartekst, anders de aangepaste tekst, anders de oorspronkelijke.
 export function useTexts() {
   const overrides = useSyncExternalStore(subscribe, snapshot, snapshot);
-  return (key: TextKey) => overrides[key] ?? texts[key].text;
+  const info = useEventInfo();
+  const yearTexts = textOverrides({ teksten: info.texts });
+  return (key: TextKey) => fillEventText(yearTexts[key] ?? overrides[key] ?? texts[key].text, info.year, info.date);
 }
 
 // Een tekst met "lines": elke nieuwe regel wordt een <br />, zoals in de oorspronkelijke opmaak van titels.

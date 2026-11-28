@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Menu, X, Heart, ArrowUpRight } from "lucide-react";
 import { pageLinks } from "./components";
-import { event, dateLabel, asset } from "./content/event";
+import { event, asset } from "./content/event";
 import Home from "./Home";
 import { ContentPage } from "./Pages";
 import { useTexts } from "./teksten";
-import { useEventPhase } from "./evenement/useFase";
+import { useEventInfo, useEventPhase } from "./evenement/useFase";
 import { Afsluiting, Fotoalbum } from "./Afsluiting";
 
 function readPage() {
@@ -60,6 +60,7 @@ const closedLinks = [
 ] as const;
 export default function App() {
   const phase = useEventPhase();
+  const info = useEventInfo();
   const closed = phase.status === "ready" && phase.show === "bedankt";
   const year = (phase.status === "ready" ? phase.year : null) ?? event.year;
   const [page, setPage] = useState(readPage);
@@ -157,7 +158,8 @@ export default function App() {
       {phase.status === "ready" && phase.preview && (
         <p className="preview-banner" role="status">
           <strong>Voorvertoning voor beheerders</strong> · u ziet{" "}
-          {phase.preview === "bedankt" ? "de bedankpagina" : "de volledige Sinterklaaswebsite"}. Bezoekers zien nu{" "}
+          {phase.preview === "bedankt" ? "de bedankpagina" : "de volledige Sinterklaaswebsite"}
+          {phase.previewYear ? ` van ${phase.previewYear}` : ""}. Bezoekers zien nu{" "}
           {phase.publicShow === "bedankt" ? "de bedankpagina" : "de volledige Sinterklaaswebsite"}.
         </p>
       )}
@@ -231,7 +233,7 @@ export default function App() {
         <div className="footer-bottom container">
           <div>
             <strong>{event.organisation.name}</strong>
-            <span>{closed ? `Sinterklaas in Oosthoek ${year}` : dateLabel}</span>
+            <span>{closed ? `Sinterklaas in Oosthoek ${year}` : info.dateLabel}</span>
           </div>
           <div className="footer-links">
             {!closed && (

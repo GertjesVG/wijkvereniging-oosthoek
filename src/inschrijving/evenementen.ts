@@ -134,3 +134,41 @@ export const registrationEvents: Record<string, RegistrationEvent> = {
 };
 
 export const sinterklaasRegistration = registrationEvents["sinterklaas-2026"];
+
+// ---------- Volgende Sinterklaasedities, vanuit het Sinterklaasbeheer (migratie 0016) ----------
+// Een nieuw evenementjaar met "Online inschrijving" krijgt hier geen nieuw blok: de inschrijving "sinterklaas-<jaar>"
+// volgt uit de laatste vaste editie hierboven (zelfde wijk, leeftijden, reglement en wisregel), met de datum uit het
+// beheer. Wisdatum: 31 januari na het evenement, zoals de vereniging voor 2026 goedkeurde; daarna wist de server
+// automatisch. Oude inschrijvingen gaan nooit mee: elk jaar heeft zijn eigen databaserij en nummerreeks (SINT27-…).
+const fixedIds = new Set(Object.keys(registrationEvents));
+
+export function sinterklaasEdition(year: number, date: string, base: RegistrationEvent = sinterklaasRegistration): RegistrationEvent {
+  const id = `sinterklaas-${year}`;
+  return {
+    ...base,
+    id,
+    title: `Sinterklaas in Oosthoek ${year}`,
+    date,
+    referencePrefix: `SINT${String(year).slice(-2)}-`,
+    // Een eigen versie per jaar: de tekst toont de datum en het jaar van deze editie.
+    rules: base.rules ? { ...base.rules, version: `${base.rules.version}@${year}` } : null,
+    deleteBy: `${year + 1}-01-31`,
+    pendingDecisions: [],
+  };
+}
+
+// De editie van een jaar uit het beheer; een vaste editie (2026) blijft altijd zoals hierboven.
+export function registrationFor(year: number, date: string | null): RegistrationEvent | null {
+  const id = `sinterklaas-${year}`;
+  if (fixedIds.has(id)) return registrationEvents[id];
+  return date ? sinterklaasEdition(year, date) : null;
+}
+
+// De server voegt de edities uit het beheer toe vóór hij registrationEvents gebruikt (server/evenement.ts,
+// registerEventYears). Vaste edities worden nooit overschreven; een editie zonder datum telt nog niet mee.
+export function registerSinterklaasEditions(list: { year: number; date: string | null }[]) {
+  for (const { year, date } of list) {
+    const config = registrationFor(year, date);
+    if (config && !fixedIds.has(config.id)) registrationEvents[config.id] = config;
+  }
+}

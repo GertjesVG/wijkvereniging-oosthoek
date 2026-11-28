@@ -16,12 +16,16 @@ export type AdminEventPhase = {
   phase: Phase;
   control: Control;
   years: EventYear[];
+  // false = migratie 0016 ontbreekt (vertrek, inschrijving en teksten per jaar nog niet in te stellen).
+  yearSettings?: boolean;
   gps: {
     busy: boolean;
     track: { points: number; sessions: number; segments: number; first: string | null; last: string | null } | null;
   };
   log: { at: string; action: string; detail: string | null }[];
 };
+
+const yearQuery = (year: number | null) => (year === null ? "" : `?jaar=${year}`);
 
 export class AdminError extends Error {
   status: number;
@@ -163,10 +167,12 @@ export const api = {
     request<AdminEventPhase>("PATCH", `/api/beheer/sinterklaas/jaren/${year}`, patch),
   // Teksten van de website: alleen de aangepaste; value null = terug naar de oorspronkelijke tekst.
   stats: () => request<AdminStats>("GET", "/api/beheer/statistieken"),
-  texts: () => request<AdminText[]>("GET", "/api/beheer/teksten"),
-  saveText: (key: string, value: string | null) =>
-    request<AdminText>("PATCH", `/api/beheer/teksten/${enc(key)}`, { value }),
-  previousText: (key: string) => request<AdminText>("POST", `/api/beheer/teksten/${enc(key)}/vorige`),
+  // year = de teksten van één evenementjaar (Sinterklaasbeheer); zonder year de algemene teksten.
+  texts: (year: number | null = null) => request<AdminText[]>("GET", `/api/beheer/teksten${yearQuery(year)}`),
+  saveText: (key: string, value: string | null, year: number | null = null) =>
+    request<AdminText>("PATCH", `/api/beheer/teksten/${enc(key)}${yearQuery(year)}`, { value }),
+  previousText: (key: string, year: number | null = null) =>
+    request<AdminText>("POST", `/api/beheer/teksten/${enc(key)}/vorige${yearQuery(year)}`),
   // Kinderen op kaart: unieke adressen met kinderen en locatie; opzoeken bij de geolocatiedienst (server/locaties.ts).
   map: (id: string) => request<AdminMap>("GET", `/api/beheer/evenementen/${enc(id)}/kaart`),
   lookup: (id: string, keys: string[] = []) =>

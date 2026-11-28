@@ -3,6 +3,8 @@
 // previous = de tekst vóór de laatste wijziging (NULL = de oorspronkelijke), voor "Vorige versie terugzetten".
 // De website toont een tekst altijd als gewone tekst (React), nooit als HTML: opmaak of code in een tekst doet niets.
 // Ontbreekt de tabel of de database, dan toont de website gewoon de oorspronkelijke teksten.
+// Teksten per evenementjaar (migratie 0016, tabel site_texts_year): in het beheer met ?jaar=2027. Een jaartekst gaat
+// voor op de algemene tekst; de website krijgt de jaarteksten van het getoonde jaar via GET /api/evenement.
 import type { AdminText } from "../src/content/teksten.ts";
 import { errorMessage, fail, json, nowIso, readJson, type Env } from "./basis.ts";
 
@@ -33,6 +35,9 @@ export function cleanTextValue(value: unknown): { ok: true; value: string | null
 
 type Row = { key: string; value: string | null; previous: string | null; updated_at: string };
 const SELECT = "SELECT key, value, previous, updated_at FROM site_texts";
+const SELECT_YEAR = "SELECT key, value, previous, updated_at FROM site_texts_year";
+// null = de algemene teksten (alle jaren).
+type Year = number | null;
 const toAdmin = (row: Row): AdminText => ({ key: row.key, value: row.value, previous: row.previous, updatedAt: row.updated_at });
 
 const notReady = () =>
@@ -59,17 +64,27 @@ export async function publicTexts(env: Env) {
   });
 }
 
-async function rowOf(db: D1Database, key: string) {
+async function rowOf(db: D1Database, key: string, year: Year) {
+  if (year !== null) return db.prepare(`${SELECT_YEAR} WHERE year = ?1 AND key = ?2`).bind(year, key).first<Row>();
   return db.prepare(`${SELECT} WHERE key = ?1`).bind(key).first<Row>();
 }
 
 // Opslaan. Dezelfde tekst nog eens opslaan verandert niets, zodat de vorige versie bewaard blijft.
-async function saveText(request: Request, db: D1Database, key: string) {
+async function saveText(request: Request, db: D1Database, key: string, year: Year) {
   const body = (await readJson(request)) ?? {};
   if (!Object.hasOwn(body, "value")) return fail(400, "VALIDATIE", "Vul een tekst in.");
   const cleaned = cleanTextValue(body.value);
   if (!cleaned.ok) return fail(400, "VALIDATIE", cleaned.message);
-  await db
+  if (year !== null)
+    await db
+      .prepare(
+        `INSERT INTO site_texts_year (year, key, value, previous, updated_at) VALUES (?1, ?2, ?3, NULL, ?4)
+         ON CONFLICT (year, key) DO UPDATE SET previous = site_texts_year.value, value = excluded.value, updated_at = excluded.updated_at
+         WHERE site_texts_year.value IS NOT excluded.value`,
+      )
+      .bind(year, key, cleaned.value, nowIso())
+      .run();
+  else await db
     .prepare(
       `INSERT INTO site_texts (key, value, previous, updated_at) VALUES (?1, ?2, NULL, ?3)
        ON CONFLICT (key) DO UPDATE SET previous = site_texts.value, value = excluded.value, updated_at = excluded.updated_at
@@ -77,36 +92,50 @@ async function saveText(request: Request, db: D1Database, key: string) {
     )
     .bind(key, cleaned.value, nowIso())
     .run();
-  const row = await rowOf(db, key);
+  const row = await rowOf(db, key, year);
   return row ? json(toAdmin(row)) : fail(404, "NIET_GEVONDEN", "Onbekende tekst.");
 }
 
 // De vorige versie en de huidige wisselen van plaats: nog eens drukken zet de wijziging dus terug.
-async function restorePrevious(db: D1Database, key: string) {
-  const result = await db
-    .prepare(
-      "UPDATE site_texts SET value = previous, previous = value, updated_at = ?2 WHERE key = ?1 AND value IS NOT previous",
-    )
-    .bind(key, nowIso())
-    .run();
+async function restorePrevious(db: D1Database, key: string, year: Year) {
+  const result = await (year !== null
+    ? db
+        .prepare(
+          "UPDATE site_texts_year SET value = previous, previous = value, updated_at = ?3 WHERE year = ?1 AND key = ?2 AND value IS NOT previous",
+        )
+        .bind(year, key, nowIso())
+    : db
+        .prepare(
+          "UPDATE site_texts SET value = previous, previous = value, updated_at = ?2 WHERE key = ?1 AND value IS NOT previous",
+        )
+        .bind(key, nowIso())
+  ).run();
   if (!result.meta.changes) return fail(409, "VERBODEN", "Er is geen vorige versie om terug te zetten.");
-  const row = await rowOf(db, key);
+  const row = await rowOf(db, key, year);
   return row ? json(toAdmin(row)) : fail(404, "NIET_GEVONDEN", "Onbekende tekst.");
 }
 
 // /api/beheer/teksten[/<sleutel>[/vorige]], alleen na het inloggen (server/beheer.ts controleert sessie en herkomst).
+// ?jaar=2027: de teksten van dat evenementjaar in plaats van de algemene.
 export function handleTextsAdmin(request: Request, db: D1Database, path: string[]) {
   const [, key, action, ...rest] = path;
   const method = request.method;
+  const yearParam = new URL(request.url).searchParams.get("jaar");
+  const year: Year = yearParam === null ? null : Number(yearParam);
   return guarded(async () => {
     if (rest.length) return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
+    if (year !== null && !(Number.isInteger(year) && year >= 2000 && year <= 2200))
+      return fail(404, "NIET_GEVONDEN", "Onbekend evenementjaar.");
     if (!key && method === "GET") {
-      const { results } = await db.prepare(`${SELECT} ORDER BY key`).all<Row>();
+      const { results } = await (year !== null
+        ? db.prepare(`${SELECT_YEAR} WHERE year = ?1 ORDER BY key`).bind(year)
+        : db.prepare(`${SELECT} ORDER BY key`)
+      ).all<Row>();
       return json(results.map(toAdmin));
     }
     if (!validTextKey(key)) return fail(404, "NIET_GEVONDEN", "Onbekende tekst.");
-    if (!action && method === "PATCH") return saveText(request, db, key);
-    if (action === "vorige" && method === "POST") return restorePrevious(db, key);
+    if (!action && method === "PATCH") return saveText(request, db, key, year);
+    if (action === "vorige" && method === "POST") return restorePrevious(db, key, year);
     return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
   });
 }

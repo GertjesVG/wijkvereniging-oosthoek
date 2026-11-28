@@ -7,8 +7,9 @@ import {
   Radio,
   Sparkles,
 } from "lucide-react";
-import { event, dateParts, dateLabel } from "./content/event";
-import { reglement } from "./content/reglement";
+import { reglementFor } from "./content/reglement";
+import { dayLabel } from "./evenement/fase";
+import { useEventInfo } from "./evenement/useFase";
 export const pageLinks = [
   ["home", "Home"],
   ["cadeauactie", "Cadeauactie"],
@@ -77,14 +78,24 @@ export function PageHeading({
     </header>
   );
 }
+// Datum van het getoonde evenementjaar (Sinterklaasbeheer; zonder database de datum uit src/content/event.ts).
+const datePart = (date: string, part: "weekday" | "day" | "month") =>
+  new Intl.DateTimeFormat("nl-BE", { [part]: part === "day" ? "numeric" : "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 export function DateTag() {
+  const info = useEventInfo();
   return (
-    <div className="date-tag" aria-label={dateLabel}>
+    <div className="date-tag" aria-label={info.dateLabel}>
       <CalendarDays size={26} aria-hidden="true" />
-      <span>{dateParts.weekday}</span>
-      <strong>{dateParts.day}</strong>
-      <span>{dateParts.month}</span>
-      <small>{event.year}</small>
+      {info.date ? (
+        <>
+          <span>{datePart(info.date, "weekday")}</span>
+          <strong>{datePart(info.date, "day")}</strong>
+          <span>{datePart(info.date, "month")}</span>
+        </>
+      ) : (
+        <span>datum volgt</span>
+      )}
+      <small>{info.year}</small>
     </div>
   );
 }
@@ -129,6 +140,8 @@ function ReglementText({ text }: { text: string }) {
 // Het officiële wedstrijdreglement op de kleurwedstrijdpagina. Het inschrijfformulier linkt naar
 // "#/kleurwedstrijd?reglement"; App.tsx scrolt dan naar dit id.
 export function Reglement() {
+  const info = useEventInfo();
+  const reglement = reglementFor(info.year, info.date ? info.dateLabel : null, dayLabel(info.date, false));
   return (
     <section
       className="rules-panel reglement"

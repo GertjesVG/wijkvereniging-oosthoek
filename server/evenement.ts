@@ -2,10 +2,14 @@
 // Openbaar: GET /api/evenement (alleen welke weergave en welk jaar). Beheer: /api/beheer/sinterklaas, achter de
 // bestaande beheerlogin (server/beheer.ts controleert sessie en herkomst).
 // Zonder migratie 0013 (tabellen ontbreken) toont de website gewoon de volledige Sinterklaaswebsite, zoals voorheen.
+// Jaarbeheer (migratie 0016): vertrek, online inschrijving en teksten per evenementjaar. Zonder 0016 blijven de
+// waarden uit de code gelden (src/content/event.ts) en werkt de rest zoals voorheen.
 import { errorMessage, fail, json, nowIso, readJson, type Env } from "./basis.ts";
 import { liveGpsBusy, stopLiveGps, trackCounts } from "./gps.ts";
+import { registerSinterklaasEditions } from "../src/inschrijving/evenementen.ts";
 import {
   computePhase,
+  detailsOf,
   nextYearDraft,
   overrideUntilFor,
   publicPhase,
@@ -26,6 +30,10 @@ type YearRow = {
   prep_from: string | null;
   status: "concept" | "gepland";
   updated_at: string;
+  // Migratie 0016; ontbreken ze, dan undefined.
+  departure_time?: string | null;
+  departure_place?: string | null;
+  registration?: number;
 };
 type ControlRow = { auto: number; override: Show | null; override_at: string | null; override_until: string | null; updated_at: string };
 type LogRow = { at: string; action: string; detail: string | null };
@@ -38,7 +46,11 @@ const toYear = (r: YearRow): EventYear => ({
   closing: r.closing,
   prepFrom: r.prep_from,
   status: r.status,
+  departureTime: r.departure_time ?? null,
+  departurePlace: r.departure_place ?? null,
+  registration: r.registration === 1,
 });
+const hasYearColumns = (r: YearRow) => "registration" in r;
 const toControl = (r: ControlRow | null): Control => ({
   auto: r ? r.auto === 1 : true,
   override: r?.override ?? null,
@@ -48,25 +60,61 @@ const toControl = (r: ControlRow | null): Control => ({
 
 const missingTable = (error: unknown) => errorMessage(error).includes("no such table: event_");
 
+// Teksten van één jaar (migratie 0016). Zonder die tabel: geen jaarteksten.
+async function yearTexts(db: D1Database, year: number): Promise<Record<string, string>> {
+  try {
+    const { results } = await db
+      .prepare("SELECT key, value FROM site_texts_year WHERE year = ?1 AND value IS NOT NULL")
+      .bind(year)
+      .all<{ key: string; value: string }>();
+    return Object.fromEntries(results.map((r) => [r.key, r.value]));
+  } catch (error) {
+    if (errorMessage(error).includes("no such table")) return {};
+    throw error;
+  }
+}
+
+// De online inschrijvingen van de jaren uit het beheer (sinterklaas-<jaar>) aanmelden bij registrationEvents, vóór
+// de server die lijst gebruikt. Zonder migratie 0013/0016 of database: alleen de vaste evenementen uit de code.
+export async function registerEventYears(db: D1Database | undefined) {
+  if (!db) return;
+  try {
+    const { results } = await db
+      .prepare("SELECT year, event_date FROM event_years WHERE registration = 1 AND event_date IS NOT NULL")
+      .all<{ year: number; event_date: string }>();
+    registerSinterklaasEditions(results.map((r) => ({ year: r.year, date: r.event_date })));
+  } catch (error) {
+    const message = errorMessage(error);
+    if (!message.includes("no such table") && !message.includes("no such column")) throw error;
+  }
+}
+
 async function load(db: D1Database) {
   const [years, control] = await db.batch([
     db.prepare("SELECT * FROM event_years ORDER BY year"),
     db.prepare("SELECT * FROM event_control WHERE id = 1"),
   ]);
+  const rows = years.results as YearRow[];
   return {
-    years: (years.results as YearRow[]).map(toYear),
+    rows,
+    years: rows.map(toYear),
     control: toControl(((control.results as ControlRow[])[0] ?? null)),
   };
 }
 
 // Openbaar: de weergave voor bezoekers. Bij een fout of zonder tabellen: de volledige website (veilige terugval).
+// Met migratie 0016 ook de gegevens en jaarteksten van het getoonde jaar, maar alleen als dat jaar gepubliceerd is:
+// een concept blijft onzichtbaar.
 export async function publicEvent(env: Env) {
   const nowMs = Date.now();
   if (!env.DB) return json({ show: "site", year: null, refreshSeconds: 300 });
   try {
-    const { years, control } = await load(env.DB);
+    const { years, control, rows } = await load(env.DB);
     const phase = computePhase(years, control, nowMs, await liveGpsBusy(env.DB, nowMs));
-    return json(publicPhase(phase, nowMs));
+    const shown = years.find((y) => y.year === phase.year && y.status === "gepland");
+    const row = rows.find((r) => r.year === shown?.year);
+    if (!shown || !row || !hasYearColumns(row)) return json(publicPhase(phase, nowMs));
+    return json({ ...publicPhase(phase, nowMs), event: detailsOf(shown), texts: await yearTexts(env.DB, shown.year) });
   } catch (error) {
     if (missingTable(error)) return json({ show: "site", year: null, refreshSeconds: 300 });
     throw error;
@@ -83,7 +131,7 @@ async function log(db: D1Database, action: string, detail: string | null = null)
 
 async function adminStatus(db: D1Database) {
   const nowMs = Date.now();
-  const { years, control } = await load(db);
+  const { years, control, rows } = await load(db);
   const gpsBusy = await liveGpsBusy(db, nowMs);
   const phase = computePhase(years, control, nowMs, gpsBusy);
   const counts = phase.year === null ? null : await trackCounts(db, `sinterklaas-${phase.year}`);
@@ -93,6 +141,8 @@ async function adminStatus(db: D1Database) {
     phase,
     control,
     years,
+    // false = migratie 0016 ontbreekt: vertrek, inschrijving en teksten per jaar zijn dan nog niet in te stellen.
+    yearSettings: rows.length > 0 && hasYearColumns(rows[0]),
     gps: { busy: gpsBusy, track: counts },
     log: logRows,
   });
@@ -137,6 +187,32 @@ async function saveYear(request: Request, db: D1Database, year: number) {
     if (body.status !== "concept" && body.status !== "gepland") fields.status = "Ongeldige status.";
     else next.status = body.status;
   }
+  // Migratie 0016: vertrek en online inschrijving.
+  const yearColumns = hasYearColumns(current);
+  if (Object.hasOwn(body, "departureTime")) {
+    const value = typeof body.departureTime === "string" ? body.departureTime.trim() : body.departureTime;
+    if (value === null || value === "") next.departureTime = null;
+    else if (typeof value !== "string" || !/^([01]?\d|2[0-3])[.:][0-5]\d$/.test(value)) fields.departureTime = "Geef het vertrekuur zoals 10.30.";
+    else next.departureTime = value.replace(":", ".");
+  }
+  if (Object.hasOwn(body, "departurePlace")) {
+    const value = typeof body.departurePlace === "string" ? body.departurePlace.replace(/\s+/g, " ").trim() : body.departurePlace;
+    if (value === null || value === "") next.departurePlace = null;
+    else if (typeof value !== "string" || value.length > 160) fields.departurePlace = "Geef een vertrekplaats van hoogstens 160 tekens.";
+    else next.departurePlace = value;
+  }
+  if (Object.hasOwn(body, "registration")) {
+    if (typeof body.registration !== "boolean") fields.registration = "Ongeldige keuze.";
+    else if (!body.registration && next.registration) {
+      // Uitzetten kan alleen zolang er voor dit jaar nog geen inschrijvingsevenement bestaat: bestaande
+      // inschrijvingen mogen nooit uit het beheer verdwijnen.
+      const exists = await db.prepare("SELECT 1 AS n FROM events WHERE id = ?1").bind(`sinterklaas-${year}`).first();
+      if (exists) fields.registration = "Dit jaar heeft al een inschrijvingsevenement; dat blijft bestaan.";
+      else next.registration = false;
+    } else next.registration = body.registration;
+  }
+  if (!yearColumns && ["departureTime", "departurePlace", "registration"].some((k) => Object.hasOwn(body, k)))
+    return fail(503, "NIET_GECONFIGUREERD", "Vertrek en inschrijving per jaar vragen eerst de databasemigratie 0016.");
   if (next.status === "gepland") {
     if (!next.eventDate) fields.eventDate ??= "Vul eerst de datum van het evenement in.";
     if (!next.closing) fields.closing ??= "Vul eerst het tijdstip van de afsluiting in.";
@@ -151,6 +227,11 @@ async function saveYear(request: Request, db: D1Database, year: number) {
     )
     .bind(year, next.title, next.eventDate, next.seasonOpen, next.closing, next.prepFrom, next.status, nowIso())
     .run();
+  if (yearColumns)
+    await db
+      .prepare("UPDATE event_years SET departure_time = ?2, departure_place = ?3, registration = ?4 WHERE year = ?1")
+      .bind(year, next.departureTime ?? null, next.departurePlace ?? null, next.registration ? 1 : 0)
+      .run();
   await log(db, "jaar aangepast", `${year}: ${JSON.stringify(next)}`);
   // Een handmatige keuze rekent zijn einde opnieuw uit met de nieuwe planning.
   const { years, control } = await load(db);
@@ -161,15 +242,31 @@ async function saveYear(request: Request, db: D1Database, year: number) {
 
 // Nieuw evenementjaar voorbereiden: de instellingen van het laatste jaar een jaar later, als concept. Inschrijvingen,
 // GPS-registraties en foto's horen bij hun eigen jaar en worden nooit meegekopieerd.
+// Met migratie 0016 gaan ook het vertrek, de keuze voor een online inschrijving en de jaarteksten mee; de
+// inschrijving zelf (open/dicht, periode) begint leeg en dicht in het inschrijvingsbeheer.
 async function prepareYear(db: D1Database) {
   const last = await db.prepare("SELECT * FROM event_years ORDER BY year DESC LIMIT 1").first<YearRow>();
   if (!last) return fail(409, "VERBODEN", "Er is nog geen evenementjaar om van te vertrekken.");
   const draft = nextYearDraft(toYear(last));
-  await db
-    .prepare("INSERT INTO event_years (year, title, event_date, season_open, closing, prep_from, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'concept')")
-    .bind(draft.year, draft.title, draft.eventDate, draft.seasonOpen, draft.closing, draft.prepFrom)
-    .run();
-  await log(db, "nieuw evenementjaar", String(draft.year));
+  const statements = [
+    db
+      .prepare("INSERT INTO event_years (year, title, event_date, season_open, closing, prep_from, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'concept')")
+      .bind(draft.year, draft.title, draft.eventDate, draft.seasonOpen, draft.closing, draft.prepFrom),
+  ];
+  if (hasYearColumns(last))
+    statements.push(
+      db
+        .prepare("UPDATE event_years SET departure_time = ?2, departure_place = ?3, registration = ?4 WHERE year = ?1")
+        .bind(draft.year, draft.departureTime ?? null, draft.departurePlace ?? null, draft.registration ? 1 : 0),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO site_texts_year (year, key, value, previous, updated_at)
+           SELECT ?1, key, value, NULL, ?3 FROM site_texts_year WHERE year = ?2 AND value IS NOT NULL`,
+        )
+        .bind(draft.year, last.year, nowIso()),
+    );
+  await db.batch(statements);
+  await log(db, "nieuw evenementjaar", `${draft.year} (instellingen van ${last.year} overgenomen)`);
   return adminStatus(db);
 }
 
@@ -181,6 +278,13 @@ export async function handleEventAdmin(request: Request, db: D1Database, path: s
   const method = request.method;
   try {
     if (!sub && method === "GET") return await adminStatus(db);
+    // Voorvertoning van één jaar, ook een concept: de gegevens en jaarteksten zoals de website ze zou tonen.
+    if (sub === "jaren" && key && !rest.length && method === "GET") {
+      const row = await db.prepare("SELECT * FROM event_years WHERE year = ?1").bind(Number(key)).first<YearRow>();
+      if (!row) return fail(404, "NIET_GEVONDEN", "Onbekend evenementjaar.");
+      const year = toYear(row);
+      return json({ year, event: detailsOf(year), texts: await yearTexts(db, year.year) });
+    }
     if (sub === "jaren" && key && !rest.length && method === "PATCH") {
       const year = Number(key);
       if (!Number.isInteger(year)) return fail(404, "NIET_GEVONDEN", "Onbekend evenementjaar.");

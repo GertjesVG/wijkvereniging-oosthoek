@@ -3,6 +3,7 @@
 // vanaf de wisdatum zodra de vereniging dat goedkeurt (autoErase in src/inschrijving/evenementen.ts).
 import { registrationEvents, type RegistrationEvent } from "../src/inschrijving/evenementen.ts";
 import { nowIso } from "./basis.ts";
+import { registerEventYears } from "./evenement.ts";
 
 // De datum van vandaag in België, als JJJJ-MM-DD (zelfde vorm als deleteBy).
 export function todayInBelgium(now = new Date()) {
@@ -59,6 +60,8 @@ export async function eraseExpired(db: D1Database) {
     db.prepare("DELETE FROM submit_log WHERE created_at < ?1").bind(dayAgo),
     db.prepare("DELETE FROM login_attempts WHERE attempted_at < ?1").bind(dayAgo),
   ]);
+  // Ook de edities uit het Sinterklaasbeheer (sinterklaas-<jaar>) hebben een wisdatum.
+  await registerEventYears(db);
   const due = dueForAutoErase(Object.values(registrationEvents));
   if (!due.length) return;
   const { results } = await db

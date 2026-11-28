@@ -5,6 +5,7 @@ import { registrationNotice, registrationStatus } from "../src/inschrijving/peri
 import { capacityGuard, connectionOf, errorMessage, fail, freePlaces, json, nowIso, periodOf, readJson, sha256Hex, type Env } from "./basis.ts";
 import { validateRegistration, type CleanRegistration } from "./validatie.ts";
 import { deleteByPassed } from "./wissen.ts";
+import { registerEventYears } from "./evenement.ts";
 
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 // Nieuwe inschrijvingen per internetaansluiting per dag. Ruim voor gezinnen, klein genoeg tegen het leegboeken van de actie.
@@ -38,6 +39,8 @@ const freeOf = (row: { capacity: number; limited: number; active: number } | nul
   row ? freePlaces(row.limited, row.capacity, row.active) : null;
 
 export async function publicStatus(env: Env, eventId: string) {
+  // Edities uit het Sinterklaasbeheer (sinterklaas-<jaar>) eerst aanmelden.
+  await registerEventYears(env.DB);
   const config = eventFor(eventId);
   if (!config) return fail(404, "NIET_GEVONDEN", "Onbekend evenement.");
   const configured =
@@ -123,6 +126,7 @@ export async function register(request: Request, env: Env) {
   const db = env.DB;
   const body = await readJson(request);
   if (!body) return fail(400, "VALIDATIE", "Ongeldige inzending.");
+  await registerEventYears(db);
   const config = eventFor(body.eventId);
   if (!config) return fail(404, "NIET_GEVONDEN", "Onbekend evenement.");
   const checked = validateRegistration(config, body);
