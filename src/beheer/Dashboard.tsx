@@ -16,6 +16,8 @@ import { Route as RouteIcon } from "lucide-react";
 const MapPanel = lazy(() => import("./MapPanel"));
 const MediaPanel = lazy(() => import("./media/MediaPanel"));
 const RoutesPanel = lazy(() => import("./routes/RoutesPanel")); // Gereden routes (#routes)
+// Evenementencommunicatie (#communicatie): zelfstandig paneel, later een tabblad in Sinterklaasbeheer.
+const CommunicatiePanel = lazy(() => import("./communicatie/CommunicatiePanel"));
 
 // ---------- Inloggen ----------
 
@@ -753,9 +755,11 @@ function History({ events }: { events: AdminEventSummary[] }) {
 // Vier onderdelen: inschrijvingen met GPS (zoals altijd), de kinderen op de kaart (#kaart), de teksten van de website
 // (#teksten) en de bezoekersstatistieken (#statistieken).
 // Sinterklaasbeheer (#sinterklaas): fasen, afsluiten, jaarplanning en gereden routes.
-type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "fotos" | "routes";
+type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "fotos" | "routes" | "communicatie";
 const viewOf = (hash: string): View =>
-  hash === "#fotos"
+  hash === "#communicatie"
+    ? "communicatie"
+    : hash === "#fotos"
     ? "fotos"
     : hash === "#routes"
     ? "routes"
@@ -837,6 +841,10 @@ function Dashboard({
               <Sparkles size={16} aria-hidden="true" />
               Sinterklaasbeheer
             </a>
+            <a href="#communicatie" aria-current={view === "communicatie" ? "page" : undefined}>
+              <Mail size={16} aria-hidden="true" />
+              Evenementencommunicatie
+            </a>
             <a href="#fotos" aria-current={view === "fotos" ? "page" : undefined}>
               <Camera size={16} aria-hidden="true" />
               Foto's en kleurplaat
@@ -890,6 +898,7 @@ function Dashboard({
         {view === "statistieken" && <StatsPanel />}
         {view === "sinterklaas" && <SinterklaasPanel events={events} />}
         {view === "fotos" && <Suspense fallback={<p className="muted">Laden…</p>}><MediaPanel /></Suspense>}
+        {view === "communicatie" && <Suspense fallback={<p className="muted">Laden…</p>}><CommunicatiePanel /></Suspense>}
         {view === "routes" && <Suspense fallback={<p className="muted">Gereden routes laden…</p>}><RoutesPanel /></Suspense>}
         {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
         {view === "kaart" &&
