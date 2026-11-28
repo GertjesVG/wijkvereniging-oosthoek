@@ -1,11 +1,12 @@
 // De bedankpagina na het evenement en het fotoalbum. Vervangt de volledige Sinterklaaswebsite zolang de evenementfase
 // "bedankt" is (src/evenement/fase.ts). Alle teksten en cijfers zijn aanpasbaar in het beheer ("Teksten van de
 // website", onderdeel Bedankpagina); {jaar} en {volgend jaar} vullen zich vanzelf in.
-import { ArrowLeft, ArrowRight, Camera, Heart, Sparkles, Star } from "lucide-react";
+import { ArrowRight, Camera, Heart, Sparkles, Star } from "lucide-react";
 import { asset } from "./content/event";
 import type { TextKey } from "./content/teksten";
 import { fillYear } from "./evenement/fase";
 import { Lines, useTexts } from "./teksten";
+import { useYearImage } from "./fotos/siteMedia";
 import "./afsluiting.css";
 
 const OOSTHOEK = "https://wijkvereniging-oosthoek.pages.dev/";
@@ -17,6 +18,8 @@ function useYearTexts(year: number) {
 
 export function Afsluiting({ year }: { year: number }) {
   const t = useYearTexts(year);
+  // Vervangende afbeelding van het jaar uit het beheer (src/fotos/siteMedia.ts); anders de vaste.
+  const image = useYearImage("bedankt");
   const figures = [
     { value: t("sint.bedankt.cijfer1-waarde"), label: t("sint.bedankt.cijfer1-tekst") },
     { value: t("sint.bedankt.cijfer2-waarde"), label: t("sint.bedankt.cijfer2-tekst") },
@@ -29,12 +32,16 @@ export function Afsluiting({ year }: { year: number }) {
         <div className="farewell-stage">
           <img
             className="farewell-image"
-            src={asset("assets/afscheid.webp")}
-            srcSet={`${asset("assets/afscheid-768.webp")} 768w, ${asset("assets/afscheid.webp")} 1536w`}
-            sizes="(max-width: 56rem) 100vw, 1536px"
+            {...(image
+              ? { src: image.src, width: image.width, height: image.height }
+              : {
+                  src: asset("assets/afscheid.webp"),
+                  srcSet: `${asset("assets/afscheid-768.webp")} 768w, ${asset("assets/afscheid.webp")} 1536w`,
+                  sizes: "(max-width: 56rem) 100vw, 1536px",
+                  width: 1536,
+                  height: 1024,
+                })}
             alt="Sinterklaas en zijn Pieten zwaaien vanaf de feestelijk versierde huifkar met paarden de kinderen van Oosthoek uit, in het warme avondlicht."
-            width="1536"
-            height="1024"
             fetchPriority="high"
           />
           <span className="farewell-veil" aria-hidden="true" />
@@ -122,32 +129,5 @@ export function Afsluiting({ year }: { year: number }) {
   );
 }
 
-// Het fotoalbum per evenementjaar. Zolang er geen gepubliceerde foto's zijn: de melding dat ze eraan komen.
-export function Fotoalbum({ year }: { year: number }) {
-  const t = useYearTexts(year);
-  return (
-    <div className="container album">
-      <header className="album-heading">
-        <p className="eyebrow">
-          <Sparkles size={15} aria-hidden="true" />
-          {t("sint.fotos.boventitel")}
-        </p>
-        <h1>{t("sint.fotos.titel")}</h1>
-        <p className="page-lead">{t("sint.fotos.intro")}</p>
-      </header>
-      <section className="album-empty" aria-live="polite">
-        <span className="album-empty-icon" aria-hidden="true">
-          <Camera size={34} strokeWidth={1.5} />
-        </span>
-        <h2>{t("sint.fotos.leeg-titel")}</h2>
-        <p>{t("sint.fotos.leeg-tekst")}</p>
-      </section>
-      <p className="album-back">
-        <a className="button button-outline" href="#/bedankt">
-          <ArrowLeft size={18} aria-hidden="true" />
-          Terug naar de bedankpagina
-        </a>
-      </p>
-    </div>
-  );
-}
+// Het fotoalbum per evenementjaar staat in src/fotos/Fotoalbum.tsx.
+export { Fotoalbum } from "./fotos/Fotoalbum";

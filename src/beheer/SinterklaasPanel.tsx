@@ -4,6 +4,7 @@ import type { AdminEventSummary } from "../inschrijving/api";
 import type { EventYear, Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
+import { PublishedPhotos } from "./media/PublishedPhotos";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
 // automatische planning per evenementjaar, afsluiten en heropenen, en de stand van de gereden route.
@@ -293,7 +294,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           </div>
           <div>
             <dt>Gepubliceerde foto's</dt>
-            <dd>0 · het fotoalbum heeft nog geen foto's</dd>
+            <dd><PublishedPhotos /></dd>
           </div>
         </dl>
 

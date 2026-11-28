@@ -24,6 +24,7 @@ import { useRegistrationStatus } from "./inschrijving/useRegistrationStatus";
 import { ShareCode } from "./ShareCode";
 import { SponsorList } from "./SponsorCards";
 import { Lines, useTexts } from "./teksten";
+import { contestPeriod, useColouring } from "./fotos/siteMedia";
 import { ageLabel, timeOf, useLiveGps, type LiveGpsView } from "./gps/useLiveGps";
 import "./pages.css";
 
@@ -86,6 +87,8 @@ function GiftPage() {
 
 function ColouringPage() {
   const t = useTexts();
+  const colouring = useColouring();
+  const period = contestPeriod(colouring.startsOn, colouring.endsOn);
   return (
     <>
       <PageHeading eyebrow={t("sint.kleur.boventitel")} title={t("sint.kleur.titel")}>
@@ -98,7 +101,7 @@ function ColouringPage() {
             Print op A4
           </span>
           <img
-            src={asset("assets/kleurplaat.webp")}
+            src={colouring.preview}
             alt="Officiële kleurplaat met Sinterklaas in de huifkar, twee paarden en kinderen"
             width="660"
             height="934"
@@ -109,10 +112,11 @@ function ColouringPage() {
           <h2>
             <Lines text={t("sint.kleur.uitleg-titel")} />
           </h2>
-          <p>{t("sint.kleur.uitleg-tekst")}</p>
+          <p>{colouring.text ?? t("sint.kleur.uitleg-tekst")}</p>
+          {period && <p>{period}</p>}
           <ButtonLink
-            href={asset(event.downloads.colouring)}
-            download="Oosthoek-kleurplaat.pdf"
+            href={colouring.download}
+            download={colouring.fileName}
             icon={<Download size={18} aria-hidden="true" />}
           >
             Download de kleurplaat

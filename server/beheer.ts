@@ -24,6 +24,7 @@ import { handleGpsAdmin } from "./gps.ts";
 import { handleTextsAdmin } from "./teksten.ts";
 import { handleEventAdmin } from "./evenement.ts";
 import { handleStatsAdmin } from "./bezoek.ts";
+import { handleMediaAdmin } from "./media.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { deleteByPassed, eraseExpired, eraseStatements } from "./wissen.ts";
 import { handleMapAdmin, loadMap, mapKey } from "./locaties.ts";
@@ -720,6 +721,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
     return fail(503, "NIET_GECONFIGUREERD", "Het beheer is nog niet ingesteld.");
   const db = env.DB;
   const method = request.method;
+  // Foto's, kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
+  if (path[0] === "media") return handleMediaAdmin(request, env, path);
   if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
   const [section, key, action] = path;
   if (section === "login" && !key && method === "POST") return login(request, env);
