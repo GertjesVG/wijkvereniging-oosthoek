@@ -67,13 +67,22 @@ test("testsessie: kort of weinig punten, en de keuze van de beheerder gaat voor"
   const a = analyse(all, LOG);
   const t = a.sessions.find((s) => s.id === TEST_SESSION);
   assert.equal(t.test, true);
-  assert.equal(t.override, null);
+  assert.equal(t.kind, null);
+  assert.equal(t.suggested, "test");
+  assert.equal(t.effective, "test");
   assert.ok(!a.included.some((p) => p.session === TEST_SESSION), "testsessie telt niet mee");
   assert.equal(a.stats.start, rondrit()[0].t);
-  const b = analyse(all, LOG, { [TEST_SESSION]: false });
+  const b = analyse(all, LOG, { [TEST_SESSION]: "rondrit" });
   assert.ok(b.included.some((p) => p.session === TEST_SESSION));
-  const c = analyse(all, LOG, { [SESSION]: true });
+  const c = analyse(all, LOG, { [SESSION]: "test" });
   assert.equal(c.included.length, 0, "ook de rondrit kan als test aangeduid worden");
+  // Derde indeling: uitgesloten telt net zo min mee als een testsessie, en een onbekende waarde wordt genegeerd.
+  const d = analyse(all, LOG, { [SESSION]: "uitgesloten" });
+  assert.equal(d.included.length, 0);
+  assert.equal(d.sessions.find((s) => s.id === SESSION).effective, "uitgesloten");
+  const e = analyse(all, LOG, { [SESSION]: "onzin" });
+  assert.equal(e.sessions.find((s) => s.id === SESSION).kind, null);
+  assert.equal(e.sessions.find((s) => s.id === SESSION).effective, "rondrit");
 });
 
 test("afstand, stilstand, middagpauze en onderbreking", () => {

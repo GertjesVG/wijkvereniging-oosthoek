@@ -18,6 +18,7 @@ import {
   type StreetVisit,
   type TrackPoint,
 } from "../../route/analyse";
+import { statRows } from "../../route/overzicht";
 import { addRoute, routeBounds, streets } from "../../gps/routeLagen";
 import { osmTiles } from "../kaart";
 import { COLORS } from "./tekenen";
@@ -39,7 +40,7 @@ const LAYER_LABELS: Record<LayerKey, string> = {
   pijlen: "Rijrichting",
   pauzes: "Pauzes en onderbrekingen",
   namen: "Straatnamen",
-  test: "Testsessies",
+  test: "Niet meegeteld (test/uitgesloten)",
   imports: "Geïmporteerde routes",
 };
 
@@ -229,11 +230,11 @@ export default function RouteViewer({
     const inc = analysis.included;
     if (inc.length) {
       L.marker(latLngOf(inc[0]), { icon: badge("S", "start"), title: `Start ${clockSec(inc[0].t)}`, zIndexOffset: 900 })
-        .bindPopup(popup([["Tijd", clockSec(inc[0].t)], ["Datum", day(inc[0].t)]], "Start van de rondrit (eerste meting)"))
+        .bindPopup(popup([["Tijd", clockSec(inc[0].t)], ["Datum", day(inc[0].t)], ["Soort", "gemeten (tijdstip van de eerste meting)"]], "Start van de rondrit (eerste meting)"))
         .addTo(driven);
       const last = inc[inc.length - 1];
       L.marker(latLngOf(last), { icon: badge("E", "einde"), title: `Einde ${clockSec(last.t)}`, zIndexOffset: 900 })
-        .bindPopup(popup([["Tijd", clockSec(last.t)], ["Datum", day(last.t)]], "Einde van de rondrit (laatste meting)"))
+        .bindPopup(popup([["Tijd", clockSec(last.t)], ["Datum", day(last.t)], ["Soort", "gemeten (tijdstip van de laatste meting)"]], "Einde van de rondrit (laatste meting)"))
         .addTo(driven);
     }
     groups.current.gereden = driven;
@@ -325,7 +326,7 @@ export default function RouteViewer({
       L.polyline(l.map(latLngOf), { color: "#6b7780", weight: 3, dashArray: "4 6", interactive: false }).addTo(test);
       for (const p of l)
         L.circleMarker(latLngOf(p), { renderer, radius: 4, color: "#6b7780", fillColor: "#fff", fillOpacity: 1, weight: 1.5 })
-          .bindPopup(popup([["Tijd", clockSec(p.t)], ["Nauwkeurigheid", p.acc === null ? "onbekend" : `± ${p.acc} m`]], "Meting van een testsessie (niet meegeteld)"))
+          .bindPopup(popup([["Tijd", clockSec(p.t)], ["Nauwkeurigheid", p.acc === null ? "onbekend" : `± ${p.acc} m`]], "Meting van een sessie die niet meetelt (testsessie of uitgesloten)"))
           .addTo(test);
     }
     groups.current.test = test;
@@ -437,6 +438,7 @@ export default function RouteViewer({
 
   const pos = time !== null ? positionAt(lines, analysis, time) : null;
   const reached = time !== null ? [...visits].filter((v) => v.arrival !== null && v.arrival <= time).sort((a, b) => b.arrival! - a.arrival!)[0] : undefined;
+  const summary = useMemo(() => statRows(analysis).filter((r) => ["afstand", "vertrek", "einde", "verplaatsing", "middagpauze"].includes(r.key)), [analysis]);
   const canPlay = start !== null && end !== null && end > start && analysis.stats.timed;
 
   return (
@@ -466,6 +468,14 @@ export default function RouteViewer({
         </div>
       </div>
       <div ref={box} className="route-map" role="region" aria-label="Kaart met de werkelijk gereden route" />
+      <ul className="route-summary" aria-label="Kerncijfers van de rondrit">
+        {summary.map((r) => (
+          <li key={r.key} title={r.note}>
+            <span>{r.label}</span> <strong>{r.value}</strong> <span className={`route-kind is-${r.kind}`}>{r.kind}</span>
+          </li>
+        ))}
+        <li className="muted small">Gemeten = rechtstreeks uit de GPS-punten of het logboek; afgeleid = berekend met regels (afstand, stilstand, opschonen).</li>
+      </ul>
       {canPlay && (
         <div className="route-player">
           <div className="route-player-buttons">

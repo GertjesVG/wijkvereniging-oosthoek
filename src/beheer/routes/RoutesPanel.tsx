@@ -3,7 +3,7 @@
 // oorspronkelijke GPS-metingen worden nergens gewijzigd (server/routes.ts leest ze alleen).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileDown, FileUp, Route as RouteIcon } from "lucide-react";
-import { analyse, clockSec, duration, LIMITS, REMOVE_LABELS, streetVisits, VISIT_LABELS, type TrackPoint } from "../../route/analyse";
+import { analyse, clockSec, duration, LIMITS, REMOVE_LABELS, SESSION_KIND_LABELS, SESSION_KINDS, streetVisits, VISIT_LABELS, type SessionKind, type TrackPoint } from "../../route/analyse";
 import type { RouteYearData, RouteYearSummary } from "../../route/api";
 import type { AdminPlan } from "../../route/plan";
 import { planFromTrack } from "../../route/plan-maken";
@@ -93,9 +93,9 @@ export default function RoutesPanel() {
   const rows = useMemo(() => statRows(analysis), [analysis]);
   const reference = useMemo(() => analysis.cleaned.pieces.map((p) => p.line.map((q) => [q.lat, q.lon] as [number, number])), [analysis]);
 
-  const setTest = async (session: string, test: boolean | null) => {
+  const setKind = async (session: string, kind: SessionKind | null) => {
     if (year === null) return;
-    const updated = await action.run(() => routesApi.setTest(year, session, test));
+    const updated = await action.run(() => routesApi.setKind(year, session, kind));
     if (updated) setData(updated);
   };
 
@@ -168,8 +168,8 @@ export default function RoutesPanel() {
           <>
             {tests.length > 0 && (
               <p className="note">
-                <strong>{tests.length === 1 ? "1 testsessie" : `${tests.length} testsessies`} niet meegeteld</strong> (
-                {tests.map((t) => `${clockSec(t.start)}, ${t.points} punten, ${duration(t.end - t.start) === "0 min" ? `${Math.round((t.end - t.start) / 1000)} s` : duration(t.end - t.start)}`).join("; ")}). Aanpassen kan
+                <strong>{tests.length === 1 ? "1 sessie" : `${tests.length} sessies`} niet meegeteld</strong> (
+                {tests.map((t) => `${SESSION_KIND_LABELS[t.effective].toLowerCase()} ${clockSec(t.start)}, ${t.points} punten, ${duration(t.end - t.start) === "0 min" ? `${Math.round((t.end - t.start) / 1000)} s` : duration(t.end - t.start)}`).join("; ")}). Aanpassen kan
                 onder "Sessies".
               </p>
             )}
@@ -296,8 +296,10 @@ export default function RoutesPanel() {
         <section className="panel" aria-labelledby="route-sessions-title">
           <h2 id="route-sessions-title">Sessies</h2>
           <p className="muted small">
-            Een sessie korter dan {LIMITS.testMaxMs / 60_000} minuten of met minder dan {LIMITS.testMinPoints} punten geldt automatisch als
-            testsessie en telt niet mee in de statistieken. U kunt dat per sessie omzetten; de metingen zelf blijven altijd bewaard.
+            Deel elke sessie zelf in: <em>{SESSION_KIND_LABELS.rondrit}</em>, <em>{SESSION_KIND_LABELS.test}</em> of{" "}
+            <em>{SESSION_KIND_LABELS.uitgesloten}</em>. Alleen een werkelijke rondrit telt mee in de kaart en de statistieken. Zolang u niets
+            koos, geldt een voorgestelde standaard: een sessie korter dan {LIMITS.testMaxMs / 60_000} minuten of met minder dan{" "}
+            {LIMITS.testMinPoints} punten is een testsessie. De metingen zelf blijven altijd bewaard.
           </p>
           <div className="table-wrap">
             <table className="history route-table">
@@ -307,7 +309,7 @@ export default function RoutesPanel() {
                   <th>Metingen</th>
                   <th>Duur</th>
                   <th>Segmenten</th>
-                  <th>Telt als</th>
+                  <th>Indeling</th>
                   <th />
                 </tr>
               </thead>
@@ -319,16 +321,26 @@ export default function RoutesPanel() {
                     <td>{x.end - x.start < 60_000 ? `${Math.round((x.end - x.start) / 1000)} s` : duration(x.end - x.start)}</td>
                     <td>{x.segments}</td>
                     <td>
-                      <span className={`badge badge-${x.test ? "muted" : "ok"}`}>{x.test ? "Testsessie" : "Rondrit"}</span>{" "}
-                      <span className="muted small">{x.override === null ? "(automatisch)" : "(door beheerder)"}</span>
+                      <span className={`badge badge-${x.test ? "muted" : "ok"}`}>{SESSION_KIND_LABELS[x.effective]}</span>{" "}
+                      <span className="muted small">{x.kind === null ? "(voorgestelde standaard)" : "(door beheerder)"}</span>
                     </td>
                     <td className="route-session-actions">
-                      <button type="button" className="btn btn-small btn-quiet" disabled={action.busy} onClick={() => void setTest(x.id, !x.test)}>
-                        {x.test ? "Meetellen als rondrit" : "Aanduiden als testsessie"}
-                      </button>
-                      {x.override !== null && (
-                        <button type="button" className="btn btn-small btn-quiet" disabled={action.busy} onClick={() => void setTest(x.id, null)}>
-                          Automatisch
+                      <select
+                        value={x.kind ?? ""}
+                        disabled={action.busy}
+                        aria-label={`Indeling van de sessie van ${clockSec(x.start)}`}
+                        onChange={(e) => void setKind(x.id, e.target.value ? (e.target.value as SessionKind) : null)}
+                      >
+                        <option value="">Voorgesteld: {SESSION_KIND_LABELS[x.suggested]}</option>
+                        {SESSION_KINDS.map((k) => (
+                          <option key={k} value={k}>
+                            {SESSION_KIND_LABELS[k]}
+                          </option>
+                        ))}
+                      </select>
+                      {x.kind === null && (
+                        <button type="button" className="btn btn-small btn-quiet" disabled={action.busy} onClick={() => void setKind(x.id, x.suggested)}>
+                          Voorstel bevestigen
                         </button>
                       )}
                     </td>
@@ -344,8 +356,8 @@ export default function RoutesPanel() {
         <section className="panel" aria-labelledby="route-downloads-title">
           <h2 id="route-downloads-title">Downloads</h2>
           <p className="muted small">
-            Gemaakt in uw browser uit de bewaarde metingen van {data.year}. Testsessies tellen niet mee in kaart en cijfers; de
-            oorspronkelijke metingen (ook van testsessies) staan volledig in Excel, GPX en GeoJSON.
+            Gemaakt in uw browser uit de bewaarde metingen van {data.year}. Alleen werkelijke rondritten tellen mee in kaart en cijfers; de
+            oorspronkelijke metingen (ook van testsessies en uitgesloten sessies) staan volledig in Excel, GPX en GeoJSON.
           </p>
           <div className="route-downloads">
             <div>

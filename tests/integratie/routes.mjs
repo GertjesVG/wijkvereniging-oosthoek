@@ -179,7 +179,7 @@ try {
       ["GET", "/api/beheer/routes"],
       ["GET", "/api/beheer/routes/2026"],
       ["GET", "/api/beheer/routes/import/1"],
-      ["POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: false }],
+      ["POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "rondrit" }],
       ["POST", "/api/beheer/routes/2026/import", { name: "x.gpx", content: gpx([[LAT, LON, RIT]]) }],
       ["POST", "/api/beheer/routes/2027/plan", { action: "create", plan: plan() }],
     ]) {
@@ -207,15 +207,22 @@ try {
     assert.equal(data.plan, null);
   });
 
-  await step("testsessie omzetten en terug naar automatisch (vlag apart, niet in gps_track)", async () => {
-    let res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: false });
+  await step("sessie indelen (rondrit, testsessie, uitgesloten) en terug naar de standaard (apart bewaard, niet in gps_track)", async () => {
+    let res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "rondrit" });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.data.flags, { [TEST]: false });
+    assert.deepEqual(res.data.flags, { [TEST]: "rondrit" });
     assert.equal(sql("SELECT COUNT(*) AS n FROM route_session_flags")[0].n, 1);
-    res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: null });
+    for (const kind of ["uitgesloten", "test"]) {
+      res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind });
+      assert.deepEqual(res.data.flags, { [TEST]: kind });
+    }
+    assert.equal(sql("SELECT kind FROM route_session_flags")[0].kind, "test");
+    res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: null });
     assert.deepEqual(res.data.flags, {});
-    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: "bestaat-niet", test: true })).status, 404);
-    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: "ja" })).status, 400);
+    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: "bestaat-niet", kind: "test" })).status, 404);
+    for (const kind of ["ja", true, false, undefined])
+      assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind })).status, 400, String(kind));
+    assert.equal(sql("SELECT COUNT(*) AS n FROM route_session_flags")[0].n, 0);
   });
 
   await step("import: GPX aanvaard, dubbel geweigerd, eigen opname geweigerd, onzin geweigerd", async () => {

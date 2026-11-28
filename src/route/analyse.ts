@@ -113,6 +113,17 @@ export function simplify<T>(points: T[], tolerance: number, pos: (p: T) => LatLo
 
 // ---------- Sessies en stukken ----------
 
+// Handmatige indeling van een opgenomen sessie door de beheerder. Alleen "rondrit" telt mee in kaart en statistieken;
+// "test" (proefrit) en "uitgesloten" (bv. foute opname) niet. De oorspronkelijke metingen blijven in alle gevallen bewaard.
+export type SessionKind = "rondrit" | "test" | "uitgesloten";
+export const SESSION_KINDS: SessionKind[] = ["rondrit", "test", "uitgesloten"];
+export const SESSION_KIND_LABELS: Record<SessionKind, string> = {
+  rondrit: "Werkelijke rondrit",
+  test: "Testsessie",
+  uitgesloten: "Uitgesloten van statistieken",
+};
+export const isSessionKind = (value: unknown): value is SessionKind => typeof value === "string" && (SESSION_KINDS as string[]).includes(value);
+
 export type SessionInfo = {
   id: string;
   start: number;
@@ -120,15 +131,17 @@ export type SessionInfo = {
   points: number;
   segments: number;
   autoTest: boolean; // volgens de regel (korter dan 2 minuten of minder dan 10 punten)
-  override: boolean | null; // keuze van de beheerder; null = automatisch
-  test: boolean; // wat telt: de keuze van de beheerder, anders de regel
+  suggested: SessionKind; // de voorgestelde standaard: de regel hierboven
+  kind: SessionKind | null; // keuze van de beheerder; null = nog niet ingedeeld (dan geldt de voorgestelde standaard)
+  effective: SessionKind; // wat telt: de keuze van de beheerder, anders de voorgestelde standaard
+  test: boolean; // true = telt niet mee in kaart en statistieken (testsessie of uitgesloten)
 };
 
 export function isAutoTest(points: number, durationMs: number) {
   return durationMs < LIMITS.testMaxMs || points < LIMITS.testMinPoints;
 }
 
-export function sessionsOf(points: TrackPoint[], overrides: Record<string, boolean> = {}): SessionInfo[] {
+export function sessionsOf(points: TrackPoint[], overrides: Record<string, SessionKind> = {}): SessionInfo[] {
   const map = new Map<string, TrackPoint[]>();
   for (const p of points) {
     const list = map.get(p.session);
@@ -140,7 +153,9 @@ export function sessionsOf(points: TrackPoint[], overrides: Record<string, boole
       const start = Math.min(...list.map((p) => p.t));
       const end = Math.max(...list.map((p) => p.t));
       const autoTest = isAutoTest(list.length, end - start);
-      const override = Object.hasOwn(overrides, id) ? overrides[id] : null;
+      const suggested: SessionKind = autoTest ? "test" : "rondrit";
+      const kind = Object.hasOwn(overrides, id) && isSessionKind(overrides[id]) ? overrides[id] : null;
+      const effective = kind ?? suggested;
       return {
         id,
         start,
@@ -148,8 +163,10 @@ export function sessionsOf(points: TrackPoint[], overrides: Record<string, boole
         points: list.length,
         segments: new Set(list.map((p) => p.segment)).size,
         autoTest,
-        override,
-        test: override ?? autoTest,
+        suggested,
+        kind,
+        effective,
+        test: effective !== "rondrit",
       };
     })
     .sort((a, b) => a.start - b.start);
@@ -355,12 +372,12 @@ const quantile = (sorted: number[], q: number) => (sorted.length ? sorted[Math.m
 
 export type Analysis = {
   sessions: SessionInfo[];
-  included: TrackPoint[]; // punten van de rondrit (zonder testsessies)
+  included: TrackPoint[]; // punten van de werkelijke rondrit (zonder testsessies en uitgesloten sessies)
   cleaned: Cleaned;
   stats: RouteStats;
 };
 
-export function analyse(points: TrackPoint[], log: LogEntry[] = [], overrides: Record<string, boolean> = {}): Analysis {
+export function analyse(points: TrackPoint[], log: LogEntry[] = [], overrides: Record<string, SessionKind> = {}): Analysis {
   const sessions = sessionsOf(points, overrides);
   const counted = new Set(sessions.filter((s) => !s.test).map((s) => s.id));
   const included = points.filter((p) => counted.has(p.session)).sort((a, b) => a.t - b.t);

@@ -36,6 +36,23 @@
   background: var(--warn-bg);
   color: var(--warn);
 }
+/* Kerncijfers onder de kaart, met gemeten/afgeleid */
+.route-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.route-summary li {
+  white-space: nowrap;
+}
+.route-summary li.muted {
+  white-space: normal;
+  flex-basis: 100%;
+}
 
 /* Kaart */
 .route-viewer {
