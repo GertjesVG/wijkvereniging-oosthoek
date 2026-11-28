@@ -25,6 +25,7 @@ import { handleTextsAdmin } from "./teksten.ts";
 import { handleEventAdmin, registerEventYears } from "./evenement.ts";
 import { handleStatsAdmin } from "./bezoek.ts";
 import { handleMediaAdmin } from "./media.ts";
+import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { deleteByPassed, eraseExpired, eraseStatements } from "./wissen.ts";
 import { handleMapAdmin, loadMap, mapKey } from "./locaties.ts";
@@ -741,6 +742,7 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   if (section === "teksten") return handleTextsAdmin(request, db, path);
   // Bezoekersstatistieken (server/bezoek.ts).
   if (section === "statistieken") return handleStatsAdmin(request, db, path);
+  if (section === "routes") return handleRoutesAdmin(request, db, path); // Gereden routes (server/routes.ts).
   if (section === "evenementen") {
     await ensureEvents(db);
     await eraseExpired(db);

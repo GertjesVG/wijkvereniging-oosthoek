@@ -8,6 +8,7 @@ import "leaflet/dist/leaflet.css";
 import { LocateFixed, Maximize2 } from "lucide-react";
 import { event } from "../content/event";
 import { addRoute, links, numberIcon, OSM_ATTRIBUTION, OSM_TILES, RED, routeBounds, streetStyle } from "./routeLagen";
+import { addPlan, fetchPublishedPlan } from "./plankaart";
 
 export type Position = { lat: number; lon: number; accuracy: number | null; stale: boolean };
 type Props = {
@@ -34,6 +35,7 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
   const marker = useRef<L.Marker | null>(null);
   const circle = useRef<L.Circle | null>(null);
   const selectRef = useRef(onFocus);
+  const bounds = useRef(routeBounds);
   selectRef.current = onFocus;
 
   useEffect(() => {
@@ -45,7 +47,16 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
     if (position) created.setView([position.lat, position.lon], ZOOM);
     else created.fitBounds(routeBounds, { padding: [18, 18] });
     map.current = created;
+    // Een in het beheer gepubliceerd routeplan van dit jaar vervangt de vaste kaart; zonder plan verandert er niets.
+    let active = true;
+    void fetchPublishedPlan(event.year).then((plan) => {
+      if (!plan || !active) return;
+      route.layer.remove();
+      bounds.current = addPlan(created, plan).bounds;
+      if (!position) created.fitBounds(bounds.current, { padding: [18, 18] });
+    });
     return () => {
+      active = false;
       created.remove();
       map.current = marker.current = circle.current = null;
       lines.current = [];
@@ -117,7 +128,7 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
         <button
           type="button"
           className="live-map-center"
-          onClick={() => map.current?.fitBounds(routeBounds, { padding: [18, 18] })}
+          onClick={() => map.current?.fitBounds(bounds.current, { padding: [18, 18] })}
         >
           <Maximize2 size={16} aria-hidden="true" />
           Hele route

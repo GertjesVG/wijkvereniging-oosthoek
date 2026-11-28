@@ -619,6 +619,9 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           <a href="/api/beheer/gps?export=geojson" download>
             <Download size={15} aria-hidden="true" /> GeoJSON
           </a>
+          <a href="#routes">
+            <Eye size={15} aria-hidden="true" /> Bekijken, afspelen en meer downloads
+          </a>
         </p>
       </section>
 

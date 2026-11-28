@@ -35,3 +35,21 @@
   line-height: 1;
   box-shadow: 0 1px 4px #0c293d88;
 }
+/* Ontmoetings- en pauzeplaatsen van een gepubliceerd routeplan (src/gps/plankaart.ts, ook in het beheer). */
+.plan-place span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0c293d;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 4px #0c293d66;
+}
+.plan-place.is-pauze span {
+  background: #e07b00;
+}
