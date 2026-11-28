@@ -35,12 +35,13 @@ export function loadTexts() {
     .catch(() => {});
 }
 
-// t("sleutel") = de jaartekst, anders de aangepaste tekst, anders de oorspronkelijke.
-export function useTexts() {
+// t("sleutel") = de jaartekst, anders de aangepaste tekst, anders (alleen als de pagina er een meegeeft, bv. uit een
+// gepubliceerd routeplan) die vervangtekst, anders de oorspronkelijke. Een tekst die de beheerder aanpaste, gaat altijd voor.
+export function useTexts(derived?: Record<string, string>) {
   const overrides = useSyncExternalStore(subscribe, snapshot, snapshot);
   const info = useEventInfo();
   const yearTexts = textOverrides({ teksten: info.texts });
-  return (key: TextKey) => fillEventText(yearTexts[key] ?? overrides[key] ?? texts[key].text, info.year, info.date);
+  return (key: TextKey) => fillEventText(yearTexts[key] ?? overrides[key] ?? derived?.[key] ?? texts[key].text, info.year, info.date);
 }
 
 // Een tekst met "lines": elke nieuwe regel wordt een <br />, zoals in de oorspronkelijke opmaak van titels.

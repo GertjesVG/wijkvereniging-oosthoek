@@ -8,13 +8,15 @@ import "leaflet/dist/leaflet.css";
 import { LocateFixed, Maximize2 } from "lucide-react";
 import { event } from "../content/event";
 import { addRoute, links, numberIcon, OSM_ATTRIBUTION, OSM_TILES, RED, routeBounds, streetStyle } from "./routeLagen";
-import { addPlan, fetchPublishedPlan } from "./plankaart";
+import { useEventInfo } from "../evenement/useFase";
+import { usePublishedPlan } from "../route/usePlan";
+import { addPlan } from "./plankaart";
 
 export type Position = { lat: number; lon: number; accuracy: number | null; stale: boolean };
 type Props = {
   // null = geen livepositie: dan staat er geen huifkar op de kaart.
   position: Position | null;
-  // Index in event.route.stops van de straat die in beeld moet; null = geen keuze.
+  // Index in de getoonde stratenlijst (de vaste lijst of het gepubliceerde plan) van de straat die in beeld moet; null = geen keuze.
   focus: number | null;
   onFocus: (index: number) => void;
 };
@@ -36,7 +38,11 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
   const circle = useRef<L.Circle | null>(null);
   const selectRef = useRef(onFocus);
   const bounds = useRef(routeBounds);
+  const fixed = useRef<ReturnType<typeof addRoute> | null>(null);
+  const planned = useRef<ReturnType<typeof addPlan> | null>(null);
   selectRef.current = onFocus;
+  // Een in het beheer gepubliceerd routeplan van het getoonde jaar vervangt de vaste kaart; zonder plan verandert er niets.
+  const plan = usePublishedPlan(useEventInfo().year);
 
   useEffect(() => {
     const created = L.map(box.current!, { scrollWheelZoom: false, zoomSnap: 0.5 });
@@ -44,29 +50,46 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
     const route = addRoute(created, (i) => selectRef.current(i));
     lines.current = route.lines;
     numbers.current = route.numbers;
+    fixed.current = route;
     if (position) created.setView([position.lat, position.lon], ZOOM);
     else created.fitBounds(routeBounds, { padding: [18, 18] });
     map.current = created;
-    // Een in het beheer gepubliceerd routeplan van dit jaar vervangt de vaste kaart; zonder plan verandert er niets.
-    let active = true;
-    void fetchPublishedPlan(event.year).then((plan) => {
-      if (!plan || !active) return;
-      route.layer.remove();
-      bounds.current = addPlan(created, plan).bounds;
-      if (!position) created.fitBounds(bounds.current, { padding: [18, 18] });
-    });
     return () => {
-      active = false;
       created.remove();
       map.current = marker.current = circle.current = null;
       lines.current = [];
       numbers.current = [];
+      fixed.current = null;
+      planned.current = null;
     };
     // De kaart wordt één keer gemaakt; nieuwe posities en een andere straat passen alleen de lagen aan (hieronder).
   }, []);
 
+  // Zodra het plan er is: de vaste straten vervangen door het plan (nummers, tijden en pauzeplaatsen).
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !plan || planned.current) return;
+    fixed.current?.layer.remove();
+    lines.current = [];
+    numbers.current = [];
+    planned.current = addPlan(m, plan);
+    bounds.current = planned.current.bounds;
+    if (!position) m.fitBounds(bounds.current, { padding: [18, 18] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan]);
+
   // Gekozen straat: goud, bovenop en in beeld.
   useEffect(() => {
+    const shown = planned.current;
+    if (shown) {
+      shown.numbers.forEach((m, i) => {
+        m?.setIcon(numberIcon(i + 1, i === focus));
+        m?.setZIndexOffset(i === focus ? 1000 : 0);
+      });
+      const at = focus !== null ? shown.places[focus] : null;
+      if (at && map.current) map.current.setView(at, Math.max(map.current.getZoom(), 17));
+      return;
+    }
     lines.current.forEach((line, i) => {
       line.setStyle(streetStyle(i === focus));
       if (i === focus) line.bringToFront();
@@ -77,7 +100,7 @@ export default function LiveMap({ position, focus, onFocus }: Props) {
     });
     if (focus !== null && map.current && lines.current[focus])
       map.current.fitBounds(lines.current[focus].getBounds(), { padding: [40, 40], maxZoom: 17 });
-  }, [focus]);
+  }, [focus, plan]);
 
   useEffect(() => {
     const m = map.current;

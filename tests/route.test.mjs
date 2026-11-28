@@ -395,3 +395,34 @@ test("routeplan: nieuwe velden (onzeker, reden, duur, instellingen) bewaard en g
   assert.equal("minutes" in old.places[0], false);
   assert.equal("estimate" in old, false);
 });
+
+test("openbare route: zonder plan de vaste lijst en vaste teksten; met plan lijst, tijden en aantal uit het plan", async () => {
+  const { publicStops, planTexts, publicPlaces, timeLabel } = await import("../src/route/openbaar.ts");
+  const { event } = await import("../src/content/event.ts");
+  // Zonder gepubliceerd plan: exact de vaste straten van 2026, geen tijden, geen vervangteksten (website 2026 ongewijzigd).
+  assert.deepEqual(publicStops(null, event.route.stops).map((s) => s.name), event.route.stops);
+  assert.ok(publicStops(null, event.route.stops).every((s) => s.time === null));
+  assert.equal(planTexts(null), undefined);
+  assert.deepEqual(publicPlaces(null), []);
+  // Met plan: overgeslagen straten verdwijnen, de volgorde en tijden komen uit het plan.
+  const plan = {
+    ...flatPlan(),
+    streets: [
+      { name: "Eerste", skip: false, time: "10:05", label: east(600) },
+      { name: "Moeilijk", skip: true, time: null, label: east(700), note: "te smal" },
+      { name: "Derde", skip: false, time: "10:50", label: east(2400) },
+    ],
+  };
+  const stops = publicStops(plan, event.route.stops);
+  assert.deepEqual(stops.map((s) => [s.name, s.time, s.index]), [["Eerste", "10:05", 0], ["Derde", "10:50", 2]]);
+  const texts = planTexts(plan);
+  assert.match(texts["sint.route.intro"], /door 2 straten van Oosthoek/);
+  assert.match(texts["sint.praktisch.waar-tekst"], /door 2 straten van onze wijk/);
+  assert.match(texts["sint.route.tijden"], /Indicatief.*Vertrek om 10\.00 uur/);
+  assert.equal(timeLabel("10:05"), "10.05");
+  assert.deepEqual(publicPlaces(plan), [{ kind: "pauze", name: "Pauze", time: null, minutes: 20 }]);
+  // Zonder tijden geen aangepaste tijdtekst; het aantal straten volgt wel het plan.
+  const noTimes = planTexts({ ...plan, streets: plan.streets.map((s) => ({ ...s, time: null })) });
+  assert.equal(noTimes["sint.route.tijden"], undefined);
+  assert.equal(planTexts({ ...plan, streets: [] }), undefined, "een plan zonder straten verandert niets");
+});

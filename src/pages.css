@@ -679,6 +679,16 @@
   font-size: 0.78rem;
   color: var(--muted);
 }
+/* Alleen bij een gepubliceerd routeplan: indicatieve tijd per straat en de pauze- en ontmoetingsplaatsen. */
+.route-time {
+  font-weight: 400;
+  color: var(--muted);
+}
+.route-places {
+  margin: 16px 0 0;
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
 .practical-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
