@@ -290,6 +290,114 @@ try {
     assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].n, 1);
   });
 
+  await step("de datum van een jaar met inschrijvingsevenement leegmaken kan niet: de inschrijving blijft in beheer en wisprocedure", async () => {
+    for (const [year, event] of [[2027, "sinterklaas-2027"], [2026, "sinterklaas-2026"]]) {
+      for (const empty of [null, ""]) {
+        const res = await call("PATCH", `/api/beheer/sinterklaas/jaren/${year}`, { eventDate: empty });
+        assert.equal(res.status, 400, `${year} ${JSON.stringify(empty)}: ${JSON.stringify(res.data)}`);
+        assert.ok(res.data.fields.eventDate, "melding bij het veld datum");
+      }
+      assert.notEqual(sql(dir, `SELECT event_date FROM event_years WHERE year = ${year}`)[0].event_date, null, `datum ${year} bewaard`);
+      // De inschrijving staat nog in het beheer, met haar wisdatum (zo ziet de automatische wisprocedure ze ook).
+      const list = await call("GET", "/api/beheer/evenementen");
+      const found = list.data.find((e) => e.id === event);
+      assert.ok(found, `${event} nog in het beheer`);
+      assert.match(found.deleteBy, /^\d{4}-01-31$/);
+    }
+    // Het evenement zelf en de inschrijvingen blijven ongemoeid.
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].n, 1);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id IN ('sinterklaas-2026', 'sinterklaas-2027')")[0].n, 2);
+    // Een jaar zonder inschrijvingsevenement mag de datum wel leegmaken (en weer invullen).
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id = 'sinterklaas-2028'")[0].n, 0);
+    let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2028", { eventDate: "2028-11-25" });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2028", { eventDate: null });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    assert.equal(res.data.years.find((y) => y.year === 2028).eventDate, null);
+  });
+
+  await step("bewaren en wissen: 2026 vast, 2027 instelbaar met automatisch wissen uit; overzicht, bevestiging en logboek", async () => {
+    const now = new Date().toISOString();
+    // Fictieve inschrijving van 2027 met twee kinderen, een mailregel en een adreslocatie (de databaseregels laten dat
+    // alleen toe binnen een open periode; daarna weer dicht).
+    sql(dir, `UPDATE events SET status = 'open', registration_opens_at = '${new Date(Date.now() - 86400_000).toISOString()}', registration_closes_at = '${new Date(Date.now() + 86400_000).toISOString()}' WHERE id = 'sinterklaas-2027'`);
+    sql(dir, `INSERT INTO registrations (event_id, submission_id, seq, reference, parent_name, email, street, house_number, address_key, created_at, updated_at) VALUES ('sinterklaas-2027', 'fictief-2027', 1, 'SINT27-0001', 'Fictieve ouder 2027', 'Fictief@Example.invalid', 'Fictiefstraat', '1', 'fictiefstraat|1|', '${now}', '${now}')`);
+    const registrationId = sql(dir, "SELECT id FROM registrations WHERE submission_id = 'fictief-2027'")[0].id;
+    for (const name of ["Fictief kind A", "Fictief kind B"])
+      sql(dir, `INSERT INTO participants (registration_id, event_id, name, age, child_key, created_at, updated_at) VALUES (${registrationId}, 'sinterklaas-2027', '${name}', 5, '${name}|x', '${now}', '${now}')`);
+    sql(dir, `INSERT INTO mail_outbox (registration_id, status, next_attempt_at) VALUES (${registrationId}, 'sent', '${now}')`);
+    sql(dir, `INSERT INTO address_locations (event_id, address_key, status, lat, lon, checked_at) VALUES ('sinterklaas-2027', 'fictiefstraat|1|', 'gevonden', 51.32, 4.86, '${now}')`);
+    sql(dir, "UPDATE events SET status = 'closed' WHERE id = 'sinterklaas-2027'");
+
+    let res = await call("GET", "/api/beheer/bewaren");
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings, true);
+    const byId = (data, id) => data.events.find((e) => e.id === id);
+    const e2026 = byId(res.data, "sinterklaas-2026");
+    const e2027 = byId(res.data, "sinterklaas-2027");
+    // 2026: goedgekeurde wisregel uit de code, ongewijzigd (automatisch aan, 31 januari 2027).
+    assert.deepEqual([e2026.fixed, e2026.autoErase, e2026.deleteBy], [true, true, "2027-01-31"]);
+    assert.equal(e2026.counts.registrations, 1);
+    assert.equal(e2026.counts.emails, 1);
+    // 2027: voorstel 31 januari na het evenement, automatisch wissen UIT.
+    assert.deepEqual([e2027.fixed, e2027.autoErase, e2027.deleteBy, e2027.proposedDeleteBy], [false, false, "2028-01-31", "2028-01-31"]);
+    assert.deepEqual(e2027.counts, { children: 2, mailRecords: 1, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
+    assert.ok(res.data.labels.children && res.data.labels.addressLocations, "labels per soort");
+    assert.deepEqual(res.data.log, []);
+
+    // Vaste editie en ongeldige invoer.
+    assert.equal((await call("PATCH", "/api/beheer/bewaren/sinterklaas-2026", { autoErase: false })).status, 409);
+    assert.equal((await call("PATCH", "/api/beheer/bewaren/onbekend", { autoErase: false })).status, 404);
+    for (const body of [{ deleteBy: "2027-11-01" }, { deleteBy: "geen datum" }, { deleteBy: "2040-01-31" }, { autoErase: true }, { autoErase: "ja", approved: true }]) {
+      const bad = await call("PATCH", "/api/beheer/bewaren/sinterklaas-2027", body);
+      assert.equal(bad.status, 400, JSON.stringify(body));
+    }
+    res = await call("GET", "/api/beheer/bewaren");
+    assert.deepEqual([byId(res.data, "sinterklaas-2027").autoErase, byId(res.data, "sinterklaas-2027").deleteBy], [false, "2028-01-31"]);
+
+    // Instellen: eerst alleen de datum, dan automatisch wissen met uitdrukkelijk akkoord. Alles komt in het logboek.
+    res = await call("PATCH", "/api/beheer/bewaren/sinterklaas-2027", { deleteBy: "2028-02-15" });
+    assert.equal(res.status, 200);
+    assert.deepEqual([byId(res.data, "sinterklaas-2027").autoErase, byId(res.data, "sinterklaas-2027").deleteBy], [false, "2028-02-15"]);
+    res = await call("PATCH", "/api/beheer/bewaren/sinterklaas-2027", { autoErase: true, approved: true });
+    assert.equal(res.status, 200);
+    const list = (await call("GET", "/api/beheer/evenementen")).data;
+    const summary = list.find((e) => e.id === "sinterklaas-2027");
+    assert.deepEqual([summary.autoErase, summary.deleteBy], [true, "2028-02-15"]);
+    assert.equal(res.data.log.filter((l) => l.kind === "instelling").length, 2);
+    // Terug naar uit.
+    res = await call("PATCH", "/api/beheer/bewaren/sinterklaas-2027", { autoErase: false });
+    assert.equal(byId(res.data, "sinterklaas-2027").autoErase, false);
+    // 2026 is onaangeroerd.
+    assert.deepEqual(list.find((e) => e.id === "sinterklaas-2026").autoErase, true);
+
+    // Wissen: eerst dicht, bevestiging vereist, daarna alles weg en één logregel met de aantallen.
+    assert.equal(sql(dir, "SELECT status FROM events WHERE id = 'sinterklaas-2027'")[0].status, "closed");
+    assert.equal((await call("POST", "/api/beheer/evenementen/sinterklaas-2027/wissen", {})).status, 400);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM address_locations WHERE event_id = 'sinterklaas-2027'")[0].n, 1);
+    assert.equal((await call("POST", "/api/beheer/evenementen/sinterklaas-2027/wissen", { confirm: "WISSEN" })).status, 200);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM address_locations WHERE event_id = 'sinterklaas-2027'")[0].n, 0);
+    assert.deepEqual(sql(dir, "SELECT parent_name, email, street FROM registrations WHERE submission_id = 'fictief-2027'")[0], { parent_name: "[gewist]", email: "[gewist]", street: null });
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM participants WHERE event_id = 'sinterklaas-2027' AND name = '[gewist]'")[0].n, 2);
+    // De aantallen en leeftijden blijven; de mailregel blijft als telling.
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM participants WHERE event_id = 'sinterklaas-2027' AND age = 5")[0].n, 2);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM mail_outbox WHERE registration_id = " + registrationId)[0].n, 1);
+    res = await call("GET", "/api/beheer/bewaren");
+    const erasedLog = res.data.log.filter((l) => l.kind === "gewist-handmatig");
+    assert.equal(erasedLog.length, 1);
+    assert.deepEqual(erasedLog[0].detail, { children: 2, mailRecords: 1, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
+    assert.equal(erasedLog[0].eventId, "sinterklaas-2027");
+    assert.doesNotMatch(JSON.stringify(res.data.log), /Fictieve ouder|Fictiefstraat|example\.invalid/i, "het logboek bevat geen persoonsgegevens");
+    assert.equal(byId(res.data, "sinterklaas-2027").personalDataErased, true);
+    assert.equal(byId(res.data, "sinterklaas-2027").counts, null);
+    // Opnieuw wissen verandert niets aan het logboek; instellen van een gewist evenement kan niet.
+    assert.equal((await call("POST", "/api/beheer/evenementen/sinterklaas-2027/wissen", { confirm: "WISSEN" })).status, 200);
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM erase_log WHERE kind = 'gewist-handmatig'")[0].n, 1);
+    assert.equal((await call("PATCH", "/api/beheer/bewaren/sinterklaas-2027", { autoErase: true, approved: true })).status, 409);
+    // 2026 bleef staan: die inschrijving is niet gewist.
+    assert.equal(sql(dir, "SELECT parent_name FROM registrations WHERE event_id = 'sinterklaas-2026'")[0].parent_name, "Fictieve ouder");
+  });
+
   await step("GPS per jaar: na goedkeuring van 2027 komen nieuwe punten bij 2027, die van 2026 blijven", async () => {
     // 2027 goedkeuren met een voorbereiding die al begonnen is en een seizoensopening later.
     let res = await call("PATCH", "/api/beheer/sinterklaas/jaren/2027", {
@@ -334,7 +442,8 @@ try {
     );
     assert.equal((await call("GET", "/api/beheer/teksten?jaar=2029")).data[0].value, "Inleiding 2028");
     assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM events WHERE id = 'sinterklaas-2029'")[0].n, 0);
-    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id <> 'sinterklaas-2026'")[0].n, 0);
+    // Alleen de fictieve (inmiddels gewiste) inschrijving van 2027 uit de stap "bewaren en wissen" bestaat naast die van 2026.
+    assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM registrations WHERE event_id NOT IN ('sinterklaas-2026', 'sinterklaas-2027')")[0].n, 0);
     assert.equal(sql(dir, "SELECT COUNT(*) AS n FROM gps_track WHERE event_id = 'sinterklaas-2029'")[0].n, 0);
   });
   stop(child);

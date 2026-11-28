@@ -1,19 +1,9 @@
 // Gepubliceerd routeplan op de publieke routekaart (LiveMap.tsx): pas na "Publiceren" in Beheer → Gereden routes.
 // Zonder gepubliceerd plan (of zonder verbinding) blijft de vaste kaart uit route-kaart.json staan, zoals voorheen.
 import L from "leaflet";
-import type { PublicRoutePlan, RoutePlan } from "../route/plan";
+import { publicStops, timeLabel } from "../route/openbaar";
+import type { RoutePlan } from "../route/plan";
 import { numberIcon, RED } from "./routeLagen";
-
-export async function fetchPublishedPlan(year: number): Promise<RoutePlan | null> {
-  try {
-    const response = await fetch(`/api/route?jaar=${year}`, { headers: { Accept: "application/json" } });
-    if (!response.ok) return null;
-    const data = (await response.json()) as PublicRoutePlan;
-    return data?.plan && Array.isArray(data.plan.lines) && data.plan.lines.length ? data.plan : null;
-  } catch {
-    return null;
-  }
-}
 
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -24,13 +14,15 @@ export function addPlan(target: L.Map, plan: RoutePlan) {
     L.polyline(line, { color: "#fff", weight: 9, opacity: 0.9, lineCap: "round", interactive: false }).addTo(layer);
     L.polyline(line, { color: RED, weight: 5, opacity: 0.95, lineCap: "round", lineJoin: "round" }).addTo(layer);
   }
-  let n = 0;
-  for (const street of plan.streets) {
-    if (street.skip) continue;
-    n++;
-    const label = `${n}. ${street.name}${street.time ? ` · rond ${street.time.replace(":", ".")} uur` : ""}`;
-    if (street.label) L.marker(street.label, { icon: numberIcon(n, false), keyboard: false, title: label }).bindTooltip(escape(label)).addTo(layer);
-  }
+  // numbers[i] hoort bij de i-de straat van publicStops (null = nog geen plaats op de kaart).
+  const numbers: (L.Marker | null)[] = [];
+  const places: ([number, number] | null)[] = [];
+  publicStops(plan, []).forEach((stop, i) => {
+    const street = plan.streets[stop.index];
+    const label = `${i + 1}. ${stop.name}${stop.time ? ` · rond ${timeLabel(stop.time)} uur` : ""}`;
+    places.push(street.label);
+    numbers.push(street.label ? L.marker(street.label, { icon: numberIcon(i + 1, false), keyboard: false, title: label, riseOnHover: true }).bindTooltip(escape(label)).addTo(layer) : null);
+  });
   for (const place of plan.places) {
     const what = place.kind === "pauze" ? "Pauze" : "Ontmoetingsplaats";
     const text = `${what}${place.name ? `: ${place.name}` : ""}${place.time ? ` · ${place.time.replace(":", ".")} uur` : ""}`;
@@ -50,5 +42,5 @@ export function addPlan(target: L.Map, plan: RoutePlan) {
       zIndexOffset: 500,
     }).addTo(layer);
   const bounds = L.latLngBounds(plan.lines.flat());
-  return { layer, bounds };
+  return { layer, bounds, numbers, places };
 }

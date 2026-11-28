@@ -1,4 +1,5 @@
 // Afspraken tussen het beheer (Gereden routes) en de server (server/routes.ts). Alleen types, geen code.
+import type { SessionKind } from "./analyse.ts";
 import type { AdminPlan } from "./plan.ts";
 
 export type RouteYearSummary = {
@@ -20,8 +21,8 @@ export type RouteYearData = {
   eventId: string;
   sessions: { since: string; segments: { since: string; points: CompactPoint[] }[] }[];
   log: { session: string; kind: string; at: string; until: string | null }[];
-  // Keuze van de beheerder per sessie (true = testsessie); ontbreekt een sessie, dan beslist de regel.
-  flags: Record<string, boolean>;
+  // Indeling door de beheerder per sessie; ontbreekt een sessie, dan geldt de voorgestelde standaard (analyse.ts).
+  flags: Record<string, SessionKind>;
   imports: RouteImportSummary[];
   plan: AdminPlan | null;
   nextPlan: AdminPlan | null; // het plan van het volgende jaar, als dat al bestaat

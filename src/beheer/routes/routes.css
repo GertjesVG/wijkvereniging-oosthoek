@@ -36,6 +36,23 @@
   background: var(--warn-bg);
   color: var(--warn);
 }
+/* Kerncijfers onder de kaart, met gemeten/afgeleid */
+.route-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.route-summary li {
+  white-space: nowrap;
+}
+.route-summary li.muted {
+  white-space: normal;
+  flex-basis: 100%;
+}
 
 /* Kaart */
 .route-viewer {
@@ -470,7 +487,63 @@ body.route-fullscreen-open {
 .plan-street-actions {
   grid-column: 2 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
+  align-items: center;
+}
+.plan-name {
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.plan-name:hover,
+.plan-name:focus {
+  border-color: #cdbf9f;
+  background: #fff;
+}
+.plan-skip-note {
+  grid-column: 2 / -1;
+  min-height: 30px;
+  padding: 2px 6px;
+  border: 1px dashed #cdbf9f;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.plan-uncertain {
+  margin-left: 4px;
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 0.74rem;
+}
+.plan-street-tools,
+.plan-estimate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: end;
+}
+.plan-estimate label:not(.check) {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+.plan-estimate input[type="number"],
+.plan-minutes {
+  width: 78px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid #cdbf9f;
+  border-radius: 6px;
+}
+.plan-notice {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  font-size: 0.85rem;
 }
 .icon-btn {
   display: inline-grid;

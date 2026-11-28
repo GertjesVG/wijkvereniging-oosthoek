@@ -1,12 +1,13 @@
 -- Gereden routes in het beheer (server/routes.ts). Alleen toevoegingen: gps_track, gps_track_log en gps_live (en hun
 -- rijen) blijven ongewijzigd; de oorspronkelijke GPS-metingen worden hier nooit gekopieerd, gewijzigd of gewist.
 
--- Testsessie of echte rondrit, per opgenomen sessie. Zonder rij beslist de regel in src/route/analyse.ts (korter dan
--- 2 minuten of minder dan 10 punten = testsessie); is_test = de keuze van de beheerder.
+-- Indeling per opgenomen sessie, handmatig door de beheerder: rondrit = "Werkelijke rondrit", test = "Testsessie",
+-- uitgesloten = "Uitgesloten van statistieken". Alleen een werkelijke rondrit telt mee in kaart en statistieken. Zonder
+-- rij geldt de voorgestelde standaard van src/route/analyse.ts (korter dan 2 minuten of minder dan 10 punten = testsessie).
 CREATE TABLE route_session_flags (
   event_id TEXT NOT NULL,
   session_since TEXT NOT NULL,
-  is_test INTEGER NOT NULL CHECK (is_test IN (0, 1)),
+  kind TEXT NOT NULL CHECK (kind IN ('rondrit', 'test', 'uitgesloten')),
   updated_at TEXT NOT NULL,
   PRIMARY KEY (event_id, session_since)
 );

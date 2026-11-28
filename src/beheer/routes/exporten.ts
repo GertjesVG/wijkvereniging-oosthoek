@@ -10,6 +10,7 @@ import {
   LIMITS,
   piecesOf,
   REMOVE_LABELS,
+  SESSION_KIND_LABELS,
   VISIT_LABELS,
   type Analysis,
   type StreetVisit,
@@ -51,7 +52,7 @@ function tracks(r: Report, cleaned: boolean): ExportTrack[] {
     const mine = r.points.filter((p) => p.session === s.id).sort((a, b) => a.t - b.t);
     const segs = new Map<string, TrackPoint[]>();
     for (const p of mine) segs.set(p.segment, [...(segs.get(p.segment) ?? []), p]);
-    return { name: `Sessie ${clock(s.start)}${s.test ? " (testsessie)" : ""}`, segments: [...segs.values()].map((seg) => seg.map(toFile)) };
+    return { name: `Sessie ${clock(s.start)}${s.effective === "rondrit" ? "" : ` (${SESSION_KIND_LABELS[s.effective].toLowerCase()})`}`, segments: [...segs.values()].map((seg) => seg.map(toFile)) };
   });
 }
 
@@ -97,7 +98,7 @@ export function excelSheets(r: Report): Sheet[] {
   const a = r.analysis;
   const s = a.stats;
   const removed = a.cleaned.removed;
-  const testOf = new Map(a.sessions.map((x) => [x.id, x.test]));
+  const kindOf = new Map(a.sessions.map((x) => [x.id, x]));
   const ordered = [...r.visits].filter((v) => v.arrival !== null).sort((x, y) => x.arrival! - y.arrival!);
   const segments = [...new Set(r.points.map((p) => `${p.session}|${p.segment}`))].map((key) => {
     const pts = r.points.filter((p) => `${p.session}|${p.segment}` === key).sort((x, y) => x.t - y.t);
@@ -115,7 +116,7 @@ export function excelSheets(r: Report): Sheet[] {
         ...statRows(a).map((row) => [row.label, row.value, row.kind, row.note]),
         ["Afstand (km, getal)", Math.round(s.distanceM) / 1000, "afgeleid", ""],
         ["Opgeschoond: weggelaten punten", a.cleaned.removed.size, "afgeleid", Object.entries(a.cleaned.counts).map(([k, n]) => `${k}: ${n}`).join(", ")],
-        ["Testsessies (niet meegeteld)", a.sessions.filter((x) => x.test).length, "", "Korter dan 2 minuten of minder dan 10 punten, of zo aangeduid door de beheerder."],
+        ["Sessies niet meegeteld (testsessie of uitgesloten)", a.sessions.filter((x) => x.test).length, "", "Alleen sessies die de beheerder als werkelijke rondrit aanduidde (of de voorgestelde standaard: minstens 2 minuten en 10 punten) tellen mee."],
       ],
     },
     {
@@ -147,7 +148,7 @@ export function excelSheets(r: Report): Sheet[] {
     },
     {
       name: "Routesegmenten",
-      header: ["Sessie (start)", "Segment (start)", "Eerste meting", "Laatste meting", "Duur (min)", "Punten", "Afstand origineel (km)", "Testsessie"],
+      header: ["Sessie (start)", "Segment (start)", "Eerste meting", "Laatste meting", "Duur (min)", "Punten", "Afstand origineel (km)", "Indeling"],
       rows: segments.map(({ pts, lengthM }) => [
         clockSec(Date.parse(pts[0].session)),
         clockSec(Date.parse(pts[0].segment)),
@@ -156,12 +157,12 @@ export function excelSheets(r: Report): Sheet[] {
         minutes(pts[pts.length - 1].t - pts[0].t),
         pts.length,
         Math.round(lengthM) / 1000,
-        testOf.get(pts[0].session) ? "ja" : "nee",
+        SESSION_KIND_LABELS[kindOf.get(pts[0].session)!.effective],
       ]),
     },
     {
       name: "Oorspronkelijke GPS-metingen",
-      header: ["Tijdstip (UTC)", "Tijd (Belgische tijd)", "Breedtegraad", "Lengtegraad", "Nauwkeurigheid (m)", "Snelheid (km/u)", "Richting (°)", "Hoogte (m)", "Sessie", "Segment", "Testsessie", "Opgeschoonde weergave"],
+      header: ["Tijdstip (UTC)", "Tijd (Belgische tijd)", "Breedtegraad", "Lengtegraad", "Nauwkeurigheid (m)", "Snelheid (km/u)", "Richting (°)", "Hoogte (m)", "Sessie", "Segment", "Indeling sessie", "Opgeschoonde weergave"],
       rows: [...r.points]
         .sort((x, y) => x.t - y.t)
         .map((p) => [
@@ -175,8 +176,8 @@ export function excelSheets(r: Report): Sheet[] {
           p.alt,
           p.session,
           p.segment,
-          testOf.get(p.session) ? "ja" : "nee",
-          testOf.get(p.session) ? "niet meegeteld" : removed.has(p) ? `weggelaten: ${REMOVE_LABELS[removed.get(p)!]}` : "behouden",
+          SESSION_KIND_LABELS[kindOf.get(p.session)!.effective],
+          kindOf.get(p.session)!.test ? "niet meegeteld" : removed.has(p) ? `weggelaten: ${REMOVE_LABELS[removed.get(p)!]}` : "behouden",
         ]),
     },
   ];

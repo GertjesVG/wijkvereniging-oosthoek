@@ -1,9 +1,10 @@
-// Gereden routes (beheer → "Gereden routes"): de opgenomen GPS-route per evenementjaar lezen, testsessies aanduiden,
+// Gereden routes (beheer → "Gereden routes"): de opgenomen GPS-route per evenementjaar lezen, de sessies indelen (rondrit, testsessie, uitgesloten),
 // routes importeren en het routeplan voor een volgend jaar bewaren en publiceren. Migratie 0014.
 // - De oorspronkelijke metingen (gps_track, gps_track_log, gps_live) worden hier alleen GELEZEN, nooit gewijzigd.
 // - Alles onder /api/beheer/routes zit achter de beheerlogin (server/beheer.ts controleert sessie en herkomst).
 // - Openbaar is alleen een GEPUBLICEERD routeplan (GET /api/route?jaar=, publicRoutePlan hieronder), nooit een gereden route.
 // Het rekenwerk (statistieken, opschonen, exports) gebeurt in het beheer zelf (src/route/), niet op de server.
+import { isSessionKind, type SessionKind } from "../src/route/analyse.ts";
 import type { CompactPoint, RouteImportData, RouteImportSummary, RouteYearData, RouteYearSummary } from "../src/route/api.ts";
 import { fingerprintText, MAX_IMPORT_BYTES, parseRouteFile } from "../src/route/formaten.ts";
 import { validatePlan, type AdminPlan, type PublicRoutePlan, type RoutePlan } from "../src/route/plan.ts";
@@ -197,12 +198,12 @@ async function yearData(db: D1Database, year: number): Promise<RouteYearData> {
       Object.fromEntries(
         (
           await db
-            .prepare("SELECT session_since, is_test FROM route_session_flags WHERE event_id = ?1")
+            .prepare("SELECT session_since, kind FROM route_session_flags WHERE event_id = ?1")
             .bind(eventId)
-            .all<{ session_since: string; is_test: number }>()
-        ).results.map((r) => [r.session_since, r.is_test === 1]),
+            .all<{ session_since: string; kind: SessionKind }>()
+        ).results.map((r) => [r.session_since, r.kind]),
       ),
-    {} as Record<string, boolean>,
+    {} as Record<string, SessionKind>,
   );
   const imports = await optional(
     "route_imports",
@@ -224,19 +225,19 @@ async function setFlag(request: Request, db: D1Database, year: number) {
   const body = (await readBody(request, 2_000)) ?? {};
   const session = body.session;
   if (typeof session !== "string" || !session) return fail(400, "VALIDATIE", "Kies een sessie.");
-  if (body.test !== true && body.test !== false && body.test !== null) return fail(400, "VALIDATIE", "Ongeldige keuze.");
+  if (body.kind !== null && !isSessionKind(body.kind)) return fail(400, "VALIDATIE", "Kies werkelijke rondrit, testsessie of uitgesloten van statistieken.");
   const eventId = eventOf(year);
   const exists = await db.prepare("SELECT 1 AS ok FROM gps_track WHERE event_id = ?1 AND session_since = ?2 LIMIT 1").bind(eventId, session).first();
   if (!exists) return fail(404, "NIET_GEVONDEN", "Onbekende sessie.");
-  if (body.test === null)
+  if (body.kind === null)
     await db.prepare("DELETE FROM route_session_flags WHERE event_id = ?1 AND session_since = ?2").bind(eventId, session).run();
   else
     await db
       .prepare(
-        `INSERT INTO route_session_flags (event_id, session_since, is_test, updated_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (event_id, session_since) DO UPDATE SET is_test = excluded.is_test, updated_at = excluded.updated_at`,
+        `INSERT INTO route_session_flags (event_id, session_since, kind, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (event_id, session_since) DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at`,
       )
-      .bind(eventId, session, body.test ? 1 : 0, nowIso())
+      .bind(eventId, session, body.kind, nowIso())
       .run();
   return json(await yearData(db, year));
 }

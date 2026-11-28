@@ -23,9 +23,11 @@ export function planFromTrack(
   const driven = visits.filter((v) => v.arrival !== null).sort((x, y) => x.arrival! - y.arrival!);
   const rest = visits.filter((v) => v.arrival === null);
   const label = (v: StreetVisit) => planned[v.index]?.label ?? null;
+  // Een straat die maar deels of kort geraakt werd, is niet zeker herkend: gemarkeerd zodat de beheerder ze nakijkt.
+  const mark = (v: StreetVisit) => (v.status === "gereden" || v.status === "niet" ? {} : { uncertain: true as const });
   const streets = [
-    ...driven.map((v) => ({ name: v.naam, skip: false, time: hhmm(v.arrival), label: label(v) })),
-    ...rest.map((v) => ({ name: v.naam, skip: true, time: null, label: label(v) })),
+    ...driven.map((v) => ({ name: v.naam, skip: false, time: hhmm(v.arrival), label: label(v), ...mark(v) })),
+    ...rest.map((v) => ({ name: v.naam, skip: true, time: null, label: label(v), ...mark(v), ...(v.status === "niet" ? {} : { note: "Alleen kort geraakt tijdens de rit" }) })),
   ];
   const places = a.stats.pauses
     .filter((p) => p.kind === "middagpauze" && p.lat !== null && p.lon !== null)

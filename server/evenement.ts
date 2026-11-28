@@ -79,10 +79,24 @@ async function yearTexts(db: D1Database, year: number): Promise<Record<string, s
 export async function registerEventYears(db: D1Database | undefined) {
   if (!db) return;
   try {
-    const { results } = await db
-      .prepare("SELECT year, event_date FROM event_years WHERE registration = 1 AND event_date IS NOT NULL")
-      .all<{ year: number; event_date: string }>();
-    registerSinterklaasEditions(results.map((r) => ({ year: r.year, date: r.event_date })));
+    // Met de bewaarinstelling per jaar (migratie 0018, tabel event_retention); zonder die tabel het voorstel en automatisch UIT.
+    let results: { year: number; event_date: string; delete_by?: string | null; auto_erase?: number | null }[];
+    try {
+      ({ results } = await db
+        .prepare(
+          `SELECT y.year, y.event_date, r.delete_by, r.auto_erase FROM event_years y LEFT JOIN event_retention r ON r.year = y.year
+           WHERE y.registration = 1 AND y.event_date IS NOT NULL`,
+        )
+        .all<{ year: number; event_date: string; delete_by: string | null; auto_erase: number | null }>());
+    } catch (error) {
+      if (!errorMessage(error).includes("no such table: event_retention")) throw error;
+      ({ results } = await db
+        .prepare("SELECT year, event_date FROM event_years WHERE registration = 1 AND event_date IS NOT NULL")
+        .all<{ year: number; event_date: string }>());
+    }
+    registerSinterklaasEditions(
+      results.map((r) => ({ year: r.year, date: r.event_date, deleteBy: r.delete_by ?? null, autoErase: r.auto_erase === 1 })),
+    );
   } catch (error) {
     const message = errorMessage(error);
     if (!message.includes("no such table") && !message.includes("no such column")) throw error;

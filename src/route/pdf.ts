@@ -26,9 +26,11 @@ const W_BOLD = [
 
 // WinAnsi (cp1252): Latijn-1 plus enkele leestekens; alles daarbuiten wordt "?".
 const CP1252: Record<string, number> = { "€": 0x80, "…": 0x85, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97 };
+// Wiskundige tekens zonder WinAnsi-plaats krijgen een leesbare vervanging in plaats van een vraagteken.
+const ASCII_FALLBACK: Record<string, string> = { "≤": "<=", "≥": ">=", "→": "->", "≈": "~" };
 function winAnsi(text: string): number[] {
   const out: number[] = [];
-  for (const ch of text.normalize("NFC")) {
+  for (const ch of text.normalize("NFC").replace(/[≤≥→≈]/g, (c) => ASCII_FALLBACK[c])) {
     const code = ch.codePointAt(0)!;
     if (CP1252[ch] !== undefined) out.push(CP1252[ch]);
     else if ((code >= 32 && code < 127) || (code >= 0xa0 && code <= 0xff)) out.push(code);

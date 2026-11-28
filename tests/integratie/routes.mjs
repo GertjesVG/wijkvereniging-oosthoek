@@ -179,7 +179,7 @@ try {
       ["GET", "/api/beheer/routes"],
       ["GET", "/api/beheer/routes/2026"],
       ["GET", "/api/beheer/routes/import/1"],
-      ["POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: false }],
+      ["POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "rondrit" }],
       ["POST", "/api/beheer/routes/2026/import", { name: "x.gpx", content: gpx([[LAT, LON, RIT]]) }],
       ["POST", "/api/beheer/routes/2027/plan", { action: "create", plan: plan() }],
     ]) {
@@ -207,15 +207,22 @@ try {
     assert.equal(data.plan, null);
   });
 
-  await step("testsessie omzetten en terug naar automatisch (vlag apart, niet in gps_track)", async () => {
-    let res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: false });
+  await step("sessie indelen (rondrit, testsessie, uitgesloten) en terug naar de standaard (apart bewaard, niet in gps_track)", async () => {
+    let res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "rondrit" });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.data.flags, { [TEST]: false });
+    assert.deepEqual(res.data.flags, { [TEST]: "rondrit" });
     assert.equal(sql("SELECT COUNT(*) AS n FROM route_session_flags")[0].n, 1);
-    res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: null });
+    for (const kind of ["uitgesloten", "test"]) {
+      res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind });
+      assert.deepEqual(res.data.flags, { [TEST]: kind });
+    }
+    assert.equal(sql("SELECT kind FROM route_session_flags")[0].kind, "test");
+    res = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: null });
     assert.deepEqual(res.data.flags, {});
-    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: "bestaat-niet", test: true })).status, 404);
-    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, test: "ja" })).status, 400);
+    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: "bestaat-niet", kind: "test" })).status, 404);
+    for (const kind of ["ja", true, false, undefined])
+      assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind })).status, 400, String(kind));
+    assert.equal(sql("SELECT COUNT(*) AS n FROM route_session_flags")[0].n, 0);
   });
 
   await step("import: GPX aanvaard, dubbel geweigerd, eigen opname geweigerd, onzin geweigerd", async () => {
@@ -290,6 +297,27 @@ try {
   await step("wijzigingen vanaf een ander domein geweigerd", async () => {
     const res = await call("POST", "/api/beheer/routes/2027/plan", { action: "unpublish" }, { Origin: "https://kwaadwillig.example" });
     assert.equal(res.status, 403);
+  });
+
+  await step("de oorspronkelijke metingen zijn alleen-lezen: geen enkele route kan ze wijzigen of verwijderen", async () => {
+    const stand = snapshot();
+    // Er bestaat geen schrijfroute voor metingen; elke poging (andere werkwoorden, andere paden) wordt geweigerd.
+    for (const method of ["DELETE", "PUT", "PATCH"]) {
+      for (const url of ["/api/beheer/routes", "/api/beheer/routes/2026", "/api/beheer/routes/2026/sessies", "/api/beheer/routes/2026/metingen", "/api/beheer/routes/2026/punten", "/api/beheer/routes/2026/plan", "/api/beheer/routes/2026/import"]) {
+        const res = await call(method, url, { confirm: "WISSEN", all: true });
+        assert.ok([404, 405].includes(res.status), `${method} ${url}: ${res.status}`);
+      }
+    }
+    for (const url of ["/api/beheer/routes/2026/metingen", "/api/beheer/routes/2026/punten", "/api/beheer/routes/2026/schoon", "/api/beheer/routes/2026/opschonen"]) {
+      assert.equal((await call("POST", url, { delete: true })).status, 404, url);
+    }
+    // Het plan en de indeling raken alleen hun eigen tabellen, ook met meegestuurde meetgegevens.
+    const sent = await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: "uitgesloten", points: [], delete: true });
+    assert.equal(sent.status, 200, JSON.stringify(sent.data));
+    await call("POST", "/api/beheer/routes/2027/plan", { action: "save", plan: { lines: [], streets: [], places: [], start: null, note: "", gps_track: [], points: [{ lat: 1, lon: 2 }] }, version: 99 });
+    // Terugzetten van de indeling (de enige schrijfactie hierboven) laat de metingen eveneens ongemoeid.
+    assert.equal((await call("POST", "/api/beheer/routes/2026/sessies", { session: TEST, kind: null })).status, 200);
+    assert.equal(snapshot(), stand, "de metingen zijn niet veranderd");
   });
 
   await step("gps_track, gps_track_log en gps_live byte-gelijk na alle acties", async () => {

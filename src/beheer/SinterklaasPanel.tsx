@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CalendarClock, Download, Eye, Lock, PenLine, RotateCcw, ShieldCheck, Unlock, Wand2 } from "lucide-react";
 import type { AdminEventSummary } from "../inschrijving/api";
-import { brusselsToMs, type EventYear, type Phase, type Stage } from "../evenement/fase";
+import { brusselsToMs, withEventDate, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
+import { BewarenPanel } from "./BewarenPanel";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
 // automatische planning per evenementjaar, afsluiten en heropenen, en de stand van de gereden route.
@@ -232,13 +233,13 @@ function YearForm({
           <input
             type="date"
             value={draft.eventDate ?? ""}
-            onChange={(e) => setDraft({ ...draft, eventDate: e.target.value || null })}
+            onChange={(e) => setDraft(withEventDate(draft, e.target.value || null))}
             disabled={busy}
           />
         </label>
         {field("prepFrom", "Voorbereiding vanaf", "Alleen een aanduiding in het beheer.")}
         {field("seasonOpen", "Seizoensopening", "Vanaf dan de volledige Sinterklaaswebsite.")}
-        {field("closing", "Afsluiting", "Dan de bedankpagina, zodra de live GPS gestopt is.")}
+        {field("closing", "Afsluiting", "Standaard 20.00 uur op de dag van de stoet (volgt de datum zolang je het niet aanpast). Dan de bedankpagina, zodra de live GPS gestopt is.")}
         {settings && (
           <>
             <label className="field">
@@ -273,7 +274,9 @@ function YearForm({
               <small className="muted">
                 {registration
                   ? `Inschrijvingsevenement ${registration.id}: ${registration.registrations} inschrijvingen, ${
-                      registration.period ? "periode ingesteld" : "nog geen periode"
+                      registration.period
+                        ? `inschrijven van ${fmt(registration.period.opensAt)} tot ${fmt(registration.period.closesAt)}`
+                        : "nog geen periode"
                     }. Open- en sluitdatum stelt u in onder Inschrijvingen.`
                   : draft.registration
                     ? draft.eventDate
@@ -563,43 +566,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         ))}
       </section>
 
-      <section className="panel" aria-labelledby="bewaar-title">
-        <h2 id="bewaar-title">
-          <ShieldCheck size={18} aria-hidden="true" /> Bewaren en wissen
-        </h2>
-        <div className="sint-retention">
-          <div>
-            <h3>Blijvende evenementhistoriek</h3>
-            <p className="muted small">Blijft per jaar bewaard; een nieuw jaar, een afsluiting of een publicatie wist niets.</p>
-            <ul>
-              <li>Evenementjaren met datums, vertrek en planning</li>
-              <li>Teksten per jaar en de bedankpagina</li>
-              <li>Werkelijk gereden GPS-routes (per jaar, zonder namen)</li>
-              <li>Aantallen en leeftijden van de ingeschreven kinderen</li>
-              <li>Kleurplaten en jaarafbeeldingen</li>
-            </ul>
-          </div>
-          <div>
-            <h3>Persoonsgegevens met bewaartermijn</h3>
-            <p className="muted small">
-              Namen, e-mailadressen en adressen van inschrijvingen. Op de wisdatum wist de server ze automatisch; met de knop
-              onder Inschrijvingen kan het eerder.
-            </p>
-            <ul>
-              {events
-                .filter((e) => e.id.startsWith("sinterklaas-"))
-                .map((e) => (
-                  <li key={e.id}>
-                    <strong>{e.title}</strong>:{" "}
-                    {e.personalDataErased
-                      ? "persoonsgegevens gewist"
-                      : `${e.registrations} inschrijvingen, gewist op ${dayText(e.deleteBy)}${e.autoErase ? " (automatisch)" : ""}`}
-                  </li>
-                ))}
-            </ul>
-          </div>
-        </div>
-      </section>
+      <BewarenPanel />
 
       <section className="panel" aria-labelledby="routes-title">
         <h2 id="routes-title">Gereden routes</h2>

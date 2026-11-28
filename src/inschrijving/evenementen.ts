@@ -138,11 +138,24 @@ export const sinterklaasRegistration = registrationEvents["sinterklaas-2026"];
 // ---------- Volgende Sinterklaasedities, vanuit het Sinterklaasbeheer (migratie 0016) ----------
 // Een nieuw evenementjaar met "Online inschrijving" krijgt hier geen nieuw blok: de inschrijving "sinterklaas-<jaar>"
 // volgt uit de laatste vaste editie hierboven (zelfde wijk, leeftijden, reglement en wisregel), met de datum uit het
-// beheer. Wisdatum: 31 januari na het evenement, zoals de vereniging voor 2026 goedkeurde; daarna wist de server
-// automatisch. Oude inschrijvingen gaan nooit mee: elk jaar heeft zijn eigen databaserij en nummerreeks (SINT27-…).
+// beheer. Wisdatum: standaard 31 januari na het evenement (voorstel; per jaar aan te passen in "Bewaren en wissen",
+// migratie 0018). Automatisch wissen staat voor een nieuw jaar UIT, tot het bestuur het per jaar uitdrukkelijk aanzet;
+// alleen de vaste editie 2026 heeft het goedgekeurde akkoord van 3 november 2026 (hierboven). Oude inschrijvingen gaan
+// nooit mee: elk jaar heeft zijn eigen databaserij en nummerreeks (SINT27-…).
 const fixedIds = new Set(Object.keys(registrationEvents));
 
-export function sinterklaasEdition(year: number, date: string, base: RegistrationEvent = sinterklaasRegistration): RegistrationEvent {
+// Voorstel voor de wisdatum: 31 januari na het evenement.
+export const proposedDeleteBy = (year: number) => `${year + 1}-01-31`;
+
+// Bewaarinstelling van één jaar uit het beheer (tabel event_retention); ontbreekt ze: het voorstel en automatisch UIT.
+export type Retention = { deleteBy?: string | null; autoErase?: boolean };
+
+export function sinterklaasEdition(
+  year: number,
+  date: string,
+  base: RegistrationEvent = sinterklaasRegistration,
+  retention: Retention = {},
+): RegistrationEvent {
   const id = `sinterklaas-${year}`;
   return {
     ...base,
@@ -152,23 +165,27 @@ export function sinterklaasEdition(year: number, date: string, base: Registratio
     referencePrefix: `SINT${String(year).slice(-2)}-`,
     // Een eigen versie per jaar: de tekst toont de datum en het jaar van deze editie.
     rules: base.rules ? { ...base.rules, version: `${base.rules.version}@${year}` } : null,
-    deleteBy: `${year + 1}-01-31`,
+    deleteBy: retention.deleteBy ?? proposedDeleteBy(year),
+    autoErase: retention.autoErase === true,
     pendingDecisions: [],
   };
 }
 
 // De editie van een jaar uit het beheer; een vaste editie (2026) blijft altijd zoals hierboven.
-export function registrationFor(year: number, date: string | null): RegistrationEvent | null {
+export function registrationFor(year: number, date: string | null, retention: Retention = {}): RegistrationEvent | null {
   const id = `sinterklaas-${year}`;
   if (fixedIds.has(id)) return registrationEvents[id];
-  return date ? sinterklaasEdition(year, date) : null;
+  return date ? sinterklaasEdition(year, date, sinterklaasRegistration, retention) : null;
 }
 
 // De server voegt de edities uit het beheer toe vóór hij registrationEvents gebruikt (server/evenement.ts,
 // registerEventYears). Vaste edities worden nooit overschreven; een editie zonder datum telt nog niet mee.
-export function registerSinterklaasEditions(list: { year: number; date: string | null }[]) {
-  for (const { year, date } of list) {
-    const config = registrationFor(year, date);
+export function registerSinterklaasEditions(list: ({ year: number; date: string | null } & Retention)[]) {
+  for (const { year, date, deleteBy, autoErase } of list) {
+    const config = registrationFor(year, date, { deleteBy, autoErase });
     if (config && !fixedIds.has(config.id)) registrationEvents[config.id] = config;
   }
 }
+
+// Vaste edities (in de code, met hun eigen goedgekeurde wisregel) wijzigen niet via het beheer.
+export const isFixedEdition = (id: string) => fixedIds.has(id);

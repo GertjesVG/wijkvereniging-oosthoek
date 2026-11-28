@@ -1,5 +1,6 @@
 // Beheer → Gereden routes: verzoeken naar /api/beheer/routes (server/routes.ts).
 import type { ApiError } from "../../inschrijving/api";
+import type { SessionKind } from "../../route/analyse";
 import type { RouteImportData, RouteYearData, RouteYearSummary } from "../../route/api";
 import type { AdminPlan, RoutePlan } from "../../route/plan";
 import { AdminError, api as adminApi } from "../client";
@@ -32,7 +33,7 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
 export const routesApi = {
   years: () => call<RouteYearSummary[]>("GET", ""),
   year: (year: number) => call<RouteYearData>("GET", `/${year}`),
-  setTest: (year: number, session: string, test: boolean | null) => call<RouteYearData>("POST", `/${year}/sessies`, { session, test }),
+  setKind: (year: number, session: string, kind: SessionKind | null) => call<RouteYearData>("POST", `/${year}/sessies`, { session, kind }),
   importFile: (year: number, name: string, content: string) => call<RouteYearData>("POST", `/${year}/import`, { name, content }),
   importData: (id: number) => call<RouteImportData>("GET", `/import/${id}`),
   plan: (year: number) => call<AdminPlan | null>("GET", `/${year}/plan`),

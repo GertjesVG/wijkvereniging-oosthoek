@@ -17,6 +17,8 @@ import {
 import { ButtonLink, PageHeading, Reglement, StatusNote } from "./components";
 import { asset, event } from "./content/event";
 import { useEventInfo } from "./evenement/useFase";
+import { planTexts, publicPlaces, publicStops, timeLabel } from "./route/openbaar";
+import { usePublishedPlan } from "./route/usePlan";
 import { useActiveRegistration } from "./inschrijving/actief";
 import sponsors from "./content/sponsors.json";
 import { sponsorIntro } from "./content/wijk";
@@ -206,8 +208,10 @@ function LiveCaption({ view }: { view: LiveGpsView }) {
 }
 
 function RoutePage() {
-  const t = useTexts();
   const info = useEventInfo();
+  // Een gepubliceerd routeplan bepaalt de stratenlijst, het aantal en de tijden; zonder plan de vaste lijst (event.ts).
+  const plan = usePublishedPlan(info.year);
+  const t = useTexts(planTexts(plan));
   // Kaart pas na een klik (privacy: dan pas verbinding met OpenStreetMap), of vanzelf zolang er een livepositie is.
   const [mapOpen, setMapOpen] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
@@ -216,7 +220,8 @@ function RoutePage() {
   const position =
     view.kind === "live" ? { lat: view.lat, lon: view.lon, accuracy: view.accuracy, stale: view.stale } : null;
   const showMap = mapOpen || position !== null;
-  const { stops } = event.route;
+  const stops = publicStops(plan, event.route.stops);
+  const places = publicPlaces(plan);
   function showStreet(index: number) {
     setMapOpen(true);
     setFocus(index);
@@ -383,7 +388,7 @@ function RoutePage() {
         <div className="route-list-wrap">
           <ol className="route-list">
             {stops.map((stop, i) => (
-              <li key={stop}>
+              <li key={`${stop.name}-${i}`}>
                 <button
                   type="button"
                   className={focus === i ? "is-active" : undefined}
@@ -393,11 +398,23 @@ function RoutePage() {
                   <span className="route-nr" aria-hidden="true">
                     {i + 1}
                   </span>
-                  {stop}
+                  {stop.name}
+                  {stop.time && <small className="route-time"> · rond {timeLabel(stop.time)} uur</small>}
                 </button>
               </li>
             ))}
           </ol>
+          {places.length > 0 && (
+            <ul className="route-places" aria-label="Pauzes en ontmoetingsplaatsen">
+              {places.map((p, i) => (
+                <li key={i}>
+                  <strong>{p.kind === "pauze" ? "Pauze" : "Ontmoetingsplaats"}</strong>: {p.name}
+                  {p.time ? ` · rond ${timeLabel(p.time)} uur` : ""}
+                  {p.minutes ? ` (± ${p.minutes} min)` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
           {!event.route.mapChecked && (
             <p className="route-disclaimer">{t("sint.route.kaart-indicatief")}</p>
           )}
@@ -414,8 +431,8 @@ const faqs = [
 ] as const;
 
 function PracticalPage() {
-  const t = useTexts();
   const info = useEventInfo();
+  const t = useTexts(planTexts(usePublishedPlan(info.year)));
   const signup = useRegistrationStatus(useActiveRegistration().id);
   return (
     <>
