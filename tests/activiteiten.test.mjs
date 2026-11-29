@@ -16,10 +16,16 @@ import {
 } from "../src/activiteiten/regels.ts";
 
 const s = BREIEN_DEFAULTS;
+// Dinsdag en donderdag samen: kan later via het beheer weer aan.
+const s2 = { ...s, weekdays: [2, 4] };
 
-test("standaard: dinsdag en donderdag van 13.00 tot 16.00 uur, tekst van Gert", () => {
-  assert.deepEqual(s.weekdays, [2, 4]);
-  assert.equal(weekdaysText(s.weekdays), "Elke dinsdag en donderdag");
+test("standaard: voorlopig alleen donderdag van 13.00 tot 16.00 uur, zonder datumoverzicht, tekst van Gert", () => {
+  assert.deepEqual(s.weekdays, [4]);
+  assert.equal(weekdaysText(s.weekdays), "Elke donderdag");
+  assert.equal(weekdaysText(s2.weekdays), "Elke dinsdag en donderdag");
+  assert.equal(s.showSchedule, false);
+  assert.match(s.whenNote, /dinsdagnamiddag/);
+  assert.doesNotMatch(s.teaser, /dinsdag/);
   assert.equal(hoursText(s.start, s.end), "13.00 tot 16.00 uur");
   assert.equal(s.title, "Samen breien, kaarten en gezellig samenzijn");
   assert.equal(s.email, "vzwoosthoek@gmail.com");
@@ -39,10 +45,10 @@ test("Pasen en de Belgische feestdagen", () => {
 });
 
 test("rooster: alleen dinsdagen en donderdagen; een feestdag wordt gesignaleerd, niet geannuleerd", () => {
-  const list = occurrences(s, [], "2026-12-21", "2027-01-03");
+  const list = occurrences(s2, [], "2026-12-21", "2027-01-03");
   assert.deepEqual(list.map((o) => o.date), ["2026-12-22", "2026-12-24", "2026-12-29", "2026-12-31"]);
   assert.ok(list.every((o) => [2, 4].includes(weekdayOf(o.date)) && o.status === "gaat-door"));
-  const xmas = occurrences(s, [], "2025-12-25", "2025-12-25")[0];
+  const xmas = occurrences(s2, [], "2025-12-25", "2025-12-25")[0];
   assert.equal(xmas.holiday, "Kerstmis");
   assert.equal(xmas.status, "gaat-door");
 });
@@ -52,7 +58,7 @@ test("annuleren en verplaatsen van één namiddag", () => {
     { date: "2026-12-01", kind: "geannuleerd", newDate: null, newStart: null, newEnd: null, note: "Kerstmarkt" },
     { date: "2026-12-03", kind: "verplaatst", newDate: "2026-12-04", newStart: "14:00", newEnd: "17:00", note: "" },
   ];
-  const list = occurrences(s, exceptions, "2026-12-01", "2026-12-08");
+  const list = occurrences(s2, exceptions, "2026-12-01", "2026-12-08");
   assert.deepEqual(
     list.map((o) => [o.date, o.status, o.start]),
     [
@@ -63,10 +69,12 @@ test("annuleren en verplaatsen van één namiddag", () => {
     ],
   );
   // De eerstvolgende slaat de geannuleerde en de weggezette namiddag over.
-  assert.equal(nextOccurrence(s, exceptions, "2026-12-01", "09:00").date, "2026-12-04");
+  assert.equal(nextOccurrence(s2, exceptions, "2026-12-01", "09:00").date, "2026-12-04");
   // Na het einduur telt de namiddag van vandaag niet meer.
-  assert.equal(nextOccurrence(s, [], "2026-12-01", "16:30").date, "2026-12-03");
-  assert.equal(nextOccurrence(s, [], "2026-12-01", "15:59").date, "2026-12-01");
+  assert.equal(nextOccurrence(s2, [], "2026-12-01", "16:30").date, "2026-12-03");
+  assert.equal(nextOccurrence(s2, [], "2026-12-01", "15:59").date, "2026-12-01");
+  // Standaard (alleen donderdag): de eerstvolgende is donderdag.
+  assert.equal(nextOccurrence(s, [], "2026-12-01", "09:00").date, "2026-12-03");
 });
 
 test("beheerinvoer: geldige instellingen, en weigeren wat niet klopt", () => {
@@ -76,6 +84,12 @@ test("beheerinvoer: geldige instellingen, en weigeren wat niet klopt", () => {
   assert.equal(cleanSettings({ ...s, start: "16:00", end: "13:00" }).ok, false);
   assert.equal(cleanSettings({ ...s, email: "geen-adres" }).ok, false);
   assert.equal(cleanSettings({ ...s, title: "" }).ok, false);
+  // De extra zin mag leeg; het datumoverzicht staat alleen aan als het beheer het aanzet.
+  const empty = cleanSettings({ ...s, whenNote: "" });
+  assert.ok(empty.ok);
+  assert.equal(empty.settings.whenNote, "");
+  assert.equal(cleanSettings({ ...s, showSchedule: true }).settings.showSchedule, true);
+  assert.equal(cleanSettings({ ...s, showSchedule: "ja" }).settings.showSchedule, false);
   const r = cleanSettings({ ...s, weekdays: [4, 2, 2], intro: "  Kom\nlangs  " });
   assert.ok(r.ok);
   assert.deepEqual(r.settings.weekdays, [2, 4]);
@@ -86,10 +100,10 @@ test("beheerinvoer: geldige instellingen, en weigeren wat niet klopt", () => {
 });
 
 test("uitzondering: alleen op een gewone dag; verplaatsen met geldige uren", () => {
-  assert.equal(cleanException({ date: "2026-12-02", kind: "geannuleerd" }, s).ok, false); // woensdag
-  assert.equal(cleanException({ date: "2026-12-01", kind: "geannuleerd" }, s).ok, true);
-  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-02" }, s).ok, true);
-  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-01", newStart: "13:00", newEnd: "16:00" }, s).ok, false);
-  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-02", newStart: "17:00", newEnd: "16:00" }, s).ok, false);
-  assert.equal(cleanException({ date: "2026-12-01", kind: "weg" }, s).ok, false);
+  assert.equal(cleanException({ date: "2026-12-02", kind: "geannuleerd" }, s2).ok, false); // woensdag
+  assert.equal(cleanException({ date: "2026-12-01", kind: "geannuleerd" }, s2).ok, true);
+  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-02" }, s2).ok, true);
+  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-01", newStart: "13:00", newEnd: "16:00" }, s2).ok, false);
+  assert.equal(cleanException({ date: "2026-12-01", kind: "verplaatst", newDate: "2026-12-02", newStart: "17:00", newEnd: "16:00" }, s2).ok, false);
+  assert.equal(cleanException({ date: "2026-12-01", kind: "weg" }, s2).ok, false);
 });

@@ -613,6 +613,9 @@ main:focus {
   border-radius: 14px;
   background: #e9eddf;
 }
+.breien-band.is-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
 .breien-band h2 {
   margin: 22px 0 8px;
   font-size: 1.75rem;
@@ -1382,7 +1385,8 @@ main:focus {
   .section-head > p {
     max-width: none;
   }
-  .breien-band {
+  .breien-band,
+  .breien-band.is-split {
     grid-template-columns: minmax(0, 1fr);
     padding: 26px 20px;
   }

@@ -677,6 +677,30 @@ function BreienPage({ today }: { today: string }) {
   const upcoming = occurrences(s, breien.exceptions, today, addDays(today, 42))
     .filter((o) => o.date > today || o.end > now)
     .slice(0, 8);
+  const when = (
+    <>
+      <p>{s.text}</p>
+      <h2>Wanneer?</h2>
+      <ul>
+        <li>
+          {weekdaysText(s.weekdays)} van {hoursText(s.start, s.end)}.
+        </li>
+        {s.whenNote && <li>{s.whenNote}</li>}
+        <li>{s.holidayNote}</li>
+      </ul>
+    </>
+  );
+  const where = (
+    <>
+      <h2>Waar?</h2>
+      <p>{s.location}.</p>
+      <p>{s.closing}</p>
+      <p className="breien-welcome">{s.welcome}</p>
+      <p>
+        Meer informatie: <a href={`mailto:${s.email}`}>{s.email}</a>
+      </p>
+    </>
+  );
   return (
     <SubPage
       slug={breienPage.slug}
@@ -722,23 +746,20 @@ function BreienPage({ today }: { today: string }) {
         </>
       }
     >
-      <section className="breien-band" aria-label={s.name}>
-        <div className="breien-text">
-          <p>{s.text}</p>
-          <h2>Wanneer?</h2>
-          <ul>
-            <li>{weekdaysText(s.weekdays)}.</li>
-            <li>Van {hoursText(s.start, s.end)}.</li>
-            <li>{s.holidayNote}</li>
-          </ul>
-          <h2>Waar?</h2>
-          <p>{s.location}.</p>
-          <p>{s.closing}</p>
-          <p className="breien-welcome">{s.welcome}</p>
-          <p>
-            Meer informatie: <a href={`mailto:${s.email}`}>{s.email}</a>
-          </p>
-        </div>
+      {/* Zonder datumoverzicht staan "Wanneer?" en "Waar?" naast elkaar: geen lege kolom. */}
+      <section className={`breien-band${s.showSchedule ? "" : " is-split"}`} aria-label={s.name}>
+        {s.showSchedule ? (
+          <div className="breien-text">
+            {when}
+            {where}
+          </div>
+        ) : (
+          <>
+            <div className="breien-text">{when}</div>
+            <div className="breien-text">{where}</div>
+          </>
+        )}
+        {s.showSchedule && (
         <div className="breien-dates">
           <h2>De komende namiddagen</h2>
           {upcoming.length ? (
@@ -771,6 +792,7 @@ function BreienPage({ today }: { today: string }) {
             <p>Er staan geen namiddagen gepland in de komende weken.</p>
           )}
         </div>
+        )}
       </section>
     </SubPage>
   );

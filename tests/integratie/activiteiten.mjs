@@ -123,7 +123,8 @@ try {
   await step("openbaar zonder aanpassingen: de standaardinstellingen; beheer zonder aanmelding 401", async () => {
     const r = await call("GET", pub);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.data.settings.weekdays, [2, 4]);
+    assert.deepEqual(r.data.settings.weekdays, [4]);
+    assert.equal(r.data.settings.showSchedule, false);
     assert.equal(r.data.settings.start, "13:00");
     assert.equal(r.data.flyer, null);
     assert.equal((await call("GET", a)).status, 401);
@@ -138,25 +139,27 @@ try {
     assert.equal(now.stored, false);
     const bad = await call("PUT", a, { settings: { ...now.settings, end: "12:00" } });
     assert.equal(bad.status, 400);
-    const ok = await call("PUT", a, { settings: { ...now.settings, weekdays: [2, 4, 5], start: "13:30" } });
+    const ok = await call("PUT", a, { settings: { ...now.settings, weekdays: [2, 4, 5], start: "13:30", showSchedule: true, whenNote: "" } });
     assert.equal(ok.status, 200, JSON.stringify(ok.data));
     assert.equal(ok.data.stored, true);
     const p = await call("GET", pub);
     assert.deepEqual(p.data.settings.weekdays, [2, 4, 5]);
     assert.equal(p.data.settings.start, "13:30");
+    assert.equal(p.data.settings.showSchedule, true);
+    assert.equal(p.data.settings.whenNote, "");
     // Terug naar de standaard.
     assert.equal((await call("PUT", a, { settings: now.settings })).status, 200);
   });
 
   await step("een namiddag annuleren, verplaatsen en terugzetten", async () => {
     assert.equal((await call("POST", `${a}/uitzonderingen`, { date: "2030-01-02", kind: "geannuleerd" })).status, 400, "woensdag");
-    const c = await call("POST", `${a}/uitzonderingen`, { date: "2030-01-01", kind: "geannuleerd", note: "Nieuwjaar" });
+    const c = await call("POST", `${a}/uitzonderingen`, { date: "2030-01-03", kind: "geannuleerd", note: "Proef" });
     assert.equal(c.status, 200, JSON.stringify(c.data));
-    const m = await call("POST", `${a}/uitzonderingen`, { date: "2030-01-03", kind: "verplaatst", newDate: "2030-01-04", newStart: "14:00", newEnd: "17:00" });
+    const m = await call("POST", `${a}/uitzonderingen`, { date: "2030-01-10", kind: "verplaatst", newDate: "2030-01-11", newStart: "14:00", newEnd: "17:00" });
     assert.equal(m.status, 200, JSON.stringify(m.data));
     const p = await call("GET", pub);
-    assert.deepEqual(p.data.exceptions.map((x) => [x.date, x.kind, x.newDate]), [["2030-01-01", "geannuleerd", null], ["2030-01-03", "verplaatst", "2030-01-04"]]);
-    assert.equal((await call("DELETE", `${a}/uitzonderingen/2030-01-01`, {})).status, 200);
+    assert.deepEqual(p.data.exceptions.map((x) => [x.date, x.kind, x.newDate]), [["2030-01-03", "geannuleerd", null], ["2030-01-10", "verplaatst", "2030-01-11"]]);
+    assert.equal((await call("DELETE", `${a}/uitzonderingen/2030-01-03`, {})).status, 200);
     assert.equal((await call("GET", pub)).data.exceptions.length, 1);
   });
 

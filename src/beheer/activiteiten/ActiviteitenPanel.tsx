@@ -34,6 +34,7 @@ const FIELDS: { key: TextKey; label: string; long?: boolean }[] = [
   { key: "teaser", label: "Korte tekst op de tegel van de hoofdpagina", long: true },
   { key: "intro", label: "Inleiding", long: true },
   { key: "text", label: "Tekst", long: true },
+  { key: "whenNote", label: "Extra zin bij Wanneer? (mag leeg)", long: true },
   { key: "holidayNote", label: "Zin over feestdagen", long: true },
   { key: "location", label: "Waar?" },
   { key: "closing", label: "Slotzin", long: true },
@@ -114,6 +115,10 @@ function SettingsForm({ data, onSaved }: { data: AdminActivity; onSaved: (d: Adm
         <label className="check">
           <input type="checkbox" checked={form.showFlyer} onChange={(e) => set("showFlyer", e.target.checked)} />
           <span>De knop "Flyer downloaden" tonen (alleen als er een flyer is opgeladen)</span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.showSchedule} onChange={(e) => set("showSchedule", e.target.checked)} />
+          <span>Het overzicht "De komende namiddagen" met de afzonderlijke datums op de website tonen</span>
         </label>
       </Section>
       <div className="panel act-savebar">

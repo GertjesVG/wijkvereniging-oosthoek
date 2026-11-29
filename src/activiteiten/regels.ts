@@ -17,6 +17,7 @@ export type ActivitySettings = {
   teaser: string;
   intro: string;
   text: string;
+  whenNote: string; // extra zin onder Wanneer?; mag leeg zijn
   holidayNote: string;
   location: string;
   closing: string;
@@ -26,6 +27,7 @@ export type ActivitySettings = {
   start: string; // "13:00"
   end: string; // "16:00"
   showFlyer: boolean;
+  showSchedule: boolean; // het overzicht "De komende namiddagen" op de website
 };
 
 export type ExceptionKind = "geannuleerd" | "verplaatst";
@@ -44,30 +46,33 @@ export type PublicActivity = {
 // Wat het beheer krijgt: hetzelfde, plus of er al een eigen rij in de database staat.
 export type AdminActivity = PublicActivity & { updatedAt: string | null; stored: boolean };
 
-// De tekst van Gert (opdracht 29-11-2026), letterlijk.
+// De tekst van Gert (opdracht 29-11-2026), letterlijk; voorlopig alleen donderdag en zonder datumoverzicht (opdracht 29-11-2026, later).
 export const BREIEN_DEFAULTS: ActivitySettings = {
   name: "Breien & Spellen",
   title: "Samen breien, kaarten en gezellig samenzijn",
-  teaser: "Elke dinsdag en donderdag samen breien, haken, kaarten of een spelletje spelen in ons wijkhuis.",
+  teaser: "Elke donderdag samen breien, haken, kaarten of een spelletje spelen in ons wijkhuis.",
   intro: "Heb je zin in een gezellige namiddag? Kom dan zeker langs in ons wijkhuis!",
   text: "Of je nu graag breit, haakt, kaart, gezelschapsspellen speelt of gewoon gezellig een praatje maakt, iedereen is van harte welkom.",
+  whenNote: "Bij voldoende belangstelling bekijken we samen met de leden de mogelijkheid om ook op dinsdagnamiddag samen te komen.",
   holidayNote: "Tijdens feestdagen wordt in onderling overleg met de leden bepaald of de activiteit doorgaat.",
   location: "Wijkhuis Oosthoek, Oosteneinde, Beerse",
   closing: "Je hoeft geen ervaren breier of spelletjeskenner te zijn. Gezellig samenzijn staat centraal.",
   welcome: "Iedereen is altijd welkom!",
   email: "vzwoosthoek@gmail.com",
-  weekdays: [2, 4],
+  weekdays: [4],
   start: "13:00",
   end: "16:00",
   showFlyer: true,
+  showSchedule: false,
 };
 
-export const TEXT_LIMITS: Record<"name" | "title" | "teaser" | "intro" | "text" | "holidayNote" | "location" | "closing" | "welcome" | "email", number> = {
+export const TEXT_LIMITS: Record<"name" | "title" | "teaser" | "intro" | "text" | "whenNote" | "holidayNote" | "location" | "closing" | "welcome" | "email", number> = {
   name: 40,
   title: 120,
   teaser: 200,
   intro: 400,
   text: 1200,
+  whenNote: 400,
   holidayNote: 400,
   location: 150,
   closing: 600,
@@ -232,6 +237,7 @@ const LABELS: Record<keyof typeof TEXT_LIMITS, string> = {
   teaser: "Korte tekst op de tegel",
   intro: "Inleiding",
   text: "Tekst",
+  whenNote: "Extra zin bij Wanneer?",
   holidayNote: "Zin over feestdagen",
   location: "Waar",
   closing: "Slotzin",
@@ -243,6 +249,11 @@ export function cleanSettings(input: unknown): SettingsResult {
   const v = (input ?? {}) as Record<string, unknown>;
   const out = { ...BREIEN_DEFAULTS };
   for (const key of Object.keys(TEXT_LIMITS) as (keyof typeof TEXT_LIMITS)[]) {
+    // De extra zin bij Wanneer? mag leeg blijven.
+    if (key === "whenNote" && (v[key] === undefined || v[key] === null || (typeof v[key] === "string" && !(v[key] as string).trim()))) {
+      out[key] = "";
+      continue;
+    }
     const text = clean(v[key], TEXT_LIMITS[key]);
     if (!text) return { ok: false, field: key, message: `${LABELS[key]}: vul een tekst in van hoogstens ${TEXT_LIMITS[key]} tekens.` };
     // Alleen tekst met alinea's mag een nieuwe regel hebben.
@@ -258,6 +269,7 @@ export function cleanSettings(input: unknown): SettingsResult {
   out.start = v.start;
   out.end = v.end;
   out.showFlyer = v.showFlyer !== false;
+  out.showSchedule = v.showSchedule === true;
   return { ok: true, settings: out };
 }
 
