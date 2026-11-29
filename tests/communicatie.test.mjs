@@ -46,8 +46,10 @@ test("seed: het concept Bedankmail Sinterklaas 2026 staat er volledig en is een 
   assert.equal(content.title, "Een enorme DANK U WEL!");
   assert.equal(content.subtitle, "Wat een fantastische Sinterklaasdag in onze wijk.");
   assert.equal(content.greeting, "Beste ouders,");
-  assert.equal(content.blocks.length, 4);
-  assert.deepEqual(content.blocks[3], [{ text: "Dit maakt ons supertrots en enorm blij!", bold: true }]);
+  assert.equal(content.blocks.length, 5);
+  // Goedgekeurde galerijzin (GO Gert 29-11-2026): melding, geen toestemming.
+  assert.match(content.blocks[2][0].text, /^De ingekleurde kleurplaten tonen we binnenkort zonder naam.*Kleurplatengalerij.*meteen weg\.$/);
+  assert.deepEqual(content.blocks[4], [{ text: "Dit maakt ons supertrots en enorm blij!", bold: true }]);
   assert.equal(content.outlook.title, "Op naar een fantastisch 2027!");
   assert.equal(content.outlook.blocks.length, 3);
   assert.deepEqual(content.closing.map((l) => l.map((r) => r.text).join("")), ["Met warme groeten,", "Het bestuur en alle vrijwilligers van", "VZW Wijkvereniging Oosthoek"]);

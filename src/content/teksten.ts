@@ -25,7 +25,7 @@ export const textSections = [
   { id: "sint-praktisch", title: "Sinterklaas · Praktische info", href: "/sinterklaas/#/praktisch" },
   { id: "sint-contact", title: "Sinterklaas · Contact", href: "/sinterklaas/#/contact" },
   { id: "sint-bedankt", title: "Sinterklaas · Bedankpagina (na het evenement)", href: "/sinterklaas/?voorvertoning=bedankt#/bedankt" },
-  { id: "sint-kleurplaten", title: "Sinterklaas · Onze kleurplaten (galerij)", href: "/sinterklaas/?voorvertoning=bedankt#/kleurplaten" },
+  { id: "sint-kleurplaten", title: "Sinterklaas · Kleurplatengalerij", href: "/sinterklaas/?voorvertoning=bedankt#/kleurplaten" },
 ] as const;
 
 export type TextSectionId = (typeof textSections)[number]["id"];

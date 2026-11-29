@@ -320,7 +320,9 @@ test("centrale privacyverklaring: juiste rechtsgronden en verplichte informatie,
   assert.ok(!sponsors.includes("6.1.f") && !sponsors.includes("gerechtvaardigd belang"), "sponsors: één grond");
   // Komende activiteiten: niets verzonnen; publicaties zijn een apart doel, niet inbegrepen in deelname.
   assert.ok(part("activiteiten").includes("liggen de datum en de manier van inschrijven nog niet vast"));
-  assert.ok(part("publicaties").includes("Deelnemen aan een activiteit betekent niet dat we foto’s, tekeningen, uitslagen, namen of adressen mogen publiceren"));
+  // Kleurplatengalerij (GO Gert 29-11-2026): uitsluitend kleurplaten zonder persoonsgegevens; geen foto's of uitslagen.
+  assert.ok(part("publicaties").includes("uitsluitend de ingekleurde kleurplaat zelf, zonder persoonsgegevens en zonder"));
+  assert.ok(!/foto|uitslag/i.test(part("publicaties")));
   // Toestemming blijft alleen de grond van oude inschrijvingen; geen beweringen die de werking niet waarmaakt.
   // Niets wat de vereniging niet bevestigde: geen betalingen, geen Facebook, geen versleuteling die er niet is.
   for (const never of ["Dat doen we met je toestemming", "anoniem", "onomkeerbaar", "als verwerker", "GDPR-proof", "AVG-proof", "verzamelen geen", "binnen België", "delen nooit", "nooit gedeeld", "betaling", "Facebook", "versleuteld afgeleid", "waar dat nodig is", "nog geen vaste"])

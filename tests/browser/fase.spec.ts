@@ -15,14 +15,14 @@ test.describe("actief evenement", () => {
 
 test.describe("afgesloten evenement", () => {
   test.use({ fase: AFGESLOTEN });
-  test("bedankpagina met menu Bedankt en Onze kleurplaten; geen hero en geen inschrijving", async ({ page }) => {
+  test("bedankpagina met menu Bedankt en Kleurplatengalerij; geen hero en geen inschrijving", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#farewell-title")).toBeVisible();
     await expect(page.locator(".hero-illustration")).toHaveCount(0);
     await expect(page).toHaveTitle(/^Bedankt · Sinterklaas Oosthoek 2026/);
     const nav = page.getByRole("navigation").first();
     await expect(nav.getByRole("link", { name: "Bedankt" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Onze kleurplaten" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Kleurplatengalerij" })).toBeVisible();
     // Ook een rechtstreekse link naar de cadeauactie toont de bedankpagina, geen formulier.
     await page.goto("/#/cadeauactie");
     await expect(page.locator("#farewell-title")).toBeVisible();
