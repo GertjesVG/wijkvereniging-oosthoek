@@ -220,13 +220,14 @@ main:focus {
 /* Net boven het gsm-menu is de ruimte krap: iets minder tussenruimte, zodat het menu het logo niet raakt. */
 @media (min-width: 1041px) and (max-width: 1180px) {
   #navigation {
-    gap: 4px;
+    gap: 2px;
   }
   #navigation a {
-    padding-inline: 8px;
+    padding-inline: 6px;
   }
   #navigation .nav-contact {
-    padding-inline: 14px;
+    margin-left: 4px;
+    padding-inline: 12px;
   }
 }
 .menu {
@@ -408,9 +409,7 @@ main:focus {
   background: #fff;
   transition: transform 0.2s, box-shadow 0.2s;
 }
-.event-info {
-  grid-column: span 4;
-}
+/* Acht tegels (vier activiteiten, Breien & Spellen en drie pagina's wijkinformatie): twee rijen van vier, allemaal even breed. */
 .event:hover {
   transform: translateY(-3px);
   box-shadow: 0 10px 24px #22452b1a;
@@ -602,6 +601,79 @@ main:focus {
   color: var(--dark);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+/* Breien & Spellen: de tekst en de komende namiddagen, in dezelfde rustige band als Lief en leed. */
+.breien-band {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 32px 48px;
+  margin-top: 48px;
+  padding: 36px 40px;
+  border-radius: 14px;
+  background: #e9eddf;
+}
+.breien-band h2 {
+  margin: 22px 0 8px;
+  font-size: 1.75rem;
+}
+.breien-text > :first-child,
+.breien-dates h2 {
+  margin-top: 0;
+}
+.breien-text p,
+.breien-text li {
+  color: #41503f;
+}
+.breien-text p {
+  margin: 0 0 12px;
+}
+.breien-text ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.breien-text a {
+  color: var(--dark);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.breien-welcome {
+  font-weight: 700;
+}
+.breien-text p.breien-welcome {
+  color: var(--green);
+}
+.breien-dates ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.breien-dates li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid #cfd6c6;
+}
+.breien-dates li strong {
+  flex: 1 1 100%;
+}
+.breien-dates li strong::first-letter {
+  text-transform: uppercase;
+}
+.breien-dates li > span:not(.status) {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+.breien-dates li small {
+  flex: 1 1 100%;
+  color: var(--muted);
+}
+.breien-dates li.is-off strong,
+.breien-dates li.is-off > span:not(.status) {
+  color: #7a8579;
+  text-decoration: line-through;
 }
 
 /* Garageverkoop: wachttekst terwijl de pagina's laden (de rest staat in src/garage/publiek/garage.css). */
@@ -1176,9 +1248,6 @@ main:focus {
   .events {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .event-info {
-    grid-column: span 2;
-  }
   .event-meta {
     min-height: 0;
     flex-direction: row;
@@ -1313,17 +1382,9 @@ main:focus {
   .section-head > p {
     max-width: none;
   }
-  /* Twee tegels naast elkaar; de zevende over de hele breedte, beeld naast tekst. */
-  .event-info {
-    grid-column: span 3;
-  }
-  .event-info:last-child {
-    grid-column: span 6;
-    flex-direction: row;
-  }
-  .event-info:last-child .event-art {
-    flex: 0 0 48%;
-    aspect-ratio: auto;
+  .breien-band {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 26px 20px;
   }
   .moments-band {
     margin-top: 32px;
@@ -1401,17 +1462,8 @@ main:focus {
   .events {
     grid-template-columns: minmax(0, 1fr);
   }
-  .event,
-  .event-info,
-  .event-info:last-child {
+  .event {
     grid-column: auto;
-  }
-  .event-info:last-child {
-    flex-direction: column;
-  }
-  .event-info:last-child .event-art {
-    flex: none;
-    aspect-ratio: 3 / 2;
   }
   .event-copy {
     padding: 18px;

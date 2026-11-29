@@ -30,7 +30,7 @@ test("hoofdbeheerder: Algemeen, Evenementen en Vereniging in de afgesproken volg
     [
       ["Algemeen", ["Dashboard"]],
       ["Evenementen", ["Sinterklaas", "Garageverkoop", "Paasfeest", "Wijkfeest", "Jubilarissen"]],
-      ["Vereniging", ["Communicatie", "Websitebeheer", "Bezoekersstatistieken", "Gebruikersbeheer", "Instellingen"]],
+      ["Vereniging", ["Activiteiten", "Communicatie", "Websitebeheer", "Bezoekersstatistieken", "Gebruikersbeheer", "Instellingen"]],
     ],
   );
   assert.ok(!JSON.stringify(MENU).includes("Sinterklaasbeheer"));
@@ -94,7 +94,7 @@ test("oude adressen blijven werken", () => {
 });
 
 test("nieuwe adressen: evenementen, communicatie met context, instellingen", () => {
-  for (const key of ["paasfeest", "wijkfeest", "jubilarissen", "website", "statistieken", "gebruikers"]) assert.deepEqual(routeOf(`#${key}`, "hoofdbeheerder"), { section: key });
+  for (const key of ["paasfeest", "wijkfeest", "jubilarissen", "activiteiten", "website", "statistieken", "gebruikers"]) assert.deepEqual(routeOf(`#${key}`, "hoofdbeheerder"), { section: key });
   assert.equal(commHref("berichten", "garageverkoop-2027"), "#communicatie?evenement=garageverkoop-2027");
   assert.equal(commHref("historiek"), "#communicatie/historiek");
   assert.deepEqual(routeOf(commHref("historiek", "sinterklaas-2026"), "hoofdbeheerder"), { section: "communicatie", view: "historiek", eventId: "sinterklaas-2026" });

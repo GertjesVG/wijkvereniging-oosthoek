@@ -1,0 +1,112 @@
+/* Vereniging › Activiteiten (ActiviteitenPanel.tsx): dezelfde panelen, velden en knoppen als de rest van het beheer. */
+.act-panel h2,
+.act-head h2 {
+  margin: 0 0 4px;
+}
+.act-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.act-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+.act-days span {
+  text-transform: capitalize;
+}
+.act-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.act-row .field {
+  width: 150px;
+}
+.act-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 10px 0 12px;
+}
+.act-wide {
+  grid-column: 1 / -1;
+}
+.act-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.act-occs {
+  margin: 10px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.act-occ {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.act-occ-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.act-occ-main strong::first-letter {
+  text-transform: uppercase;
+}
+.act-occ.is-off .act-occ-main strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.act-note {
+  max-width: 480px;
+}
+.act-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f3f6f1;
+}
+.act-move .field {
+  width: 160px;
+}
+.act-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  margin-top: 10px;
+}
+.act-file h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+.act-file img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.act-file label.btn {
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .act-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

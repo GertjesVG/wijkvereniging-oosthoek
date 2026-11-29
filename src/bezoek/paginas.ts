@@ -19,6 +19,7 @@ export const bezoekPaginas: Record<string, string> = {
   "wijk/sponsors": "Onze sponsors",
   "wijk/lief-en-leed": "Lief en leed",
   "wijk/wijkhuis": "Wijkhuis",
+  "wijk/breien-en-spellen": "Breien & Spellen",
   "wijk/privacy": "Privacyverklaring",
   "sinterklaas/home": "Sinterklaas: startpagina",
   "sinterklaas/cadeauactie": "Sinterklaas: cadeauactie en inschrijven",

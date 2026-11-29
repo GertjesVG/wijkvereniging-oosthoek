@@ -215,7 +215,7 @@ test("informatiepagina's: eigen beeld, Datum volgt, geen verzonnen inschrijving;
   }
 });
 
-test("hoofdpagina: zeven aanklikbare tegels, contact uit de bevestigde gegevens; sponsors en lief en leed staan op eigen pagina's", async ({ page }) => {
+test("hoofdpagina: acht aanklikbare tegels, contact uit de bevestigde gegevens; sponsors en lief en leed staan op eigen pagina's", async ({ page }) => {
   const logos: string[] = [];
   page.on("request", (req) => {
     if (req.url().includes("/assets/sponsor-")) logos.push(req.url());
@@ -229,6 +229,7 @@ test("hoofdpagina: zeven aanklikbare tegels, contact uit de bevestigde gegevens;
     "Garageverkoop",
     "Wijkfeest",
     "Sinterklaas",
+    "Breien & Spellen",
     "Onze sponsors",
     "Lief en leed in onze wijk",
     "Waar is ons wijkhuis?",
@@ -241,20 +242,21 @@ test("hoofdpagina: zeven aanklikbare tegels, contact uit de bevestigde gegevens;
   await expect(tile("Onze sponsors")).toContainText("Ontdek wie onze wijk steunt");
   await expect(tile("Lief en leed in onze wijk")).toContainText("Geboorte, overlijden en huwelijksjubileum: Oosthoek leeft mee.");
   await expect(tile("Lief en leed in onze wijk")).toContainText("Ontdek onze attenties");
-  // De beelden: zes eigen tegelbeelden en het ongewijzigde Sinterklaasbeeld, allemaal lokaal.
+  // De beelden: zeven eigen tegelbeelden en het ongewijzigde Sinterklaasbeeld, allemaal lokaal.
   const sources = await cards.locator("img").evaluateAll((all) => all.map((i) => (i as HTMLImageElement).getAttribute("src")));
   expect(sources).toEqual([
     "/sinterklaas/assets/tegel-pasen.webp",
     "/sinterklaas/assets/tegel-garageverkoop.webp",
     "/sinterklaas/assets/tegel-wijkfeest.webp",
     "/sinterklaas/assets/hero.webp",
+    "/sinterklaas/assets/tegel-breien.webp",
     "/sinterklaas/assets/tegel-sponsors.webp",
     "/sinterklaas/assets/tegel-lief-en-leed.webp",
     "/sinterklaas/assets/oosthoek-wijkhuis.webp",
   ]);
   // Elk beeld vult zijn vak: geen opvulling of wazige achtergrond.
   const fits = await cards.locator("img").evaluateAll((all) => all.map((i) => getComputedStyle(i).objectFit));
-  expect(fits).toEqual(Array(7).fill("cover"));
+  expect(fits).toEqual(Array(8).fill("cover"));
   await expect(cards.locator(".event-art > *:not(img, .event-art-note)")).toHaveCount(0);
   // Het wijkhuisbeeld is een illustratie en staat ook zo op de tegel.
   await expect(tile("Waar is ons wijkhuis?").getByText("Illustratie", { exact: true })).toBeVisible();
@@ -270,6 +272,7 @@ test("hoofdpagina: zeven aanklikbare tegels, contact uit de bevestigde gegevens;
     ["Pasen", "/#/pasen", "Pasen in Oosthoek"],
     ["Garageverkoop", "/#/garageverkoop", "Garageverkoop"],
     ["Wijkfeest", "/#/wijkfeest", "Wijkfeest"],
+    ["Breien & Spellen", "/#/breien-en-spellen", "Samen breien, kaarten en gezellig samenzijn"],
     ["Onze sponsors", "/#/sponsors", "Onze sponsors"],
     ["Lief en leed in onze wijk", "/#/lief-en-leed", "Lief en leed in onze wijk"],
     ["Waar is ons wijkhuis?", "/#/wijkhuis", "Waar is ons wijkhuis?"],
@@ -277,7 +280,8 @@ test("hoofdpagina: zeven aanklikbare tegels, contact uit de bevestigde gegevens;
     await tile(name).locator("img").click({ force: true });
     await expect(page, name).toHaveURL(SITE + path);
     await expect(page.locator("h1")).toHaveText(h1);
-    await expect(page).toHaveTitle(new RegExp(h1.replace("?", "\\?")));
+    // Breien & Spellen draagt in de titelbalk de naam uit het menu, niet de lange kop.
+    await expect(page).toHaveTitle(new RegExp(name === "Breien & Spellen" ? name : h1.replace("?", "\\?")));
     await page.getByRole("link", { name: "Terug naar de hoofdpagina" }).click();
     await expect(page.locator(".events")).toBeInViewport();
     await expect(wijkHeading(page)).toBeAttached();
@@ -529,18 +533,18 @@ test("desktop en gsm: evenwichtige tegels, geen overloop, beelden 3:2, menu en t
   page.on("pageerror", (e) => errors.push(e.message));
   // Aantal tegels per rij op elke breedte: nooit een losse tegel naast een gat.
   const rows: Record<number, number[]> = {
-    1920: [4, 3],
-    1440: [4, 3],
-    1200: [4, 3],
-    1024: [2, 2, 3],
-    768: [2, 2, 3],
-    640: [2, 2, 2, 1],
-    390: [1, 1, 1, 1, 1, 1, 1],
-    320: [1, 1, 1, 1, 1, 1, 1],
+    1920: [4, 4],
+    1440: [4, 4],
+    1200: [4, 4],
+    1024: [2, 2, 2, 2],
+    768: [2, 2, 2, 2],
+    640: [2, 2, 2, 2],
+    390: [1, 1, 1, 1, 1, 1, 1, 1],
+    320: [1, 1, 1, 1, 1, 1, 1, 1],
   };
   for (const width of [1920, 1440, 1200, 1024, 768, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/", "/#/pasen", "/#/garageverkoop", "/#/wijkfeest", "/#/sponsors", "/#/lief-en-leed", "/#/wijkhuis"]) {
+    for (const path of ["/", "/#/pasen", "/#/garageverkoop", "/#/wijkfeest", "/#/breien-en-spellen", "/#/sponsors", "/#/lief-en-leed", "/#/wijkhuis"]) {
       await page.goto("about:blank");
       await page.goto(SITE + path);
       await expect(page.locator("h1")).toBeVisible();
@@ -560,8 +564,7 @@ test("desktop en gsm: evenwichtige tegels, geen overloop, beelden 3:2, menu en t
     const perRow = [...new Set(tiles.map(Math.round))].map((top) => tiles.filter((t) => Math.round(t) === top).length);
     expect(perRow, `${width}px rijen`).toEqual(rows[width]);
     const frames = await page.locator(".event-art").all();
-    // De zevende tegel staat op 640 px over de hele breedte, met het beeld ernaast.
-    for (const frame of width === 640 ? frames.slice(0, 6) : frames) {
+    for (const frame of frames) {
       const box = (await frame.boundingBox())!;
       expect(box.width / box.height, `${width}px kaartbeeld`).toBeCloseTo(1.5, 1);
     }
@@ -582,7 +585,7 @@ test("desktop en gsm: evenwichtige tegels, geen overloop, beelden 3:2, menu en t
   expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
   await toggle.click();
   const nav = page.getByRole("navigation", { name: "Hoofdnavigatie" });
-  for (const name of ["Activiteiten", "Sinterklaas", "Onze sponsors", "Lief en leed", "Wijkhuis", "Privacy", "Contact"])
+  for (const name of ["Activiteiten", "Sinterklaas", "Breien & Spellen", "Onze sponsors", "Lief en leed", "Wijkhuis", "Privacy", "Contact"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();

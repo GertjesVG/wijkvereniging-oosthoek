@@ -17,6 +17,7 @@ import { BedankPanel, OpslagPanel, PrivacyPanel, VerbindingPanel } from "./Inste
 import { SectionIcon } from "./iconen";
 import { menuFor, routeOf, routeTitle, subNavOf, type Route } from "./navigatie";
 import { GeplandEvenement, Overzicht } from "./Overzicht";
+const ActiviteitenPanel = lazy(() => import("./activiteiten/ActiviteitenPanel"));
 import { ErrorNote, formatDay, useAction } from "./ui";
 
 // Leaflet en de kaart pas laden als het onderdeel "Kinderen op kaart" geopend wordt.
@@ -918,6 +919,7 @@ function Dashboard({
           {route.section === "garage" && lazyView(<GarageApp me={me} view={route.view} id={route.id} query={route.query} />)}
           {route.section === "communicatie" && lazyView(<Communicatie me={me} view={route.view} eventId={route.eventId} />)}
           {route.section === "gebruikers" && lazyView(<Gebruikers />)}
+          {route.section === "activiteiten" && lazyView(<ActiviteitenPanel />)}
           {route.section === "statistieken" && <StatsPanel />}
           {route.section === "instellingen" && route.view === "privacy" && <PrivacyPanel />}
           {route.section === "instellingen" && route.view === "bewaren" && <BewarenPanel />}

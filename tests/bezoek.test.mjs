@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { bezoekPaginas, dagInBrussel, dagVerschuiven, isBezoekPagina, paginaVan } from "../src/bezoek/paginas.ts";
 import { aantalDagen, dagSom, dagenReeks, periodeSom, verschilTekst } from "../src/bezoek/statistiek.ts";
-import { activities, infoPages, privacyPage } from "../src/content/wijk.ts";
+import { breienPage, activities, infoPages, privacyPage } from "../src/content/wijk.ts";
 import { recordVisit } from "../server/bezoek.ts";
 
 const text = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 
 test("de paginalijst is precies de bestaande pagina's van beide websites", () => {
-  const wijk = ["wijk", ...[...activities, ...infoPages, privacyPage].map((p) => `wijk/${p.slug}`)];
+  const wijk = ["wijk", ...[...activities, ...infoPages, privacyPage, breienPage].map((p) => `wijk/${p.slug}`)];
   // De pagina's van de Sinterklaaswebsite (Pages.tsx); de sponsors en de privacy staan online op de wijkwebsite.
   const record = /const pages: Record<string, ComponentType> = \{([^}]+)\}/.exec(text("../src/Pages.tsx"))[1];
   const sint = ["home", ...[...record.matchAll(/^\s*([a-z-]+):/gm)].map((m) => m[1]).filter((p) => p !== "sponsors" && p !== "privacy"), "bedankt"];

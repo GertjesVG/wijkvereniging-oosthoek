@@ -142,6 +142,19 @@ export const wijkhuisLocation = {
   routeUrl: "https://www.google.com/maps/dir/?api=1&destination=51.32974%2C4.86997",
 };
 
+// Breien & Spellen: een vaste, wekelijkse activiteit in het wijkhuis (opdracht Gert, 29 november 2026). Teksten, dagen,
+// uren, beelden, flyer en afzonderlijke uitzonderingen komen uit het beheer (Vereniging › Activiteiten, server/activiteiten.ts);
+// hier alleen het adres van de pagina en de vaste beelden van de website.
+export const breienPage = {
+  slug: "breien-en-spellen",
+  image: "assets/oosthoek-breien.webp",
+  imageAlt: "Sfeerillustratie: buren breien, haken, kaarten en spelen een bordspel aan een lange tafel in een zonnig wijkhuis, met manden wol, koffie en koekjes.",
+  tile: {
+    src: "assets/tegel-breien.webp",
+    alt: "Sfeerillustratie: bolletjes wol, breinaalden, speelkaarten en een bordspel op een zonnige tafel, met een kop koffie.",
+  },
+};
+
 // Wijkinformatie: eigen tegel en pagina, zonder evenementdatum of inschrijfstatus.
 export type InfoPage = {
   slug: string;
@@ -218,6 +231,8 @@ export const municipalityJubileeUrl =
 
 // Bestanden uit public/ staan online onder /sinterklaas/ (één kopie, gedeeld met de Sinterklaaswebsite).
 export const publicFile = (path: string) => `/sinterklaas/${path}`;
+// Een beeld uit het beheer heeft al een volledig adres (/api/…); een vast beeld staat in public/.
+export const imageUrl = (path: string) => (path.startsWith("/") ? path : publicFile(path));
 
 // Kleinere versie voor tegels en miniaturen. Het Sinterklaasbeeld is al licht en heeft er geen.
 export const smallImage = (path: string) =>
@@ -275,7 +290,7 @@ export function readRoute(hash: string): { page: string | null; anchor: string |
 export function legacySinterklaasUrl(search: string, hash: string) {
   if (!hash.startsWith("#/")) return null;
   const { page } = readRoute(hash);
-  const ownPage = [...activities, ...infoPages, privacyPage].some((item) => item.slug === page) || garageSub(page) !== null;
+  const ownPage = [...activities, ...infoPages, privacyPage, breienPage].some((item) => item.slug === page) || garageSub(page) !== null;
   return ownPage ? null : `/sinterklaas/${search}${hash}`;
 }
 

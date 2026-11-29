@@ -1,5 +1,5 @@
 // Eén herkenbaar icoon per menu-onderdeel en evenement (lucide-react), overal hetzelfde: menu, dashboard en paginakop.
-import { Award, ChartColumn, Egg, Gift, Globe, LayoutDashboard, Mail, PartyPopper, Settings, Store, Users, type LucideIcon } from "lucide-react";
+import { Award, ChartColumn, Dices, Egg, Gift, Globe, LayoutDashboard, Mail, PartyPopper, Settings, Store, Users, type LucideIcon } from "lucide-react";
 import type { EventKey, Section } from "./navigatie";
 
 export const SECTION_ICONS: Record<Section, LucideIcon> = {
@@ -9,6 +9,7 @@ export const SECTION_ICONS: Record<Section, LucideIcon> = {
   paasfeest: Egg,
   wijkfeest: PartyPopper,
   jubilarissen: Award,
+  activiteiten: Dices,
   communicatie: Mail,
   website: Globe,
   statistieken: ChartColumn,

@@ -39,6 +39,9 @@ async function storage(env: StatusEnv): Promise<StorageAnswer> {
       "SELECT COUNT(*) AS files, SUM(original_size + CASE WHEN a4_key <> original_key THEN a4_size ELSE 0 END) AS bytes FROM media_colourings"],
     ["beelden", "Websiteafbeeldingen", "SELECT COUNT(*) AS files, SUM(file_size) AS bytes FROM media_images"],
     ["nieuwsbrief", "Nieuwsbriefafbeeldingen (origineel + mailversie)", "SELECT COUNT(*) AS files, SUM(original_bytes + mail_bytes) AS bytes FROM comm_images"],
+    ["activiteiten", "Vaste activiteiten: eigen beelden en flyer",
+      `SELECT COUNT(f) AS files, SUM(json_extract(f, '$.size')) AS bytes FROM
+         (SELECT page_image AS f FROM activities UNION ALL SELECT tile_image FROM activities UNION ALL SELECT flyer FROM activities) WHERE f IS NOT NULL`],
   ];
   const groups: StorageGroup[] = [];
   for (const [key, label, sql] of parts) {
@@ -83,6 +86,7 @@ const NEEDED: [string, string][] = [
   ["0019 kleurplatengalerij", "gallery_artworks"],
   ["0020 garageverkoop en beheeraccounts", "garage_events"],
   ["0021 garageverkoopcommunicatie", "comm_garage"],
+  ["0022 vaste activiteiten", "activities"],
 ];
 
 async function connection(env: StatusEnv): Promise<ConnectionAnswer> {

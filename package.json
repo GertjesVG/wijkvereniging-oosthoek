@@ -23,6 +23,7 @@
     "test:routes": "node tests/integratie/routes.mjs",
     "test:communicatie": "node tests/integratie/communicatie.mjs",
     "test:galerij": "node tests/integratie/galerij.mjs",
+    "test:activiteiten": "node tests/integratie/activiteiten.mjs",
     "test:garage": "node tests/integratie/garage.mjs",
     "test:garage-publiek": "node tests/integratie/garage-publiek.mjs",
     "test:garage-communicatie": "node tests/integratie/garage-communicatie.mjs"

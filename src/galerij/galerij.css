@@ -197,17 +197,23 @@
   font-weight: 600;
   letter-spacing: 0.04em;
 }
+/* Flex in plaats van grid: zo rekent max-height: 100% van het beeld met de echte hoogte van het vak, en past een staande
+   tekening ook op een breed, laag scherm volledig (zonder flex liep ze onderaan uit beeld). */
 .lightbox-figure {
   margin: 0;
-  display: grid;
-  justify-items: center;
+  display: flex;
+  justify-content: center;
   align-items: center;
   padding: 0 4.5rem 1.2rem;
   min-height: 0;
+  overflow: hidden;
   touch-action: pan-y;
   user-select: none;
 }
 .lightbox-figure img {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   width: auto;

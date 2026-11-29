@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Baby,
+  Download,
   Flower2,
   Heart,
   Mail,
@@ -23,8 +24,10 @@ import { optionalKey, type TextKey } from "../content/teksten";
 import {
   activities,
   activityStatuses,
+  breienPage,
   dateText,
   garageSub,
+  imageUrl,
   infoPages,
   legacySinterklaasUrl,
   lifeMoments,
@@ -44,6 +47,8 @@ import {
   type ActivityStatus,
   type InfoPage,
 } from "../content/wijk";
+import { addDays, dayText, hoursText, nextOccurrence, occurrences, timeText, weekdaysText, type Occurrence } from "../activiteiten/regels";
+import { nowInBrussels, useBreien } from "../activiteiten/useActiviteit";
 
 const org = event.organisation;
 const infoPage = (slug: string) => infoPages.find((page) => page.slug === slug)!;
@@ -85,6 +90,7 @@ function useSinterklaas(today: string): SinterklaasState {
 
 function Header({ page }: { page: string | null }) {
   const [open, setOpen] = useState(false);
+  const breien = useBreien();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -138,6 +144,7 @@ function Header({ page }: { page: string | null }) {
         <nav id="navigation" className={open ? "is-open" : undefined} aria-label="Hoofdnavigatie">
           <a href="#activiteiten" onClick={close}>Activiteiten</a>
           <a href={sinterklaas.href} onClick={close}>Sinterklaas</a>
+          {pageLink(breienPage.slug, breien.settings.name)}
           {pageLink("sponsors", "Onze sponsors")}
           {pageLink("lief-en-leed", "Lief en leed")}
           {pageLink("wijkhuis", "Wijkhuis")}
@@ -240,7 +247,7 @@ function Tile({
     <article className={`event${className ? ` ${className}` : ""}`}>
       <div className="event-art">
         <img
-          src={publicFile(image)}
+          src={imageUrl(image)}
           srcSet={small ? `${publicFile(small)} 768w, ${publicFile(image)} 1536w` : undefined}
           sizes="(max-width: 560px) 100vw, (max-width: 1100px) 50vw, 33vw"
           alt={alt}
@@ -356,6 +363,7 @@ function Tiles({ today, sinterklaasState }: { today: string; sinterklaasState: S
             <ActivityTile activity={activity} today={today} key={activity.slug} />
           ))}
           <SinterklaasTile {...sinterklaasState} />
+          <BreienTile today={today} />
           {infoPages.map((page) => (
             <InfoTile page={page} key={page.slug} />
           ))}
@@ -403,7 +411,7 @@ function OtherLink({ href, image, name, detail }: { href: string; image: string;
   return (
     <li>
       <a href={href}>
-        <img src={publicFile(smallImage(image) ?? image)} alt="" width="768" height="512" loading="lazy" decoding="async" />
+        <img src={imageUrl(smallImage(image) ?? image)} alt="" width="768" height="512" loading="lazy" decoding="async" />
         <span>
           <strong>{name}</strong>
           <small>{detail}</small>
@@ -445,7 +453,7 @@ function SubPage({
         </a>
         <div className="activity-grid">
           <div className="activity-hero">
-            <img src={publicFile(image)} alt={alt} width="1536" height="1024" fetchPriority="high" />
+            <img src={imageUrl(image)} alt={alt} width="1536" height="1024" fetchPriority="high" />
             {note && <span className="event-art-note">{note}</span>}
           </div>
           <div className="activity-copy">
@@ -465,6 +473,7 @@ function SubPage({
                 <OtherLink href={`#/${other.slug}`} image={other.image} name={other.name} detail={dateText(other.date)} key={other.slug} />
               ))}
             <OtherLink href={sinterklaas.href} image={sinterklaas.image} name={sinterklaas.name} detail={dateText(event.date)} />
+            {slug !== breienPage.slug && <BreienLink />}
             {infoPages
               .filter((other) => other.slug !== slug)
               .map((other) => (
@@ -608,6 +617,165 @@ function LifePage() {
   );
 }
 
+// ---------- Breien & Spellen: vaste activiteit (instellingen uit het beheer, src/activiteiten) ----------
+
+// "dinsdag 1 december, 13.00 tot 16.00 uur"
+const occurrenceText = (o: Occurrence, withYear = false) => `${dayText(o.date, withYear)}, ${hoursText(o.start, o.end)}`;
+
+function useBreienNext(today: string) {
+  const breien = useBreien();
+  return { breien, next: nextOccurrence(breien.settings, breien.exceptions, today, nowInBrussels()) };
+}
+
+function BreienTile({ today }: { today: string }) {
+  const { breien, next } = useBreienNext(today);
+  const s = breien.settings;
+  return (
+    <Tile
+      href={`#/${breienPage.slug}`}
+      image={breien.images.tile?.url ?? breienPage.tile.src}
+      alt={breienPage.tile.alt}
+      title={s.name}
+      text={s.teaser}
+      more={`Meer over ${s.name}`}
+      meta={
+        <>
+          <span className="pill">
+            {weekdaysText(s.weekdays)} · {timeText(s.start)}–{timeText(s.end)} uur
+          </span>
+          {next && (
+            <span className="status status-open">
+              <span className="status-dot" aria-hidden="true" />
+              Volgende keer: {dayText(next.date, false)}
+            </span>
+          )}
+        </>
+      }
+    />
+  );
+}
+
+function BreienLink() {
+  const breien = useBreien();
+  const s = breien.settings;
+  return <OtherLink href={`#/${breienPage.slug}`} image={breien.images.tile?.url ?? breienPage.tile.src} name={s.name} detail={weekdaysText(s.weekdays)} />;
+}
+
+const occurrenceLabel = (o: Occurrence) =>
+  o.status === "geannuleerd"
+    ? "Gaat niet door"
+    : o.status === "verplaatst-weg"
+      ? `Verplaatst naar ${dayText(o.movedTo!, false)}`
+      : o.status === "verplaatst"
+        ? `Verplaatst van ${dayText(o.movedFrom!, false)}`
+        : null;
+
+function BreienPage({ today }: { today: string }) {
+  const { breien, next } = useBreienNext(today);
+  const s = breien.settings;
+  const now = nowInBrussels();
+  const upcoming = occurrences(s, breien.exceptions, today, addDays(today, 42))
+    .filter((o) => o.date > today || o.end > now)
+    .slice(0, 8);
+  return (
+    <SubPage
+      slug={breienPage.slug}
+      image={breien.images.page?.url ?? breienPage.image}
+      alt={breienPage.imageAlt}
+      eyebrow="Vaste activiteit in het wijkhuis"
+      title={s.title}
+      lead={s.intro}
+      side={
+        <>
+          <dl className="activity-facts">
+            <div>
+              <dt>Eerstvolgende namiddag</dt>
+              <dd>{next ? occurrenceText(next, true) : "Datum volgt"}</dd>
+            </div>
+            {next?.holiday && (
+              <div>
+                <dt>Feestdag</dt>
+                <dd>{next.holiday}: in overleg met de leden</dd>
+              </div>
+            )}
+            <div>
+              <dt>Wanneer</dt>
+              <dd>
+                {weekdaysText(s.weekdays)}, {hoursText(s.start, s.end)}
+              </dd>
+            </div>
+            <div>
+              <dt>Inschrijven</dt>
+              <dd>Niet nodig</dd>
+            </div>
+          </dl>
+          <div className="activity-actions">
+            <a className="btn" href={`mailto:${s.email}`}>
+              Meer informatie <Mail size={17} aria-hidden="true" />
+            </a>
+            {s.showFlyer && breien.flyer && (
+              <a className="btn outline" href={breien.flyer.url} download>
+                Flyer downloaden <Download size={17} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        </>
+      }
+    >
+      <section className="breien-band" aria-label={s.name}>
+        <div className="breien-text">
+          <p>{s.text}</p>
+          <h2>Wanneer?</h2>
+          <ul>
+            <li>{weekdaysText(s.weekdays)}.</li>
+            <li>Van {hoursText(s.start, s.end)}.</li>
+            <li>{s.holidayNote}</li>
+          </ul>
+          <h2>Waar?</h2>
+          <p>{s.location}.</p>
+          <p>{s.closing}</p>
+          <p className="breien-welcome">{s.welcome}</p>
+          <p>
+            Meer informatie: <a href={`mailto:${s.email}`}>{s.email}</a>
+          </p>
+        </div>
+        <div className="breien-dates">
+          <h2>De komende namiddagen</h2>
+          {upcoming.length ? (
+            <ul>
+              {upcoming.map((o) => {
+                const label = occurrenceLabel(o);
+                const off = o.status === "geannuleerd" || o.status === "verplaatst-weg";
+                return (
+                  <li key={`${o.key}-${o.status}`} className={off ? "is-off" : undefined}>
+                    <strong>{dayText(o.date, false)}</strong>
+                    <span>{hoursText(o.start, o.end)}</span>
+                    {label && (
+                      <span className={`status ${off ? "status-closed" : "status-upcoming"}`}>
+                        <span className="status-dot" aria-hidden="true" />
+                        {label}
+                      </span>
+                    )}
+                    {o.holiday && !off && (
+                      <span className="status status-upcoming">
+                        <span className="status-dot" aria-hidden="true" />
+                        {o.holiday}: in overleg met de leden
+                      </span>
+                    )}
+                    {o.note && <small>{o.note}</small>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>Er staan geen namiddagen gepland in de komende weken.</p>
+          )}
+        </div>
+      </section>
+    </SubPage>
+  );
+}
+
 // Geen externe kaarttegels vóór de klik van de bezoeker; onze website vraagt nooit om de locatie van de bezoeker.
 function WijkhuisMapBlock() {
   const [shown, setShown] = useState(false);
@@ -687,6 +855,7 @@ export default function WijkApp() {
   const garage = garageSub(route.page);
   const activity = garage === null ? activities.find((a) => a.slug === route.page) : undefined;
   const info = infoPages.find((p) => p.slug === route.page);
+  const breienName = useBreien().settings.name;
 
   useEffect(() => {
     const change = () => {
@@ -699,7 +868,7 @@ export default function WijkApp() {
   }, []);
 
   useEffect(() => {
-    const pageTitle = garage !== null ? (garageTitles[garage] ?? garageTitles[""]) : (activity?.title ?? info?.name ?? (route.page === privacyPage.slug ? "Privacyverklaring" : null));
+    const pageTitle = garage !== null ? (garageTitles[garage] ?? garageTitles[""]) : (activity?.title ?? info?.name ?? (route.page === privacyPage.slug ? "Privacyverklaring" : route.page === breienPage.slug ? breienName : null));
     document.title = pageTitle ? `${pageTitle} · Wijkvereniging Oosthoek` : "Wijkvereniging Oosthoek · Beerse";
     if (previousPage.current !== route.page) {
       main.current?.focus({ preventScroll: true });
@@ -711,7 +880,7 @@ export default function WijkApp() {
       // Webfonts die na de eerste opbouw laden, verschuiven de inhoud erboven; daarna nog één keer uitlijnen.
       document.fonts?.ready.then(() => target.scrollIntoView());
     } else window.scrollTo({ top: 0, behavior: "instant" });
-  }, [activity, info, garage, route]);
+  }, [activity, info, garage, route, breienName]);
 
   return (
     <>
@@ -735,6 +904,8 @@ export default function WijkApp() {
           </Suspense>
         ) : activity ? (
           <ActivityPage activity={activity} today={today} />
+        ) : route.page === breienPage.slug ? (
+          <BreienPage today={today} />
         ) : route.page === "sponsors" ? (
           <SponsorsPage />
         ) : route.page === "lief-en-leed" ? (

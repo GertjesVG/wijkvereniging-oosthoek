@@ -1,7 +1,7 @@
 // De indeling van het centrale beheer van VZW Wijkvereniging Oosthoek, in drie groepen:
 //   Algemeen     Dashboard
 //   Evenementen  Sinterklaas, Garageverkoop, Paasfeest, Wijkfeest, Jubilarissen
-//   Vereniging   Communicatie, Websitebeheer, Bezoekersstatistieken, Gebruikersbeheer, Instellingen
+//   Vereniging   Activiteiten, Communicatie, Websitebeheer, Bezoekersstatistieken, Gebruikersbeheer, Instellingen
 // Evenementgebonden onderdelen staan onder hun evenement; algemene onderdelen (één communicatiemodule, één
 // gebruikersbeheer, één privacy- en bewaarbeleid) staan één keer onder Vereniging.
 // Wat iemand ziet hangt van zijn rol af (GET /api/beheer/ik). Dat is alleen het menu: de server controleert elke aanvraag zelf.
@@ -195,6 +195,7 @@ export type Section =
   | "sinterklaas"
   | "garage"
   | PlannedEvent
+  | "activiteiten"
   | "communicatie"
   | "website"
   | "statistieken"
@@ -210,6 +211,7 @@ export const MENU: MenuGroup[] = [
   {
     title: "Vereniging",
     items: [
+      { id: "activiteiten", label: "Activiteiten", hint: "Vaste activiteiten zoals Breien & Spellen", href: "#activiteiten", roles: MAIN },
       { id: "communicatie", label: "Communicatie", hint: "Eén module voor alle mails en nieuwsbrieven", href: "#communicatie", roles: MANAGERS },
       { id: "website", label: "Websitebeheer", hint: "De algemene teksten van de wijkwebsite", href: "#website", roles: MAIN },
       { id: "statistieken", label: "Bezoekersstatistieken", hint: "Bezoeken per dag en pagina", href: "#statistieken", roles: MAIN },
@@ -259,7 +261,7 @@ export type Route =
   | { section: PlannedEvent }
   | { section: "communicatie"; view: CommView; eventId: string | null }
   | { section: "instellingen"; view: SettingsView }
-  | { section: "website" | "statistieken" | "gebruikers" };
+  | { section: "activiteiten" | "website" | "statistieken" | "gebruikers" };
 
 export const homeFor = (role: AdminRole): Route =>
   role === "hoofdbeheerder" ? { section: "overzicht" } : { section: "garage", view: "dashboard", id: null, query: new URLSearchParams() };
@@ -286,7 +288,7 @@ function parse(hash: string): Route | null {
   }
   if (first === "instellingen") return { section: "instellingen", view: second === "bewaren" || second === "systeem" ? second : "privacy" };
   if (first in LEGACY_SETTINGS) return { section: "instellingen", view: LEGACY_SETTINGS[first] };
-  if (first === "website" || first === "statistieken" || first === "gebruikers") return { section: first };
+  if (first === "activiteiten" || first === "website" || first === "statistieken" || first === "gebruikers") return { section: first };
   // De oude korte adressen van Sinterklaasbeheer (#inschrijvingen, #teksten, #gps, …).
   if (first in LEGACY_SINT) return { section: "sinterklaas", view: LEGACY_SINT[first] };
   if (SINT_VIEWS.has(first) && first !== "dashboard" && first !== "instellingen") return { section: "sinterklaas", view: first as View };

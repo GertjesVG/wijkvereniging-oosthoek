@@ -31,6 +31,7 @@ import { handleCommunicationAdmin, handleGarageCommunication } from "./communica
 import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { handleRetentionAdmin } from "./bewaren.ts";
+import { handleActivitiesAdmin } from "./activiteiten.ts";
 import { deleteByPassed, eraseEvent, eraseExpired } from "./wissen.ts";
 import { handleMapAdmin, loadMap, mapKey } from "./locaties.ts";
 import { xlsx, type Sheet } from "./xlsx.ts";
@@ -688,7 +689,9 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
     return handleCommunicationAdmin(request, env, path);
   }
   // Garageverkoop: alleen het logo van een wijk is een upload met ruwe bytes (eigen kop, zoals bij media).
-  const upload = path[0] === "garage" && method === "POST" && !(request.headers.get("Content-Type") ?? "").startsWith("application/json");
+  // Vaste activiteiten: een eigen beeld of flyer is ook een upload met ruwe bytes.
+  const upload =
+    (path[0] === "garage" || path[0] === "activiteiten") && method === "POST" && !(request.headers.get("Content-Type") ?? "").startsWith("application/json");
   if (method !== "GET" && !(upload ? trustedUpload(request) : trustedMutation(request))) return fail(403, "VERBODEN", "Verzoek geweigerd.");
   const [section, key, action] = path;
   if (section === "login" && !key && method === "POST") return login(request, env);
@@ -705,6 +708,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   if (section === "garage") return handleGarageAdmin(request, env, actor, path);
   // Al de rest (Sinterklaas, website, statistieken, gebruikers) alleen voor een hoofdbeheerder.
   if (actor.role !== "hoofdbeheerder") return fail(403, "VERBODEN", "Hiervoor heb je geen toegang.");
+  // Vaste activiteiten zoals Breien & Spellen (server/activiteiten.ts).
+  if (section === "activiteiten") return handleActivitiesAdmin(request, env, path);
   // Gebruikersbeheer (server/toegang.ts).
   if (section === "gebruikers") return handleUsersAdmin(request, db, actor, path);
   // Inschrijvingen van de jaren uit het Sinterklaasbeheer (sinterklaas-<jaar>) aanmelden (server/evenement.ts).
