@@ -1,9 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fase";
 
 test("hero behoudt gezicht, mijter en beide paarden bij verkleinen en maximaliseren", async ({
   page,
 }) => {
   await page.goto("/");
+  // Eerst wachten tot de illustratie geladen is: zonder naturalWidth kloppen de berekende punten niet.
+  await expect
+    .poll(() => page.locator(".hero-illustration img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
   // Herkenningspunten op de ongewijzigde illustratie van 1817 × 866 pixels.
   const points = [
     [0.6, 0.12],

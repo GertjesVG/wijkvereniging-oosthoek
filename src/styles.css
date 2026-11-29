@@ -503,6 +503,9 @@ main:focus {
 .page-heading h1 {
   color: var(--red);
   margin-bottom: 18px;
+  /* Lange woorden ("privacyverklaring") op 320 px afbreken in plaats van zijwaarts te laten schuiven. */
+  hyphens: auto;
+  overflow-wrap: break-word;
 }
 .page-lead {
   font-size: 17px;

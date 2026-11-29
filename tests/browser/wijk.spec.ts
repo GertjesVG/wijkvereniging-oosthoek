@@ -2,7 +2,8 @@
 // Vereist `npm run build:cloudflare` en `npm run dev:api` (wrangler pages dev _site, poort 8788, lokale database).
 // De inschrijfstatus is hier altijd nagebootst; er gaat geen enkele inschrijving of mail de deur uit.
 import { readFileSync } from "node:fs";
-import { expect, test, type Page, type Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
+import { expect, test } from "./fase";
 import { PNG } from "pngjs";
 import jsQR from "jsqr";
 import sponsors from "../../src/content/sponsors.json" with { type: "json" };
@@ -337,6 +338,8 @@ test("wijkhuis: beeld, locatie en route; kaarttegels pas na de klik, zonder loca
       (window as unknown as { geoCalls: number }).geoCalls++;
     };
   });
+  // De vertrekregel staat er tot en met de dag van Sinterklaas: de klok vastzetten maakt de test los van de datum.
+  await page.clock.setFixedTime(new Date("2026-11-20T10:00:00+01:00"));
   await page.goto(`${SITE}/#/wijkhuis`);
   const main = page.locator("main");
   await expect(page.locator("h1")).toHaveText("Waar is ons wijkhuis?");

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fase";
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 // Lege kaarttegel (1×1 PNG): kaarttests zonder verbinding met OpenStreetMap.

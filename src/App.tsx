@@ -105,7 +105,8 @@ export default function App() {
       // daarna het onderdeel nog één keer uitlijnen.
       document.fonts?.ready.then(() => target.scrollIntoView());
     } else window.scrollTo({ top: 0, behavior: "instant" });
-  }, [page]);
+    // Ook opnieuw zodra de evenementfase geladen is: daarvoor staat de inhoud (en dus het anker) nog niet op de pagina.
+  }, [page, phase.status]);
   useEffect(() => {
     if (!menuOpen) return;
     const close = (e: KeyboardEvent) => {
