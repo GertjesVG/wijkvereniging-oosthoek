@@ -26,6 +26,7 @@ type Draft = {
   status: GarageEventStatus;
   autoOpen: boolean;
   autoClose: boolean;
+  confirmMail: boolean;
   priceText: string;
   conditionsText: string;
   conditionsVersion: string;
@@ -47,6 +48,7 @@ const draftOf = (e: GarageEvent): Draft => ({
   status: e.status,
   autoOpen: e.autoOpen,
   autoClose: e.autoClose,
+  confirmMail: e.confirmMail,
   priceText: e.priceText ?? "",
   conditionsText: e.conditions?.text ?? "",
   conditionsVersion: e.conditions?.version ?? "",
@@ -74,6 +76,7 @@ function patchOf(before: Draft, after: Draft): { patch: EventPatch; problem: str
   if (after.status !== before.status) patch.status = after.status;
   if (after.autoOpen !== before.autoOpen) patch.autoOpen = after.autoOpen;
   if (after.autoClose !== before.autoClose) patch.autoClose = after.autoClose;
+  if (after.confirmMail !== before.confirmMail) patch.confirmMail = after.confirmMail;
   if (after.priceText !== before.priceText) patch.priceText = orNull(after.priceText);
   if (after.conditionsText !== before.conditionsText) patch.conditionsText = orNull(after.conditionsText);
   if (after.conditionsVersion !== before.conditionsVersion && after.conditionsVersion.trim()) patch.conditionsVersion = after.conditionsVersion.trim();
@@ -251,12 +254,12 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
         <h3>Bevestigingsmail</h3>
         <div className="gv-mail">
           <label className="check">
-            <input type="checkbox" checked={e.confirmMail} disabled readOnly />
+            <input type="checkbox" checked={draft.confirmMail} disabled={!editable} onChange={(ev) => set("confirmMail", ev.target.checked)} />
             <span>Bevestigingsmail naar de deelnemer na inschrijving</span>
           </label>
           <p className="note">
-            Staat uit en blijft uit. Zet dit pas aan na toestemming van Gert: er gaat dan een echte mail naar elke deelnemer. De schakelaar is
-            in deze versie van de server nog niet bedienbaar.
+            Staat standaard uit. Zet dit pas aan na toestemming van Gert: daarna krijgt elke nieuwe inschrijving een echte
+            bevestigingsmail (wie eerder inschreef, krijgt er achteraf geen).
           </p>
         </div>
       </fieldset>

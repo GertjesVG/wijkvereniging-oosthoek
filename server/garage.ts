@@ -710,6 +710,11 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
     if (typeof body[key] === "boolean") next[column] = body[key] ? 1 : 0;
     else fields[key] = "Ongeldige waarde.";
   }
+  // Bevestigingsmail bij inschrijven: standaard uit; alleen een hoofdbeheerder kan hem (na toestemming van Gert) aanzetten.
+  if (body.confirmMail !== undefined) {
+    if (typeof body.confirmMail === "boolean") next.confirm_mail = body.confirmMail ? 1 : 0;
+    else fields.confirmMail = "Ongeldige waarde.";
+  }
   if (body.priceText !== undefined) {
     const value = body.priceText === null ? "" : cleanLong(body.priceText, 500);
     if (value === null) fields.priceText = "Hoogstens 500 tekens.";
@@ -792,7 +797,7 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
         `UPDATE garage_events SET title = ?2, event_date = ?3, start_time = ?4, end_time = ?5, reg_opens_at = ?6, reg_closes_at = ?7,
            map_publish_at = ?8, status = ?9, auto_open = ?10, auto_close = ?11, price_text = ?12, conditions_text = ?13,
            conditions_version = ?14, address_notice_text = ?15, address_notice_version = ?16, texts = ?17, numbering = ?18,
-           updated_at = ?19 WHERE id = ?1`,
+           updated_at = ?19, confirm_mail = ?20 WHERE id = ?1`,
       )
       .bind(
         event.id,
@@ -814,6 +819,7 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
         next.texts,
         next.numbering,
         now,
+        next.confirm_mail,
       ),
   );
   statements.push(auditStatement(db, actor, "jaar gewijzigd", event.id, event.id));

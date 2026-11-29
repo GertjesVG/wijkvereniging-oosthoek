@@ -82,6 +82,7 @@ const NEEDED: [string, string][] = [
   ["0018 bewaren en wissen", "erase_log"],
   ["0019 kleurplatengalerij", "gallery_artworks"],
   ["0020 garageverkoop en beheeraccounts", "garage_events"],
+  ["0021 garageverkoopcommunicatie", "comm_garage"],
 ];
 
 async function connection(env: StatusEnv): Promise<ConnectionAnswer> {

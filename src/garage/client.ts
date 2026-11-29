@@ -36,6 +36,7 @@ export type EventPatch = Partial<{
   status: "concept" | "gepland" | "afgesloten";
   autoOpen: boolean;
   autoClose: boolean;
+  confirmMail: boolean;
   priceText: string | null;
   conditionsText: string | null;
   conditionsVersion: string;
