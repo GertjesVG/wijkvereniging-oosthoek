@@ -1,7 +1,11 @@
 // Openbaar: /api/garageverkoop/... (ontwerp §5). Geen login; antwoorden bevatten uitsluitend toegelaten velden, nooit
 // namen, e-mail, telefoon, opmerkingen of inschrijvings-id's van deelnemers.
 //   GET  /api/garageverkoop                     het actuele geplande jaar (of year null = "Datum volgt")
-//   GET  /api/garageverkoop/<jaar>/kaart        de openbare locaties (Cache-Control: public, max-age=60)
+//   GET  /api/garageverkoop/<jaar>/kaart        de openbare locaties
+// Beide GET's staan 60 s in de Cloudflare-cache (Cache API) en in de browser (Cache-Control: public, max-age=60): een
+// ingetrokken locatie verdwijnt binnen ±1 minuut en een drukke dag leest D1 hoogstens ±1.440 keer. Bezoekers schrijven
+// niets in KV of D1 (alleen inschrijven en intrekken schrijven). Een aanvraag met Cache-Control: no-cache (harde
+// vernieuwing, tests) slaat de cache over en ververst ze.
 //   POST /api/garageverkoop/<jaar>/inschrijven  Turnstile, misbruikgrens, periode open, verplichte bevestigingen
 //   POST /api/garageverkoop/<jaar>/intrekken    referentie + e-mail ⇒ publicatie ingetrokken; antwoord altijd gelijk
 //   GET  /api/garageverkoop/logo/<wijk>         het logo van een wijk
@@ -9,7 +13,7 @@
 import type { GarageRegistrationResponse, PublicGarage, WithdrawResponse } from "../src/garage/api.ts";
 import { assignAssociation } from "../src/garage/wijk.ts";
 import { eventIdOf, mapPublic, registrationState, yearOf } from "../src/garage/regels.ts";
-import { connectionOf, errorMessage, fail, json, nowIso, readJson, sha256Hex, type Env } from "./basis.ts";
+import { connectionOf, errorMessage, fail, json, nowIso, readJson, sha256Hex, type Ctx, type Env } from "./basis.ts";
 import {
   activeOf,
   cleanRegistration,
@@ -39,6 +43,35 @@ const WITHDRAWN: WithdrawResponse = {
 
 const missingTable = (error: unknown) => errorMessage(error).includes("no such table");
 
+const PUBLIC_CACHE = { "Cache-Control": "public, max-age=60" };
+
+// Antwoord uit de Cloudflare-cache (60 s) of vers gemaakt. De sleutel is alleen het pad (zonder zoekdeel), zodat niemand de
+// cache kan omzeilen met ?x=willekeurig. Alleen een 200 wordt bewaard. Zonder Cache API (tests, lokaal) gewoon vers.
+async function cachedGet(request: Request, ctx: Ctx | undefined, make: () => Promise<Response>): Promise<Response> {
+  const cache = typeof caches === "undefined" ? null : caches.default;
+  const url = new URL(request.url);
+  const key = new Request(`${url.origin}${url.pathname}`);
+  const skip = /no-cache|no-store/i.test(request.headers.get("Cache-Control") ?? "") || request.headers.get("Pragma") === "no-cache";
+  if (cache && !skip) {
+    try {
+      const hit = await cache.match(key);
+      if (hit) {
+        const copy = new Response(hit.body, hit);
+        copy.headers.set("X-Garage-Cache", "HIT");
+        return copy;
+      }
+    } catch {}
+  }
+  const response = await make();
+  if (response.status === 200 && cache) {
+    const store = cache.put(key, response.clone()).catch(() => {});
+    if (ctx) ctx.waitUntil(store);
+    else await store;
+  }
+  response.headers.set("X-Garage-Cache", cache ? (skip ? "BYPASS" : "MISS") : "OFF");
+  return response;
+}
+
 const EMPTY: PublicGarage = {
   year: null,
   id: null,
@@ -55,6 +88,7 @@ const EMPTY: PublicGarage = {
   addressNotice: null,
   confirmedLocations: 0,
   mapPublic: false,
+  flyerPublished: false,
   turnstileSiteKey: null,
 };
 
@@ -100,6 +134,7 @@ async function current(env: Env): Promise<PublicGarage> {
       event.address_notice_text && event.address_notice_version ? { text: event.address_notice_text, version: event.address_notice_version } : null,
     confirmedLocations: confirmed?.n ?? 0,
     mapPublic: mapPublic(event),
+    flyerPublished: event.flyer_published_at !== null,
     turnstileSiteKey: registration === "open" ? env.TURNSTILE_SITE_KEY! : null,
   };
 }
@@ -107,7 +142,7 @@ async function current(env: Env): Promise<PublicGarage> {
 async function map(env: Env, year: number) {
   const event = env.DB ? await loadEvent(env.DB, eventIdOf(year)) : null;
   if (!event || !mapPublic(event)) return fail(404, "NIET_GEVONDEN", "De kaart van deze garageverkoop is (nog) niet gepubliceerd.");
-  return json(await publicLocations(env.DB!, event), 200, { "Cache-Control": "public, max-age=60" });
+  return json(await publicLocations(env.DB!, event), 200, PUBLIC_CACHE);
 }
 
 // Telt de recente pogingen van deze aansluiting en noteert de nieuwe; true = over de grens.
@@ -230,15 +265,15 @@ async function withdraw(request: Request, env: Env, year: number) {
   return json(WITHDRAWN);
 }
 
-export async function handleGaragePublic(request: Request, env: GarageEnv, path: string[]) {
+export async function handleGaragePublic(request: Request, env: GarageEnv, path: string[], ctx?: Ctx) {
   const method = request.method;
   const [first, action, extra] = path;
   try {
-    if (!first && method === "GET") return json(await current(env));
+    if (!first && method === "GET") return cachedGet(request, ctx, async () => json(await current(env), 200, PUBLIC_CACHE));
     if (first === "logo" && action && !extra && method === "GET") return serveLogo(env, action);
     const year = yearOf(first);
     if (year && !extra) {
-      if (action === "kaart" && method === "GET") return map(env, year);
+      if (action === "kaart" && method === "GET") return cachedGet(request, ctx, () => map(env, year));
       if (action === "inschrijven" && method === "POST") return register(request, env, year);
       if (action === "intrekken" && method === "POST") return withdraw(request, env, year);
     }

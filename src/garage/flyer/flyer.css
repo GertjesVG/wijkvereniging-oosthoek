@@ -1,0 +1,194 @@
+/* Flyer- en kaartgenerator: werkt in het beheer en op de wijkwebsite. Kleuren komen uit de variabelen van de pagina, met terugval. */
+.flyer-studio,
+.flyer-generator {
+  --flyer-ink: var(--ink, #243c35);
+  --flyer-muted: var(--muted, #55645b);
+  --flyer-green: var(--green, #24583d);
+  --flyer-dark: var(--dark, #153d2c);
+  --flyer-line: var(--line, #d9dfd4);
+  --flyer-yellow: var(--yellow, #f5ce37);
+  color: var(--flyer-ink);
+}
+.flyer-generator h2 {
+  margin: 0 0 8px;
+  font-size: 1.5rem;
+}
+.flyer-lead {
+  margin: 0 0 16px;
+  color: var(--flyer-muted);
+}
+.flyer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 0 0 14px;
+  color: var(--flyer-muted);
+}
+.flyer-meta strong {
+  color: var(--flyer-ink);
+}
+.flyer-note {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--flyer-line);
+  border-radius: 8px;
+  background: #f2f5ee;
+  font-size: 0.93rem;
+}
+.flyer-note-warn {
+  border-color: #e2c26c;
+  background: #fdf5dc;
+}
+.flyer-note-error {
+  border-color: #d29a9a;
+  background: #fbe9e7;
+  color: #7a1f1f;
+}
+.flyer-loading {
+  margin: 12px 0;
+  color: var(--flyer-muted);
+}
+.flyer-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: #e9eddf;
+}
+.flyer-start p {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: 0.95rem;
+}
+.flyer-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 0.93rem;
+}
+.flyer-check input {
+  margin-top: 4px;
+}
+.flyer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.flyer-tabs button {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--flyer-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--flyer-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.flyer-tabs button.is-active {
+  border-color: var(--flyer-green);
+  background: var(--flyer-green);
+  color: #fff;
+}
+.flyer-preview {
+  position: relative;
+  max-width: 760px;
+  margin: 0 0 8px;
+  padding: 12px;
+  border: 1px solid var(--flyer-line);
+  border-radius: 10px;
+  background: #eef0ea;
+  overflow: auto;
+}
+.flyer-canvas canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 2px 10px #0003;
+}
+.flyer-canvas.is-busy {
+  opacity: 0.4;
+}
+.flyer-version {
+  margin: 0 0 18px;
+  color: var(--flyer-muted);
+  font-size: 0.82rem;
+}
+.flyer-downloads h3 {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+}
+.flyer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.flyer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--flyer-green);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--flyer-green);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.flyer-btn span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.flyer-btn small {
+  color: var(--flyer-muted);
+  font-size: 0.78rem;
+}
+.flyer-btn:hover:not(:disabled) {
+  background: #f2f5ee;
+}
+.flyer-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.flyer-btn-primary {
+  background: var(--flyer-green);
+  color: #fff;
+  justify-content: center;
+}
+.flyer-btn-primary:hover:not(:disabled) {
+  background: var(--flyer-dark);
+}
+.flyer-btn-quiet {
+  min-height: 40px;
+  border-color: var(--flyer-line);
+  color: var(--flyer-ink);
+}
+.flyer-btn[aria-busy="true"] svg:first-child {
+  animation: flyer-spin 1s linear infinite;
+}
+.flyer-hint {
+  margin: 12px 0 0;
+  color: var(--flyer-muted);
+  font-size: 0.86rem;
+}
+@keyframes flyer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flyer-btn[aria-busy="true"] svg:first-child {
+    animation: none;
+  }
+}

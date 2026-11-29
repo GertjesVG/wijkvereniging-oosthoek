@@ -124,6 +124,8 @@ async function call(method, url, body, who, headers = {}) {
   const res = await fetch(BASE + url, {
     method,
     headers: {
+      // De openbare GET's staan 60 s in de cache (server/garage-publiek.ts); deze test wil elke verandering meteen zien.
+      "Cache-Control": "no-cache",
       ...(body !== undefined ? { "Content-Type": "application/json", Origin: BASE } : {}),
       ...(who && cookies[who] ? { Cookie: cookies[who] } : {}),
       ...headers,

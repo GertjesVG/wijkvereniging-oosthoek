@@ -49,6 +49,7 @@ import {
   type MapLocationRow,
   type VisibilityRow,
 } from "../src/garage/regels.ts";
+import type { PublicDataset } from "../src/garage/flyer/gegevens.ts";
 import type { RegistrationEvent } from "../src/inschrijving/evenementen.ts";
 import { fromBrusselsInput } from "../src/inschrijving/periode.ts";
 import { errorMessage, fail, json, nowIso, readJson, type Env } from "./basis.ts";
@@ -501,7 +502,8 @@ export async function markPublished(db: D1Database, event: EventRow) {
 }
 
 // Wat er op de openbare kaart staat (ook gebruikt door server/garage-publiek.ts en het dashboard).
-export async function publicLocations(db: D1Database, event: EventRow) {
+// preview = wat er op de kaart zou staan als ze openbaar was (voorvertoning van de flyer in het beheer); zelfde regels.
+export async function publicLocations(db: D1Database, event: EventRow, preview = false) {
   const [associations, locations, registrations] = await db.batch([
     db
       .prepare(
@@ -518,7 +520,7 @@ export async function publicLocations(db: D1Database, event: EventRow) {
       .bind(event.id),
   ]);
   return publicMap(
-    mapPublic(event),
+    preview || mapPublic(event),
     associations.results as MapAssociation[],
     locations.results as MapLocationRow[],
     registrations.results as VisibilityRow[],
@@ -1456,6 +1458,31 @@ async function auditLog(db: D1Database, actor: Actor) {
   return json(results.filter((r) => !r.event_id || canSeeEvent(actor, r.event_id)).map(toAudit));
 }
 
+// ---------- Publieke dataset voor de flyer- en kaartgenerator ----------
+
+// Wat de openbare kaart toont of zou tonen, met dezelfde functie en dezelfde velden (publicLocations), ook vóór de kaart
+// gepubliceerd is (published = false). Alleen openbare gegevens van het evenement en de locaties: voor iedereen die dit jaar
+// mag zien, dus ook voor alleen_lezen. Geen namen, e-mail, telefoon, opmerkingen of inschrijvings-id's.
+export async function publicDataset(db: D1Database, event: EventRow): Promise<PublicDataset> {
+  const associations = activeOf(await eventAssociations(db, event.id));
+  return {
+    event: {
+      year: event.year,
+      title: event.title,
+      eventDate: event.event_date,
+      startTime: event.start_time,
+      endTime: event.end_time,
+      texts: parseJson<GarageTexts>(event.texts, {}),
+      priceText: event.price_text,
+      associations: associations.map((a) => ({ id: a.id, name: a.name, color: a.color, logo: logoPath(a) })),
+    },
+    locations: await publicLocations(db, event, true),
+    published: mapPublic(event),
+    flyerPublished: event.flyer_published_at !== null,
+    generatedAt: nowIso(),
+  };
+}
+
 // ---------- Router: /api/beheer/garage/... ----------
 
 export async function handleGarageAdmin(request: Request, env: GarageEnv, actor: Actor, path: string[]): Promise<Response> {
@@ -1527,6 +1554,7 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       if (action === "kaart" && method === "GET") return json(await adminMap(db, actor, event));
       if (action === "opzoeken" && method === "POST") return geocode(request, env, db, actor, event);
       if (action === "export" && method === "GET") return exportXlsx(db, actor, event, url);
+      if (action === "publieke-dataset" && method === "GET") return json(await publicDataset(db, event));
       return NOT_FOUND();
     }
     if (section === "inschrijvingen") {
