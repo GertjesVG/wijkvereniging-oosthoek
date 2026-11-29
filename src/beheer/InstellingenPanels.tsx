@@ -219,7 +219,7 @@ export function BedankPanel() {
       <section className="panel" aria-labelledby="bedank-title">
         <h2 id="bedank-title">Bedankpagina</h2>
         <p className="muted small">
-          Buiten het Sinterklaasseizoen zien bezoekers de bedankpagina met twee onderdelen: <strong>Bedankt</strong> en <strong>Onze kleurplaten</strong>,
+          Buiten het Sinterklaasseizoen zien bezoekers de bedankpagina met twee onderdelen: <strong>Bedankt</strong> en <strong>Kleurplatengalerij</strong>,
           plus de knop Terug naar Oosthoek. De volledige Sinterklaaswebsite opent vanzelf weer op de seizoensopening.
         </p>
         <p className="sint-links">

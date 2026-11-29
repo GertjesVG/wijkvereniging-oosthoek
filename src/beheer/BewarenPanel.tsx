@@ -189,7 +189,7 @@ export function BewarenPanel() {
             <li>Teksten per jaar en de bedankpagina</li>
             <li>Werkelijk gereden GPS-routes en gepubliceerde routeplannen (per jaar, zonder namen)</li>
             <li>Anonieme statistieken: aantallen en leeftijden van de ingeschreven kinderen</li>
-            <li>Gepubliceerde foto's, kleurplaten en ander evenementmateriaal</li>
+            <li>Kleurplatengalerij: gepubliceerde kleurplaten zonder persoonsgegevens</li>
           </ul>
         </div>
         <div>

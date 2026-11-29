@@ -25,7 +25,7 @@ const sections = [
   ["website", "Onze website"],
   ["sinterklaas", "Sinterklaas en de kleurwedstrijd"],
   ["activiteiten", "Garageverkoop, paasfeest en wijkfeest"],
-  ["publicaties", "Foto’s, kleurplaten en uitslagen"],
+  ["publicaties", "Kleurplatengalerij"],
   ["lief-en-leed", "Lief en leed in onze wijk"],
   ["sponsors", "Onze sponsors"],
   ["ontvangers", "Met wie delen we gegevens?"],
@@ -237,7 +237,7 @@ export default function PrivacyPage() {
                 De bevestigingsmail en onze antwoorden lopen via het gratis Gmail-account van de vereniging. Hoe lang we
                 dit alles bewaren, lees je bij <To id="bewaring">Hoe lang bewaren we gegevens?</To>
               </p>
-              {/* VOORSTEL – nog goed te keuren door Gert/bestuur: onderdeel "Evenementencommunicatie" (28-11-2026). */}
+              {/* Goedgekeurd door het bestuur (GO Gert 29-11-2026): onderdeel "Evenementencommunicatie". */}
               <h3>Evenementencommunicatie</h3>
               <p>
                 Het e-mailadres uit je inschrijving gebruiken we alleen voor berichten over dat evenement: de
@@ -255,7 +255,7 @@ export default function PrivacyPage() {
               </p>
               <p>
                 Na afloop krijgt elk e-mailadres hoogstens één bedankmail. Daarin staat een groepsfoto van Sinterklaas en
-                zijn helpers, zonder kinderen.
+                zijn Pieten.
               </p>
               <p>Geen berichten meer ontvangen? Antwoord op de mail en laat het ons weten, dan sturen we je niets meer.</p>
               <Basis>
@@ -297,20 +297,16 @@ export default function PrivacyPage() {
             </Section>
 
             <Section id="publicaties">
+              {/* Goedgekeurd door het bestuur (GO Gert 29-11-2026): geen ouderregistratie of toestemmingsmodule; uitsluitend
+                  ingekleurde kleurplaten zonder persoonsgegevens. Een nieuwe kleurplaat is nooit vanzelf openbaar.
+                  Toetsing: Project dossier\PRIVACY-VOORSTEL-GARAGEVERKOOP-EN-GALERIJ-2026-11-29.md, B1. */}
               <p>
-                We delen graag mooie momenten uit de wijk. Tegelijk begrijpen we dat niet iedereen herkenbaar op een foto
-                of in een publicatie wil staan.
-              </p>
-              {/* VOORSTEL – aangepast aan het besluit van Gert van 29-11-2026 (geen ouderregistratie, toestemmingsmodule of
-                  bevestigingsmails; alleen de ingekleurde tekening zonder identificerende gegevens). Nog goed te keuren.
-                  Een nieuwe kleurplaat is nooit vanzelf openbaar. Toetsing: Project dossier\PRIVACY-VOORSTEL-GARAGEVERKOOP-EN-GALERIJ-2026-11-29.md, B. */}
-              <h3>Kleurplatengalerij</h3>
-              <p>
-                Op de pagina “Onze kleurplaten” tonen we de ingekleurde kleurplaten van de kinderen die meededen aan de
-                kleurwedstrijd. We tonen alleen de tekening zelf. Voor we een kleurplaat tonen, kijken we ze met de hand na
-                en dekken we alles af waaraan iemand het kind kan herkennen: naam, leeftijd, adres, handtekening of
-                initialen, school of klas en andere persoonlijke gegevens. We tonen geen foto van het kind en geen
-                rangschikking, en we veranderen niets aan de tekening zelf.
+                In de Kleurplatengalerij tonen we de ingekleurde kleurplaten van de kinderen die meededen aan de
+                kleurwedstrijd. We tonen uitsluitend de ingekleurde kleurplaat zelf, zonder persoonsgegevens en zonder
+                rangschikking. Voor we een kleurplaat tonen, kijken we ze met de hand na en dekken we alles af waaraan
+                iemand het kind kan herkennen: naam, leeftijd, adres, handtekening of initialen, school of klas en andere
+                persoonlijke gegevens. Behalve het afdekken, rechtzetten of bijsnijden veranderen we niets aan de
+                tekening.
               </p>
               <p>
                 De tekening blijft het werk van het kind. We tonen ze alleen op deze website, zonder naam en zonder
@@ -330,18 +326,6 @@ export default function PrivacyPage() {
                 Dat sluit aan bij de kleurwedstrijd waarvoor de tekening werd ingediend, en omdat we alles afdekken wat
                 naar het kind verwijst, blijft de impact klein. Je kunt je daar altijd tegen verzetten.
               </Basis>
-              <h3>Andere publicaties</h3>
-              <p>
-                Verder publiceren we op deze website geen uitslagen, geen namen van kinderen en geen foto’s van
-                activiteiten. De afbeeldingen op de Sinterklaaspagina’s tonen geen herkenbare kinderen.
-              </p>
-              <p>
-                Deelnemen aan een activiteit betekent niet dat we foto’s, tekeningen, uitslagen, namen of adressen mogen
-                publiceren: dat is telkens een apart doel. Willen we iets publiceren, zoals foto’s van een activiteit of
-                de winnaars van een wedstrijd, dan zeggen we vooraf wat we publiceren, waar en op welke grond, en vullen
-                we deze verklaring aan. Bij herkenbare foto’s houden we ook rekening met het recht op afbeelding; bij
-                kinderen zijn we extra voorzichtig.
-              </p>
             </Section>
 
             <Section id="lief-en-leed">
@@ -453,7 +437,7 @@ export default function PrivacyPage() {
                     ruimen we apart op, ook uiterlijk die dag.
                   </dd>
                 </div>
-                {/* VOORSTEL – nog goed te keuren door Gert/bestuur: wisdatum van het verzendregister (voorstel: 31 januari na het evenement). */}
+                {/* Goedgekeurd door het bestuur (GO Gert 29-11-2026): wisdatum van het verzendregister. */}
                 <div>
                   <dt>Register van verstuurde berichten</dt>
                   <dd>
@@ -461,7 +445,7 @@ export default function PrivacyPage() {
                     inschrijving, voor Sinterklaas {event.year} op {deleteByLabel}.
                   </dd>
                 </div>
-                {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): regel vanaf 2027. */}
+                {/* Goedgekeurd door het bestuur (GO Gert 29-11-2026): regel vanaf 2027. */}
                 <div>
                   <dt>Inschrijvingen vanaf 2027</dt>
                   <dd>
@@ -492,16 +476,16 @@ export default function PrivacyPage() {
                   <dt>Versluierde code tegen misbruik</dt>
                   <dd>Hoogstens een dag.</dd>
                 </div>
-                {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): scans en galerij. De regel voor de tekeningen van 2026 blijft. */}
+                {/* Goedgekeurd door het bestuur (GO Gert 29-11-2026): scans en galerij. De regel voor de tekeningen van 2026 blijft. */}
                 <div>
                   <dt>Tekeningen en oorspronkelijke scans</dt>
                   <dd>
                     Tot na de kleurwedstrijd, en uiterlijk tot {deleteByLabel}. Dat geldt ook voor de scans met naam en
-                    leeftijd: die halen we dan uit het beheer en we houden er geen kopie van.
+                    leeftijd in het beheer.
                   </dd>
                 </div>
                 <div>
-                  <dt>Kleurplaten in de galerij</dt>
+                  <dt>Kleurplatengalerij</dt>
                   <dd>
                     De nagekeken versie, zonder naam, leeftijd of ander herkenbaar gegeven, blijft in de galerij tot het bestuur ze offline haalt, of
                     meteen als je dat vraagt.

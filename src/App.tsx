@@ -57,7 +57,7 @@ const menuLinks = pageLinks.filter(([key]) => key !== "privacy");
 // kleurwedstrijd, route, praktische info, contact) tonen dan via een rechtstreeks adres de bedankpagina.
 const closedLinks = [
   ["bedankt", "Bedankt"],
-  ["kleurplaten", "Onze kleurplaten"],
+  ["kleurplaten", "Kleurplatengalerij"],
 ] as const;
 export default function App() {
   const phase = useEventPhase();
@@ -88,7 +88,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     const label =
-      page === "kleurplaten" ? "Onze kleurplaten" : closed ? "Bedankt" : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
+      page === "kleurplaten" ? "Kleurplatengalerij" : closed ? "Bedankt" : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
     document.title = `${label} · Sinterklaas Oosthoek ${year}`;
   }, [page, closed, year]);
   useEffect(() => {
@@ -171,7 +171,7 @@ export default function App() {
       <header className="site-header">
         <div className={closed ? "header-inner header-closed" : "header-inner"}>
           <Brand onNavigate={() => setMenuOpen(false)} year={year} />
-          {/* Na het evenement: alleen Bedankt en Onze kleurplaten, zonder uitklapmenu. */}
+          {/* Na het evenement: alleen Bedankt en Kleurplatengalerij, zonder uitklapmenu. */}
           {closed && (
             <nav className="navigation navigation-closed" aria-label="Hoofdnavigatie">
               {closedLinks.map(([key, label]) => (
