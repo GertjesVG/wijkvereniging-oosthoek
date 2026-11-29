@@ -230,7 +230,7 @@ export function BedankPanel() {
             <Eye size={15} aria-hidden="true" /> Voorvertoning kleurplatengalerij
           </a>
           <a href="#teksten">
-            <PenLine size={15} aria-hidden="true" /> Teksten en cijfers aanpassen (Teksten van de website › Bedankpagina)
+            <PenLine size={15} aria-hidden="true" /> Teksten en cijfers aanpassen (Sinterklaasteksten › Bedankpagina)
           </a>
         </p>
         <p className="note">

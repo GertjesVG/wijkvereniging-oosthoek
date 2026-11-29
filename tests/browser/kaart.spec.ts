@@ -3,6 +3,7 @@
 // Nagebootste API met uitsluitend fictieve gegevens en lege kaarttegels. Beheer op de preview van de build (5174):
 // `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
 import { expect, test, type Page } from "@playwright/test";
+import { mockIk } from "./beheer-ik";
 
 const BEHEER = "http://127.0.0.1:5174/beheer/";
 const tile = Buffer.from(
@@ -45,6 +46,7 @@ async function open(page: Page, data: typeof map = map) {
   page.on("pageerror", (e) => pageErrors.push(e.message));
   const lookups: unknown[] = [];
   await page.route("https://tile.openstreetmap.org/**", (r) => r.fulfill({ body: tile, contentType: "image/png" }));
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [summary] }));
   await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/beheer/gps", (r) => r.fulfill({ status: 503, json: { error: "ONBEKEND", message: "Niet in deze test." } }));

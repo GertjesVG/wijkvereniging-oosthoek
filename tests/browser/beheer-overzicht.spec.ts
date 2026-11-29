@@ -3,6 +3,7 @@
 // Nagebootste API, uitsluitend fictieve gegevens. Beheer op de preview van de build (5174), zoals in maximum.spec.ts:
 // `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
 import { expect, test, type Page } from "@playwright/test";
+import { mockIk } from "./beheer-ik";
 
 const BEHEER = "http://127.0.0.1:5174/beheer/";
 const PERIOD = { opensAt: "2026-11-04T23:00:00.000Z", closesAt: "2026-11-27T23:00:00.000Z" };
@@ -35,6 +36,7 @@ const oneFamily = (pickedUp = 0) =>
 type Server = { events: unknown[]; list: unknown[]; failEvents: boolean; eventCalls: number };
 
 async function fakeApi(page: Page, server: Server) {
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => {
     server.eventCalls++;
     return server.failEvents
@@ -95,7 +97,9 @@ test("terug naar Inschrijvingen na een ander onderdeel: kaarten en lijst tonen d
   await expectCards(page, "0", "0", "0", "0 / 0 / 0");
   server.events = [oneFamily()];
   server.list = [registration()];
+  // Bezoekersstatistieken staan op het hoofdniveau; terug naar Sinterklaasbeheer toont zijn groepen weer.
   await page.getByRole("link", { name: "Bezoekersstatistieken" }).click();
+  await page.getByRole("link", { name: "Sinterklaasbeheer", exact: true }).click();
   await page.getByRole("link", { name: "Inschrijvingen", exact: true }).click();
   await expect(page.locator(".registration-head")).toHaveCount(1);
   await expectCards(page, "2", "1", "0", "0 / 1 / 0");

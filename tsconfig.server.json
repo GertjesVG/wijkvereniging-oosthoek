@@ -12,5 +12,6 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types", "vite/client"]
   },
-  "include": ["functions", "server", "src/inschrijving/api.ts", "src/inschrijving/evenementen.ts", "src/inschrijving/periode.ts", "src/content/event.ts", "src/gps/api.ts", "src/bezoek/paginas.ts", "src/communicatie", "src/garage"]
+  "include": ["functions", "server", "src/inschrijving/api.ts", "src/inschrijving/evenementen.ts", "src/inschrijving/periode.ts", "src/content/event.ts", "src/gps/api.ts", "src/bezoek/paginas.ts", "src/communicatie", "src/garage"],
+  "exclude": ["src/garage/client.ts", "src/garage/flyer", "src/garage/publiek"]
 }

@@ -2,6 +2,7 @@
 // OpenStreetMap). Vereist `npm run dev` (5173) en voor het beheer de gebouwde versie:
 // `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
 import { expect, test, type Page } from "@playwright/test";
+import { mockIk } from "./beheer-ik";
 
 const BEHEER = "http://127.0.0.1:5174/beheer/";
 const tile = Buffer.from(
@@ -137,6 +138,7 @@ test("beheer op de gsm: verbinding, Start en Stop", async ({ page }) => {
   const stopped = { configured: true, session: null, public: off, device, hours: { default: 4, max: 8 } };
   const started = { ...stopped, session: { since: "2026-11-28T10:30:00.000Z", until: "2026-11-28T14:30:00.000Z" }, public: live() };
   const posted: unknown[] = [];
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [summary] }));
   await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/beheer/gps", (r) => {
@@ -174,6 +176,7 @@ test("beheer: gekozen stopduur blijft staan bij verversen, wordt toegepast en bl
   let current: unknown = stopped;
   let gets = 0;
   const posted: { action: string; hours?: number }[] = [];
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [summary] }));
   await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/beheer/gps", (r) => {
@@ -271,6 +274,7 @@ test("beheer: Pauzeer en Hervat binnen de lopende sessie, met de stand van de ro
   const pausedState = { ...running, session: { ...session, pausedSince: "2026-11-28T11:00:00.000Z" }, public: { state: "off", refreshSeconds: 60, paused: true } };
   let current: unknown = running;
   const posted: unknown[] = [];
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [summary] }));
   await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/beheer/gps", (r) => {
