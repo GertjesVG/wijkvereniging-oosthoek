@@ -148,7 +148,7 @@ export function Editor({
             </div>
             <p className="muted small">
               {mode === "afdekken"
-                ? "Sleep een kader over een naam, adres of ander persoonsgegeven: dat stuk wordt volledig afgedekt in de openbare versie."
+                ? "Sleep een kader over alles wat het kind herkenbaar maakt (naam, leeftijd, adres, handtekening of initialen, school of klas): dat stuk wordt volledig afgedekt in de openbare versie."
                 : "Sleep een kader rond het deel van de tekening dat zichtbaar moet zijn."}
             </p>
           </div>

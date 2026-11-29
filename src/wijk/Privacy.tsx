@@ -301,15 +301,20 @@ export default function PrivacyPage() {
                 We delen graag mooie momenten uit de wijk. Tegelijk begrijpen we dat niet iedereen herkenbaar op een foto
                 of in een publicatie wil staan.
               </p>
-              {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): onderdeel "Kleurplatengalerij". Tot het akkoord
-                  blijft de galerij leeg: een nieuwe kleurplaat is nooit vanzelf openbaar. Open besluit: of het bestuur in
-                  plaats van gerechtvaardigd belang vooraf schriftelijke toestemming wil vragen (dat kan pas vanaf 2027). */}
+              {/* VOORSTEL – aangepast aan het besluit van Gert van 29-11-2026 (geen ouderregistratie, toestemmingsmodule of
+                  bevestigingsmails; alleen de ingekleurde tekening zonder identificerende gegevens). Nog goed te keuren.
+                  Een nieuwe kleurplaat is nooit vanzelf openbaar. Toetsing: Project dossier\PRIVACY-VOORSTEL-GARAGEVERKOOP-EN-GALERIJ-2026-11-29.md, B. */}
               <h3>Kleurplatengalerij</h3>
               <p>
-                Op de pagina “Onze kleurplaten” tonen we de ingekleurde kleurplaten van de kinderen. Voor we een
-                kleurplaat tonen, dekken we de naam, de leeftijd en andere persoonlijke gegevens af. We tonen geen naam,
-                geen leeftijd, geen foto van het kind en geen rangschikking, en we verzinnen of veranderen niets aan de
-                tekening zelf.
+                Op de pagina “Onze kleurplaten” tonen we de ingekleurde kleurplaten van de kinderen die meededen aan de
+                kleurwedstrijd. We tonen alleen de tekening zelf. Voor we een kleurplaat tonen, kijken we ze met de hand na
+                en dekken we alles af waaraan iemand het kind kan herkennen: naam, leeftijd, adres, handtekening of
+                initialen, school of klas en andere persoonlijke gegevens. We tonen geen foto van het kind en geen
+                rangschikking, en we veranderen niets aan de tekening zelf.
+              </p>
+              <p>
+                De tekening blijft het werk van het kind. We tonen ze alleen op deze website, zonder naam en zonder
+                winstoogmerk.
               </p>
               <p>
                 De oorspronkelijke scan, met naam en leeftijd, is nooit openbaar: alleen de bevoegde organisatoren zien ze
@@ -321,8 +326,9 @@ export default function PrivacyPage() {
                 meteen offline. Je hoeft geen reden te geven.
               </p>
               <Basis>
-                Ons gerechtvaardigd belang om de kinderen van de wijk te bedanken en hun werk te tonen (artikel 6.1.f AVG),
-                met de naam en de leeftijd afgedekt. Je kunt je daar altijd tegen verzetten.
+                Ons gerechtvaardigd belang om de kinderen van de wijk te bedanken en hun werk te tonen (artikel 6.1.f AVG).
+                Dat sluit aan bij de kleurwedstrijd waarvoor de tekening werd ingediend, en omdat we alles afdekken wat
+                naar het kind verwijst, blijft de impact klein. Je kunt je daar altijd tegen verzetten.
               </Basis>
               <h3>Andere publicaties</h3>
               <p>
@@ -497,7 +503,7 @@ export default function PrivacyPage() {
                 <div>
                   <dt>Kleurplaten in de galerij</dt>
                   <dd>
-                    De afgedekte versie, zonder naam of leeftijd, blijft in de galerij tot het bestuur ze offline haalt, of
+                    De nagekeken versie, zonder naam, leeftijd of ander herkenbaar gegeven, blijft in de galerij tot het bestuur ze offline haalt, of
                     meteen als je dat vraagt.
                   </dd>
                 </div>

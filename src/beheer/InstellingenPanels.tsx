@@ -202,7 +202,7 @@ export function PrivacyPanel() {
       <ul>
         <li>Inschrijvingen (ouder, kinderen, adres, e-mail): alleen in het beheer; wissen volgens Bewaartermijnen.</li>
         <li>Evenementmails: alleen aan ingeschreven ouders, over dat evenement; één mail per e-mailadres; register van verzendingen.</li>
-        <li>Kleurplatengalerij: openbaar alleen de afgedekte versie, zonder naam; de oorspronkelijke scan nooit.</li>
+        <li>Kleurplatengalerij: openbaar alleen de nagekeken versie, zonder naam, leeftijd of ander herkenbaar gegeven; de oorspronkelijke scan nooit.</li>
         <li>Nieuwsbriefafbeeldingen: alleen in de mail, niet openbaar op de website.</li>
       </ul>
       <p className="sint-links">
