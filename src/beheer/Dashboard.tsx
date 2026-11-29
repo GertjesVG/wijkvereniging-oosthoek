@@ -3,6 +3,9 @@ import { Download, LogOut, Mail, Menu, RefreshCw, Trash2 } from "lucide-react";
 import type { AdminEventSummary, AdminRegistration } from "../inschrijving/api";
 import { renderConfirmation, repliesInGmail } from "../inschrijving/bevestigingsmail";
 import { registrationNotice, toBrusselsInput } from "../inschrijving/periode";
+import type { AdminMe, AdminRole } from "../garage/api";
+import { garage } from "../garage/client";
+import { Activeren, Login } from "./Aanmelden";
 import { AdminError, api, describeError, downloadExport, setUnauthorizedHandler } from "./client";
 import { GpsPanel } from "./GpsPanel";
 import { RegistrationItem } from "./RegistrationItem";
@@ -11,7 +14,7 @@ import { StatsPanel } from "./StatsPanel";
 import { TextsPanel } from "./TextsPanel";
 import { BewarenPanel } from "./BewarenPanel";
 import { BedankPanel, OpslagPanel, PrivacyPanel, VerbindingPanel } from "./InstellingenPanels";
-import { NAV, itemOf, viewOf, type View } from "./navigatie";
+import { NAV, garageHref, garageNavFor, routeOf, routeTitle, sectionsFor, type Route } from "./navigatie";
 import { ErrorNote, formatDay, useAction } from "./ui";
 
 // Leaflet en de kaart pas laden als het onderdeel "Kinderen op kaart" geopend wordt.
@@ -21,51 +24,9 @@ const RoutesPanel = lazy(() => import("./routes/RoutesPanel")); // Gereden route
 const GaleriePanel = lazy(() => import("./galerij/GaleriePanel")); // Kleurplatengalerij (#galerij)
 // Evenementencommunicatie (#communicatie, #nieuwsbrief, #verzendhistoriek).
 const CommunicatiePanel = lazy(() => import("./communicatie/CommunicatiePanel"));
-
-// ---------- Inloggen ----------
-
-function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
-  const [password, setPassword] = useState("");
-  const { busy, error, run } = useAction();
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!password) return;
-    const ok = await run(async () => {
-      await api.login(password);
-      return true;
-    });
-    if (ok) {
-      setPassword("");
-      onLoggedIn();
-    }
-  }
-
-  return (
-    <main className="login-wrap">
-      <form className="login-card" onSubmit={submit}>
-        <p className="eyebrow">WIJKVERENIGING OOSTHOEK</p>
-        <h1>Beheer</h1>
-        <label className="field">
-          <span>Wachtwoord</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={busy}
-            autoFocus
-            required
-          />
-        </label>
-        <ErrorNote>{error}</ErrorNote>
-        <button type="submit" className="btn btn-primary" disabled={busy || !password}>
-          {busy ? "Bezig…" : "Inloggen"}
-        </button>
-      </form>
-    </main>
-  );
-}
+// Garageverkoop (#garage/...) en Gebruikersbeheer (#gebruikers).
+const GarageApp = lazy(() => import("./garage/GarageApp"));
+const Gebruikers = lazy(() => import("./garage/Gebruikers").then((m) => ({ default: m.Gebruikers })));
 
 // ---------- Evenement: kaarten en bediening ----------
 
@@ -755,29 +716,58 @@ function History({ events }: { events: AdminEventSummary[] }) {
 
 // ---------- Dashboard en app ----------
 
-// Sinterklaasbeheer: één omgeving met vijf groepen (src/beheer/navigatie.ts). Op een groot scherm staat de navigatie
-// links; op een tablet of smartphone opent ze met de knop "Menu" bovenaan.
-function Navigation({ view }: { view: View }) {
+// De navigatie: bovenaan de onderdelen van het beheer die deze rol mag zien, daaronder de groepen van het gekozen onderdeel
+// (src/beheer/navigatie.ts). Op een groot scherm staat ze links; op een tablet of smartphone opent ze met de knop "Menu".
+type NavEntry = { title: string; items: { href: string; label: string; current: boolean }[] };
+
+function entriesOf(route: Route, role: AdminRole): NavEntry[] {
+  if (route.section === "sinterklaas")
+    return NAV.map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: `#${i.view}`, label: i.label, current: route.view === i.view })) }));
+  if (route.section === "garage")
+    return garageNavFor(role).map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: garageHref(i.view), label: i.label, current: route.view === i.view })) }));
+  return [];
+}
+
+function Navigation({ route, role }: { route: Route; role: AdminRole }) {
   const [open, setOpen] = useState(false);
-  const current = itemOf(view);
-  useEffect(() => setOpen(false), [view]);
+  const sections = sectionsFor(role);
+  const entries = entriesOf(route, role);
+  const section = sections.find((s) => s.id === route.section);
+  const title = routeTitle(route);
+  const small = entries.find((g) => g.items.some((i) => i.current))?.title ?? "Beheer";
+  const current = entries.flatMap((g) => g.items).find((i) => i.current)?.label ?? section?.label ?? title;
+  useEffect(() => setOpen(false), [title]);
   return (
-    <nav className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van Sinterklaasbeheer">
+    <nav className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van het beheer">
       <button type="button" className="side-nav-toggle" aria-expanded={open} aria-controls="side-nav-groups" onClick={() => setOpen(!open)}>
         <Menu size={18} aria-hidden="true" />
         <span>
-          <small>{current.group}</small>
-          {current.label}
+          <small>{section && sections.length > 1 ? `${section.label} · ${small}` : small}</small>
+          {current}
         </span>
       </button>
       <div id="side-nav-groups" className="side-nav-groups">
-        {NAV.map((group) => (
+        {sections.length > 1 && (
+          <div className="side-nav-group side-nav-sections">
+            <p className="side-nav-title">Beheer</p>
+            <ul>
+              {sections.map((s) => (
+                <li key={s.id}>
+                  <a href={s.href} aria-current={route.section === s.id ? "true" : undefined}>
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {entries.map((group) => (
           <div key={group.title} className="side-nav-group">
             <p className="side-nav-title">{group.title}</p>
             <ul>
               {group.items.map((item) => (
-                <li key={item.view}>
-                  <a href={`#${item.view}`} aria-current={view === item.view ? "page" : undefined}>
+                <li key={item.href}>
+                  <a href={item.href} aria-current={item.current ? "page" : undefined}>
                     {item.label}
                   </a>
                 </li>
@@ -820,18 +810,23 @@ function Shortcuts() {
 const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
 
 function Dashboard({
+  me,
   initialEvents,
   onLogout,
 }: {
+  me: AdminMe;
   initialEvents: AdminEventSummary[];
   onLogout: () => void;
 }) {
   const [events, setEvents] = useState(initialEvents);
   const [selected, setSelected] = useState(initialEvents[0]?.id ?? "");
   const [reloadKey, setReloadKey] = useState(0);
-  const [view, setView] = useState<View>(() => viewOf(window.location.hash));
+  const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash, me.role));
+  // Het onderdeel van Sinterklaasbeheer (null = een ander onderdeel van het beheer).
+  const view = route.section === "sinterklaas" ? route.view : null;
   // Eenmaal geopend blijft het tekstenscherm bestaan, zodat een niet-opgeslagen tekst niet verloren gaat bij het wisselen.
   const [textsOpened, setTextsOpened] = useState(view === "teksten");
+  const [websiteOpened, setWebsiteOpened] = useState(route.section === "website");
   const [preset, setPreset] = useState<{ reference: string } | null>(null);
   const logout = useAction();
   const openRegistration = useCallback((reference: string) => {
@@ -841,17 +836,18 @@ function Dashboard({
 
   useEffect(() => {
     const change = () => {
-      const next = viewOf(window.location.hash);
-      setView(next);
-      if (next === "teksten") setTextsOpened(true);
+      const next = routeOf(window.location.hash, me.role);
+      setRoute(next);
+      if (next.section === "sinterklaas" && next.view === "teksten") setTextsOpened(true);
+      if (next.section === "website") setWebsiteOpened(true);
       window.scrollTo({ top: 0, behavior: "instant" });
     };
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
-  }, []);
+  }, [me.role]);
   useEffect(() => {
-    document.title = `${itemOf(view).label} · Sinterklaasbeheer Oosthoek`;
-  }, [view]);
+    document.title = `${routeTitle(route)} · Beheer Oosthoek`;
+  }, [route]);
 
   // Alleen het laatste antwoord telt. Een mislukte verversing laat de laatst gekende cijfers staan, maar nooit stil:
   // het overzicht toont dan een melding tot een volgende verversing lukt.
@@ -882,9 +878,13 @@ function Dashboard({
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <strong>Sinterklaasbeheer</strong>
+            <strong>Beheer</strong>
             <span className="muted">Wijkvereniging Oosthoek</span>
           </div>
+          <span className="topbar-user muted small">
+            {me.name}
+            {me.associationName ? ` · ${me.associationName}` : ""}
+          </span>
           {(view === "inschrijvingen" || view === "kaart") && events.length > 0 && (
             <label className="field event-pick">
               <span>Evenement</span>
@@ -904,13 +904,21 @@ function Dashboard({
         </div>
       </header>
       <div className="workspace">
-        <Navigation view={view} />
+        <Navigation route={route} role={me.role} />
         <main className="page">
           {textsOpened && (
             <div hidden={view !== "teksten"}>
-              <TextsPanel />
+              <TextsPanel scope="sinterklaas" />
             </div>
           )}
+          {websiteOpened && (
+            <div hidden={route.section !== "website"}>
+              <TextsPanel scope="wijk" />
+            </div>
+          )}
+          {route.section === "garage" && lazyView(<GarageApp me={me} view={route.view} id={route.id} query={route.query} />)}
+          {route.section === "gebruikers" && lazyView(<Gebruikers />)}
+          {route.section === "statistieken" && <StatsPanel />}
           {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
           {view === "dashboard" && (
             <>
@@ -926,7 +934,6 @@ function Dashboard({
               <History events={events} />
             </>
           )}
-          {view === "statistieken" && <StatsPanel />}
           {view === "kleurwedstrijd" && lazyView(<MediaPanel section="kleurplaat" />)}
           {view === "afbeeldingen" && lazyView(<MediaPanel section="beelden" />)}
           {view === "galerij" && lazyView(<GaleriePanel />)}
@@ -977,15 +984,18 @@ type Phase =
   | { name: "checking" }
   | { name: "login" }
   | { name: "error"; message: string }
-  | { name: "ready"; events: AdminEventSummary[] };
+  | { name: "ready"; me: AdminMe; events: AdminEventSummary[] };
 
-export function App() {
+// Het beheer na het aanmelden. Eerst wie er aangemeld is (GET /api/beheer/ik): dat bepaalt het menu. Alleen een
+// hoofdbeheerder haalt ook de Sinterklaas-evenementen op; voor de anderen zou de server 403 geven.
+function Beheer() {
   const [phase, setPhase] = useState<Phase>({ name: "checking" });
 
   const check = useCallback(async () => {
     setPhase({ name: "checking" });
     try {
-      setPhase({ name: "ready", events: await api.events() });
+      const me = await garage.me();
+      setPhase({ name: "ready", me, events: me.role === "hoofdbeheerder" ? await api.events() : [] });
     } catch (e) {
       if (e instanceof AdminError && e.status === 401) setPhase({ name: "login" });
       else setPhase({ name: "error", message: describeError(e) });
@@ -1000,12 +1010,7 @@ export function App() {
 
   if (phase.name === "login") return <Login onLoggedIn={check} />;
   if (phase.name === "ready")
-    return (
-      <Dashboard
-        initialEvents={phase.events}
-        onLogout={() => setPhase({ name: "login" })}
-      />
-    );
+    return <Dashboard key={phase.me.id ?? "vereniging"} me={phase.me} initialEvents={phase.events} onLogout={() => setPhase({ name: "login" })} />;
   if (phase.name === "error")
     return (
       <main className="login-wrap">
@@ -1024,5 +1029,27 @@ export function App() {
         Laden…
       </p>
     </main>
+  );
+}
+
+const isActivation = () => window.location.hash.replace(/^#\/?/, "").split("?")[0] === "activeren";
+
+// #activeren is bereikbaar zonder aanmelding (de code uit de uitnodiging); alle andere adressen vragen eerst aan te melden.
+export function App() {
+  const [activating, setActivating] = useState(isActivation);
+  useEffect(() => {
+    const change = () => setActivating(isActivation());
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  if (!activating) return <Beheer />;
+  return (
+    <Activeren
+      onDone={() => {
+        // Weg uit het adres (ook de code uit ?code=…) en verder naar het beheer.
+        if (isActivation()) window.history.replaceState(null, "", window.location.pathname);
+        setActivating(false);
+      }}
+    />
   );
 }

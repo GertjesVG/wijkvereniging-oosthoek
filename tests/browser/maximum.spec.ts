@@ -2,6 +2,7 @@
 // Site op de dev-server (5173); beheer op de preview van de build (5174), zoals in live-gps.spec.ts:
 // `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
 import { expect, test, type Page } from "@playwright/test";
+import { mockIk } from "./beheer-ik";
 
 const BEHEER = "http://127.0.0.1:5174/beheer/";
 const shots = process.env.MAXIMUM_SCREENSHOTS;
@@ -50,6 +51,7 @@ test("beheer: werkelijk aantal kinderen, maximum instellen en weer wissen", asyn
   };
   const withMax = (capacity: number | null) => ({ ...base, capacity, available: capacity === null ? null : capacity - base.active });
   const patches: unknown[] = [];
+  await mockIk(page);
   await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [withMax(null)] }));
   await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/beheer/evenementen/sinterklaas-2026", (r) => {

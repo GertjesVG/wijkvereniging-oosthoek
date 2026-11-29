@@ -166,7 +166,9 @@ function TextEditor({
   );
 }
 
-export function TextsPanel() {
+// scope "sinterklaas" = de teksten van de Sinterklaaswebsite (Sinterklaasbeheer › Sinterklaasteksten, met een jaarkeuze);
+// scope "wijk" = de algemene teksten van de wijkwebsite (Websitebeheer).
+export function TextsPanel({ scope = "sinterklaas" }: { scope?: "sinterklaas" | "wijk" }) {
   const [saved, setSaved] = useState<Record<string, AdminText> | null>(null);
   // Gekozen evenementjaar (null = alle jaren) en zijn teksten.
   const [year, setYear] = useState<number | null>(null);
@@ -195,11 +197,12 @@ export function TextsPanel() {
 
   // De evenementjaren uit het Sinterklaasbeheer; zonder (migratie 0013/0016 ontbreekt) geen jaarkeuze.
   useEffect(() => {
+    if (scope === "wijk") return;
     api
       .sinterklaas()
       .then((status) => setYears(status.yearSettings ? status.years.map((y) => y.year).reverse() : []))
       .catch(() => setYears([]));
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     setYearSaved(null);
@@ -240,8 +243,8 @@ export function TextsPanel() {
     [year],
   );
   const rows = year === null ? saved : yearSaved;
-  // Per jaar alleen de teksten van de Sinterklaaswebsite.
-  const shownSections = year === null ? sections : sections.filter((section) => section.id.startsWith("sint-"));
+  const prefix = scope === "wijk" ? "wijk-" : "sint-";
+  const shownSections = sections.filter((section) => section.id.startsWith(prefix));
 
   const q = fold(query.trim());
   const matches = (key: TextKey, sectionTitle: string) =>
@@ -256,11 +259,17 @@ export function TextsPanel() {
     <section className="panel texts-panel" aria-labelledby="texts-title">
       <div className="panel-top">
         <div>
-          <h2 id="texts-title">Teksten van de website</h2>
+          <h2 id="texts-title">{scope === "wijk" ? "Teksten van de wijkwebsite" : "Sinterklaasteksten"}</h2>
           <p className="muted small">
             Open een onderdeel, pas de tekst aan en klik op Opslaan. Bezoekers zien de nieuwe tekst zodra ze de pagina openen of
             vernieuwen. Opnieuw publiceren is niet nodig.
           </p>
+          {scope === "wijk" && (
+            <p className="muted small">
+              Dit zijn de algemene teksten van de wijkwebsite. De Sinterklaasteksten staan in Sinterklaasbeheer; datum, uren,
+              voorwaarden en teksten van een Garageverkoop pas je aan bij Garageverkoop › Evenementinstellingen.
+            </p>
+          )}
         </div>
       </div>
       {loadError && (

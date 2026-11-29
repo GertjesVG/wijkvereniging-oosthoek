@@ -76,7 +76,13 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
-async function request<T>(
+// Verlopen of ingetrokken sessie buiten request(): de eigen downloads melden dit zo.
+export function signalUnauthorized() {
+  onUnauthorized?.();
+}
+
+// Ook gebruikt door de Garageverkoop en het gebruikersbeheer (src/garage/client.ts): zelfde foutafhandeling.
+export async function request<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,

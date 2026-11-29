@@ -7,6 +7,7 @@ import "@fontsource/dm-sans/500.css";
 import "@fontsource/dm-sans/600.css";
 import "@fontsource/dm-sans/700.css";
 import "./beheer.css";
+import "./garage/garage-beheer.css";
 import { App } from "./Dashboard";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

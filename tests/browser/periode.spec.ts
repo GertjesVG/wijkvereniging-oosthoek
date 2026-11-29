@@ -1,6 +1,7 @@
 // Inschrijvingsperiode in de browser, met nagebootste API (geen database, geen Turnstile, geen echte gegevens).
 // Op de preview van de build: `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
 import { expect, test, type Page } from "@playwright/test";
+import { mockIk } from "./beheer-ik";
 
 const SITE = process.env.PERIODE_URL ?? "http://127.0.0.1:5174";
 const shots = process.env.PERIODE_SCREENSHOTS;
@@ -144,6 +145,7 @@ test.describe("beheer", () => {
 
   async function mockAdmin(page: Page, first: Record<string, unknown>, saved: Record<string, unknown>) {
     const patches: unknown[] = [];
+    await mockIk(page);
     await page.route("**/api/beheer/evenementen", (r) => r.fulfill({ json: [{ ...base, ...first }] }));
     await page.route("**/api/beheer/evenementen/*/inschrijvingen", (r) => r.fulfill({ json: [] }));
     await page.route("**/api/beheer/evenementen/sinterklaas-2026", (r) => {
