@@ -59,7 +59,8 @@ export async function publicStatus(env: Env, eventId: string) {
   } satisfies PublicEventStatus);
 }
 
-async function verifyTurnstile(env: Env, response: string, ip: string | null) {
+// Ook gebruikt door de Garageverkoop (server/garage-publiek.ts).
+export async function verifyTurnstile(env: Env, response: string, ip: string | null) {
   const form = new FormData();
   form.append("secret", env.TURNSTILE_SECRET!);
   form.append("response", response);

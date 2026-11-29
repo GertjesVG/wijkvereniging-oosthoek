@@ -8,7 +8,6 @@ import {
   addressKey,
   capacityGuard,
   childKey,
-  connectionOf,
   errorMessage,
   fail,
   freePlaces,
@@ -16,10 +15,11 @@ import {
   nowIso,
   periodOf,
   readJson,
-  sameText,
-  sha256Hex,
   type Env,
 } from "./basis.ts";
+import { activate, actorFromCookie, actorOf, createSession, handleUsersAdmin, login, me, sessionCookie } from "./toegang.ts";
+import { handleGarageAdmin } from "./garage.ts";
+import { trustedUpload } from "./media.ts";
 import { handleGpsAdmin } from "./gps.ts";
 import { handleTextsAdmin } from "./teksten.ts";
 import { handleEventAdmin, registerEventYears } from "./evenement.ts";
@@ -35,44 +35,15 @@ import { deleteByPassed, eraseEvent, eraseExpired } from "./wissen.ts";
 import { handleMapAdmin, loadMap, mapKey } from "./locaties.ts";
 import { xlsx, type Sheet } from "./xlsx.ts";
 
-const COOKIE = "oosthoek_beheer";
-const SESSION_SECONDS = 8 * 3600;
-const WINDOW_MS = 15 * 60_000;
-// Per internetaansluiting; geen grens over iedereen samen, anders kan een buitenstaander het beheer blokkeren.
-const MAX_ATTEMPTS_PER_CLIENT = 10;
-const loginField = "password";
-const encoder = new TextEncoder();
+// Sessies en accounts staan in server/toegang.ts (migratie 0020). createSession blijft hier beschikbaar voor de tests.
+export { createSession };
 
-const base64url = (bytes: ArrayBuffer) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-
-async function signature(env: Env, expires: number) {
-  const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`oosthoek-beheer-sessie\n${env.ADMIN_PASSWORD}`));
-  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return base64url(await crypto.subtle.sign("HMAC", key, encoder.encode(`beheer.${expires}`)));
-}
-
-export async function createSession(env: Env, nowMs = Date.now()) {
-  const expires = Math.floor(nowMs / 1000) + SESSION_SECONDS;
-  return `${expires}.${await signature(env, expires)}`;
-}
-
+// true ALLEEN voor een hoofdbeheerder (verenigingswachtwoord of account met die rol). Alle Sinterklaas-, media-, galerij-,
+// GPS-, teksten-, statistieken-, routes-, bewaar-, status- en communicatieroutes gebruiken dit: een Garageverkoopgebruiker
+// komt er dus nooit in. De Garageverkoop zelf gebruikt actorOf() met rol, wijk en rechten (server/garage.ts).
 export async function validSession(env: Env, cookieHeader: string | null, nowMs = Date.now()) {
-  const value = cookieHeader
-    ?.split(/;\s*/)
-    .find((c) => c.startsWith(`${COOKIE}=`))
-    ?.slice(COOKIE.length + 1);
-  const [expiresText, signed] = (value ?? "").split(".");
-  const expires = Number(expiresText);
-  if (!signed || !Number.isInteger(expires) || expires * 1000 <= nowMs) return false;
-  return sameText(signed, await signature(env, expires));
+  return (await actorFromCookie(env, cookieHeader, nowMs))?.role === "hoofdbeheerder";
 }
-
-const sessionCookie = (value: string, maxAge: number) =>
-  `${COOKIE}=${value}; Path=/api/beheer; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
 // Wijzigingen alleen als JSON vanaf de eigen site: een ander domein kan zo geen verzoek namaken.
 export function trustedMutation(request: Request) {
@@ -81,28 +52,6 @@ export function trustedMutation(request: Request) {
     (!origin || origin === new URL(request.url).origin) &&
     (request.headers.get("Content-Type") ?? "").startsWith("application/json")
   );
-}
-
-async function login(request: Request, env: Env) {
-  const db = env.DB!;
-  const body = await readJson(request);
-  const client = (await sha256Hex(`beheer-login\n${connectionOf(request.headers.get("CF-Connecting-IP"))}`)).slice(0, 32);
-  // Eerst de poging noteren en dan pas tellen: zo krijgt ook een salvo gelijktijdige pogingen er samen hooguit 10.
-  await db.batch([
-    db.prepare("DELETE FROM login_attempts WHERE attempted_at < ?1").bind(nowIso(-WINDOW_MS)),
-    db.prepare("INSERT INTO login_attempts (client_key, attempted_at) VALUES (?1, ?2)").bind(client, nowIso()),
-  ]);
-  const tally = await db
-    .prepare("SELECT COUNT(*) AS mine FROM login_attempts WHERE client_key = ?1")
-    .bind(client)
-    .first<{ mine: number }>();
-  if ((tally?.mine ?? 0) > MAX_ATTEMPTS_PER_CLIENT)
-    return fail(429, "TE_VEEL_POGINGEN", "Te veel mislukte pogingen. Probeer het over een kwartier opnieuw.");
-  const given = typeof body?.[loginField] === "string" ? (body[loginField] as string) : "";
-  const match = given.length > 0 && sameText(await sha256Hex(given), await sha256Hex(env.ADMIN_PASSWORD!));
-  if (!match) return fail(401, "NIET_INGELOGD", "Onjuist wachtwoord.");
-  await db.prepare("DELETE FROM login_attempts WHERE client_key = ?1").bind(client).run();
-  return json(null, 204, { "Set-Cookie": sessionCookie(await createSession(env), SESSION_SECONDS) });
 }
 
 // ---------- Overzicht per evenement ----------
@@ -726,19 +675,36 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
     return fail(503, "NIET_GECONFIGUREERD", "Het beheer is nog niet ingesteld.");
   const db = env.DB;
   const method = request.method;
-  // Kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
-  if (path[0] === "media") return handleMediaAdmin(request, env, path);
-  // Kleurplatengalerij (server/galerij.ts): idem, de scans zijn ruwe bytes.
-  if (path[0] === "galerij") return handleGalleryAdmin(request, env, path);
-  // Evenementencommunicatie (server/communicatie.ts): eigen controle op sessie en herkomst (afbeeldingen zijn ruwe bytes).
-  if (path[0] === "communicatie") return handleCommunicationAdmin(request, env, path);
-  if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
+  // Kleurplaten, galerij en communicatie hebben een eigen controle op sessie en herkomst (uploads zijn geen JSON).
+  // Een aangemelde Garageverkoopgebruiker krijgt daar 403; hun eigen controle (validSession) laat hem toch nooit binnen.
+  if (path[0] === "media" || path[0] === "galerij" || path[0] === "communicatie") {
+    const actor = await actorOf(request, env);
+    if (actor && actor.role !== "hoofdbeheerder") return fail(403, "VERBODEN", "Hiervoor heb je geen toegang.");
+    // Kleurplaten en afbeeldingen (server/media.ts).
+    if (path[0] === "media") return handleMediaAdmin(request, env, path);
+    // Kleurplatengalerij (server/galerij.ts): de scans zijn ruwe bytes.
+    if (path[0] === "galerij") return handleGalleryAdmin(request, env, path);
+    // Evenementencommunicatie (server/communicatie.ts): afbeeldingen zijn ruwe bytes.
+    return handleCommunicationAdmin(request, env, path);
+  }
+  // Garageverkoop: alleen het logo van een wijk is een upload met ruwe bytes (eigen kop, zoals bij media).
+  const upload = path[0] === "garage" && method === "POST" && !(request.headers.get("Content-Type") ?? "").startsWith("application/json");
+  if (method !== "GET" && !(upload ? trustedUpload(request) : trustedMutation(request))) return fail(403, "VERBODEN", "Verzoek geweigerd.");
   const [section, key, action] = path;
   if (section === "login" && !key && method === "POST") return login(request, env);
   if (section === "logout" && !key && method === "POST")
     return json(null, 204, { "Set-Cookie": sessionCookie("", 0) });
-  if (!(await validSession(env, request.headers.get("Cookie"))))
-    return fail(401, "NIET_INGELOGD", "Log opnieuw in.");
+  // Activeren met de code uit een uitnodiging (server/toegang.ts): zonder aanmelding.
+  if (section === "activeren" && !key && method === "POST") return activate(request, env);
+  const actor = await actorFromCookie(env, request.headers.get("Cookie"));
+  if (!actor) return fail(401, "NIET_INGELOGD", "Log opnieuw in.");
+  // Wie is aangemeld (menu); Garageverkoop met rol, wijk en rechten (server/garage.ts).
+  if (section === "ik" && !key && method === "GET") return json(me(actor));
+  if (section === "garage") return handleGarageAdmin(request, env, actor, path);
+  // Al de rest (Sinterklaas, website, statistieken, gebruikers) alleen voor een hoofdbeheerder.
+  if (actor.role !== "hoofdbeheerder") return fail(403, "VERBODEN", "Hiervoor heb je geen toegang.");
+  // Gebruikersbeheer (server/toegang.ts).
+  if (section === "gebruikers") return handleUsersAdmin(request, db, actor, path);
   // Inschrijvingen van de jaren uit het Sinterklaasbeheer (sinterklaas-<jaar>) aanmelden (server/evenement.ts).
   await registerEventYears(db);
 
