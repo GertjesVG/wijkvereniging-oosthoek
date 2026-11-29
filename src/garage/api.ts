@@ -250,6 +250,8 @@ export type PublicGarage = {
   // Aantal locaties met een goedgekeurde of bevestigde inschrijving.
   confirmedLocations: number;
   mapPublic: boolean;
+  // De flyer mag op de website gedownload worden (beheer: flyer gepubliceerd).
+  flyerPublished: boolean;
   // Alleen als inschrijven open is.
   turnstileSiteKey: string | null;
 };

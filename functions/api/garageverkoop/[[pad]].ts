@@ -4,5 +4,5 @@ import { handleGaragePublic } from "../../../server/garage-publiek.ts";
 
 export const onRequest: PagesFunction<GarageEnv> = (context) => {
   const pad = context.params.pad;
-  return handleGaragePublic(context.request, context.env, Array.isArray(pad) ? pad : pad ? [pad] : []);
+  return handleGaragePublic(context.request, context.env, Array.isArray(pad) ? pad : pad ? [pad] : [], context);
 };

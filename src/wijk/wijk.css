@@ -604,6 +604,12 @@ main:focus {
   box-decoration-break: clone;
 }
 
+/* Garageverkoop: wachttekst terwijl de pagina's laden (de rest staat in src/garage/publiek/garage.css). */
+.garage-loading {
+  padding-block: 48px;
+  color: var(--muted);
+}
+
 /* Wijkhuis: de locatiekaart, los van de route van Sinterklaas. */
 .wijkhuis-map-block {
   margin-top: 48px;

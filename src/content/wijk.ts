@@ -275,6 +275,13 @@ export function readRoute(hash: string): { page: string | null; anchor: string |
 export function legacySinterklaasUrl(search: string, hash: string) {
   if (!hash.startsWith("#/")) return null;
   const { page } = readRoute(hash);
-  const ownPage = [...activities, ...infoPages, privacyPage].some((item) => item.slug === page);
+  const ownPage = [...activities, ...infoPages, privacyPage].some((item) => item.slug === page) || garageSub(page) !== null;
   return ownPage ? null : `/sinterklaas/${search}${hash}`;
+}
+
+// De Garageverkooppagina's "#/garageverkoop/inschrijven", "/kaart" en "/intrekken" horen bij de wijkwebsite (src/garage/publiek).
+// Geeft het deel na "garageverkoop/" ("" voor de evenementenpagina zelf), of null als dit geen Garageverkooppagina is.
+export function garageSub(page: string | null | undefined): string | null {
+  if (page === "garageverkoop") return "";
+  return page?.startsWith("garageverkoop/") ? page.slice("garageverkoop/".length) : null;
 }

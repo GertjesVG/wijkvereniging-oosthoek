@@ -105,6 +105,9 @@ export type EventTiming = {
   conditions_version: string | null;
   map_published_at: string | null;
   map_publish_at: string | null;
+  // 1 (standaard) = de inschrijving opent/sluit vanzelf op het begin/einde van de periode; 0 = niet vanzelf. Ontbreekt = 1.
+  auto_open?: number;
+  auto_close?: number;
 };
 
 // Kaart openbaar: evenement gepland én (met de hand gepubliceerd of het ingestelde publicatiemoment is voorbij).
@@ -112,12 +115,18 @@ export const mapPublic = (e: EventTiming, now = new Date().toISOString()) =>
   eventPublic(e.status) && (e.map_published_at !== null || (e.map_publish_at !== null && now >= e.map_publish_at));
 
 // Inschrijven kan alleen als het evenement gepland is én datum, periode en voorwaarden ingevuld zijn. Begin inbegrepen,
-// einde niet (zoals de Sinterklaasperiode).
+// einde niet (zoals de Sinterklaasperiode). Openen en sluiten volgen de periode alleen als ze aan staan:
+// - auto_open uit: de inschrijving opent niet vanzelf op het begin ("upcoming" tot het einde, daarna "closed"). Een
+//   beheerder opent ze door auto_open aan te zetten (en het begin op nu te zetten).
+// - auto_close uit: na het einde blijft een geopende inschrijving open, tot een beheerder auto_close aanzet.
 export function registrationState(e: EventTiming, now = new Date().toISOString()): GarageRegistrationState {
   if (!eventPublic(e.status) || !e.event_date || !e.reg_opens_at || !e.reg_closes_at || !e.conditions_text || !e.conditions_version)
     return "closed";
+  const autoOpen = e.auto_open !== 0;
+  const autoClose = e.auto_close !== 0;
   if (now < e.reg_opens_at) return "upcoming";
-  return now < e.reg_closes_at ? "open" : "closed";
+  if (now < e.reg_closes_at) return autoOpen ? "open" : "upcoming";
+  return autoOpen && !autoClose ? "open" : "closed";
 }
 
 export type VisibilityRow = {

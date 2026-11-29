@@ -24,6 +24,7 @@ import {
   activities,
   activityStatuses,
   dateText,
+  garageSub,
   infoPages,
   legacySinterklaasUrl,
   lifeMoments,
@@ -48,6 +49,14 @@ const org = event.organisation;
 const infoPage = (slug: string) => infoPages.find((page) => page.slug === slug)!;
 // Leaflet en de kaarttegels laden pas na de klik op "Toon de kaart".
 const WijkhuisMap = lazy(() => import("./WijkhuisMap"));
+// De Garageverkooppagina's (evenement, inschrijven, kaart, intrekken) laden pas als ze nodig zijn.
+const GarageRoutes = lazy(() => import("../garage/publiek/GarageRoutes"));
+const garageTitles: Record<string, string> = {
+  "": "Garageverkoop",
+  inschrijven: "Garageverkoop: inschrijven",
+  kaart: "Garageverkoop: verkooplocaties",
+  intrekken: "Garageverkoop: publicatie intrekken",
+};
 
 // notice = de zin van de server over de inschrijving; "Voorbij" gaat over de datum en blijft dus zijn eigen woord.
 function StatusChips({ statuses, notice }: { statuses: ActivityStatus[]; notice?: string | null }) {
@@ -675,7 +684,8 @@ export default function WijkApp() {
   const previousPage = useRef(route.page);
   const today = todayInBrussels();
   const sinterklaasState = useSinterklaas(today);
-  const activity = activities.find((a) => a.slug === route.page);
+  const garage = garageSub(route.page);
+  const activity = garage === null ? activities.find((a) => a.slug === route.page) : undefined;
   const info = infoPages.find((p) => p.slug === route.page);
 
   useEffect(() => {
@@ -689,7 +699,7 @@ export default function WijkApp() {
   }, []);
 
   useEffect(() => {
-    const pageTitle = activity?.title ?? info?.name ?? (route.page === privacyPage.slug ? "Privacyverklaring" : null);
+    const pageTitle = garage !== null ? (garageTitles[garage] ?? garageTitles[""]) : (activity?.title ?? info?.name ?? (route.page === privacyPage.slug ? "Privacyverklaring" : null));
     document.title = pageTitle ? `${pageTitle} · Wijkvereniging Oosthoek` : "Wijkvereniging Oosthoek · Beerse";
     if (previousPage.current !== route.page) {
       main.current?.focus({ preventScroll: true });
@@ -701,7 +711,7 @@ export default function WijkApp() {
       // Webfonts die na de eerste opbouw laden, verschuiven de inhoud erboven; daarna nog één keer uitlijnen.
       document.fonts?.ready.then(() => target.scrollIntoView());
     } else window.scrollTo({ top: 0, behavior: "instant" });
-  }, [activity, info, route]);
+  }, [activity, info, garage, route]);
 
   return (
     <>
@@ -719,7 +729,11 @@ export default function WijkApp() {
       <div className="topline" aria-hidden="true" />
       <Header page={route.page} />
       <main id="inhoud" ref={main} tabIndex={-1}>
-        {activity ? (
+        {garage !== null ? (
+          <Suspense fallback={<p className="wrap garage-loading">De pagina wordt geladen…</p>}>
+            <GarageRoutes sub={garage} />
+          </Suspense>
+        ) : activity ? (
           <ActivityPage activity={activity} today={today} />
         ) : route.page === "sponsors" ? (
           <SponsorsPage />
