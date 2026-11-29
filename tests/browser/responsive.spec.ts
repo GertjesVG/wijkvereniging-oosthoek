@@ -1,4 +1,4 @@
-import { test, expect } from "./fase";
+import { ACTIEF, test, expect } from "./fase";
 
 test("hero behoudt gezicht, mijter en beide paarden bij verkleinen en maximaliseren", async ({
   page,
@@ -83,6 +83,8 @@ test("zoomherverdeling 100–200% en bruikbare rechtstreekse paginalinks", async
       },
       deviceScaleFactor: zoom,
     });
+    // Eigen context zonder de fixture: de Sinterklaaswebsite ook hier vast op "actief", los van de kalenderdatum.
+    await context.route(/\/api\/evenement(\?.*)?$/, (route) => route.fulfill({ json: ACTIEF }));
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.locator("#hero-title")).toBeVisible();

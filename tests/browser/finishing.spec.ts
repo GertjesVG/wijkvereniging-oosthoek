@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fase";
 import { PNG } from "pngjs";
 import jsQR from "jsqr";
 import sponsors from "../../src/content/sponsors.json" with { type: "json" };

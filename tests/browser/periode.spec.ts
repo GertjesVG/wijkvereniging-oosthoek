@@ -1,6 +1,7 @@
 // Inschrijvingsperiode in de browser, met nagebootste API (geen database, geen Turnstile, geen echte gegevens).
 // Op de preview van de build: `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fase";
 import { mockIk } from "./beheer-ik";
 
 const SITE = process.env.PERIODE_URL ?? "http://127.0.0.1:5174";

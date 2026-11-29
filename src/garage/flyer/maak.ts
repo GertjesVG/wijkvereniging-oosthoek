@@ -889,6 +889,9 @@ export async function download(input: FlyerInput, kind: Download, tiles: boolean
     const blob = await toBlob(renderPage(comp.front, 300 / 72));
     if (blob) save(blob, "image/png", `${base}-flyer.png`);
   } else {
+    // Zonder wijk met verkooplocaties op de kaart is er geen detailkaart: dat zeggen, in plaats van niets te doen.
+    if (comp.detailMaps.length === 0)
+      return [...comp.warnings, "Er is nog geen wijk met verkooplocaties op de kaart, dus ook nog geen detailkaart om te downloaden."];
     for (const map of comp.detailMaps) {
       const blob = await toBlob(map.canvas);
       if (blob) save(blob, "image/png", `${base}-detailkaart-${map.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.png`);

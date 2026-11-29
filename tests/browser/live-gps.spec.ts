@@ -1,7 +1,8 @@
 // Live GPS in de browser, met een nagebootste server (geen echte posities) en lege kaarttegels (geen verbinding met
 // OpenStreetMap). Vereist `npm run dev` (5173) en voor het beheer de gebouwde versie:
 // `npm run build:cloudflare` en `npx vite preview --outDir _site --host 127.0.0.1 --port 5174 --strictPort`.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fase";
 import { mockIk } from "./beheer-ik";
 
 const BEHEER = "http://127.0.0.1:5174/beheer/";

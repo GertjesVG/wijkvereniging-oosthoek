@@ -51,10 +51,19 @@ function prepare(dir) {
   assert.equal(run.status, 0, `migraties mislukt:\n${run.stdout}\n${run.stderr}`);
 }
 
+// wrangler.toml zonder het blok [[kv_namespaces]] (binding MEDIA); faalt luid als het blok niet gevonden wordt.
+function withoutKv(toml) {
+  const out = toml.replace(/\[\[kv_namespaces\]\]\nbinding = "MEDIA"\nid = "[^"]*"\n/, "");
+  assert.notEqual(out, toml, "MEDIA-blok niet gevonden in wrangler.toml");
+  return out;
+}
+
 async function start(dir, { kv }) {
   const args = ["pages", "dev", "_site", "--ip", "127.0.0.1", "--port", String(PORT), "--persist-to", stateOf(dir), "--show-interactive-dev-session=false", "--log-level", "warn",
     "--binding", `ADMIN_PASSWORD=${beheerWachtwoord}`, "--binding", `MAIL_API_TOKEN=${mailSleutel}`];
   if (kv) args.push("--kv", "MEDIA");
+  // Sinds 29-11-2026 staat de MEDIA-binding in wrangler.toml; "zonder KV" haalt ze uit de kopie van dit testgeval.
+  else writeFileSync(path.join(dir, "wrangler.toml"), withoutKv(readFileSync(path.join(dir, "wrangler.toml"), "utf8")));
   const child = spawn(process.execPath, [wranglerBin, ...args], { cwd: dir, env: wranglerEnv, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (d) => (output += d));

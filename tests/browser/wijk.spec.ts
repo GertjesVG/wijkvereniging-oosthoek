@@ -3,7 +3,7 @@
 // De inschrijfstatus is hier altijd nagebootst; er gaat geen enkele inschrijving of mail de deur uit.
 import { readFileSync } from "node:fs";
 import type { Page, Request } from "@playwright/test";
-import { expect, test } from "./fase";
+import { ACTIEF, expect, test } from "./fase";
 import { PNG } from "pngjs";
 import jsQR from "jsqr";
 import sponsors from "../../src/content/sponsors.json" with { type: "json" };
@@ -54,13 +54,16 @@ test.beforeEach(async ({ page }) => {
   await apiStatus(page, "open");
 });
 
-test("de bestanden en de drukversie bevatten precies de twee bekende QR-adressen", () => {
-  const decode = (file: string) => {
-    const png = PNG.sync.read(readFileSync(new URL(`../../../../${file}`, import.meta.url)));
-    return jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data;
-  };
-  expect(decode("Oosthoek_Sinterklaas_QR_Cloudflare.png")).toBe(`${CLOUDFLARE}/sinterklaas/`);
-  expect(decode("Oosthoek_Sinterklaas_QR_definitief.png")).toBe(`${GITHUB}/sinterklaas/`);
+test("de bestanden en de drukversie bevatten precies de twee bekende QR-adressen", async ({ page }) => {
+  const decodePng = (png: { data: Uint8Array; width: number; height: number }) => jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data;
+  const projectFile = (file: string) => readFileSync(new URL(`../../../../${file}`, import.meta.url));
+  expect(decodePng(PNG.sync.read(projectFile("Oosthoek_Sinterklaas_QR_Cloudflare.png")))).toBe(`${CLOUDFLARE}/sinterklaas/`);
+  // Van de gedrukte "definitief"-QR bestaat alleen de SVG: in de browser op wit omzetten naar pixels en dan lezen.
+  const svg = projectFile("Oosthoek_Sinterklaas_QR_definitief.svg").toString("utf8");
+  await page.setViewportSize({ width: 600, height: 600 });
+  await page.setContent(`<body style="margin:0;background:#fff"><div style="width:520px;padding:40px">${svg}</div></body>`);
+  await page.locator("svg").first().evaluate((el) => el.setAttribute("style", "width:520px;height:520px;display:block"));
+  expect(decodePng(PNG.sync.read(await page.screenshot()))).toBe(`${GITHUB}/sinterklaas/`);
 });
 
 test("QR: het kale adres opent de wijkpagina, zonder lus en zonder extra stap in de geschiedenis", async ({ page }) => {
@@ -199,7 +202,8 @@ test("informatiepagina's: eigen beeld, Datum volgt, geen verzonnen inschrijving;
     await expect(page).toHaveTitle(new RegExp(title));
     const main = page.locator("main");
     await expect(main.getByText("Datum volgt", { exact: true }).first()).toBeVisible();
-    await expect(main.getByText("Informatie volgt", { exact: true }).first()).toBeVisible();
+    // De Garageverkoop heeft sinds Release B een eigen pagina (src/garage/publiek): zonder gepland jaar alleen "Datum volgt".
+    if (slug !== "garageverkoop") await expect(main.getByText("Informatie volgt", { exact: true }).first()).toBeVisible();
     await expect(main.getByRole("link", { name: /inschrijven/i })).toHaveCount(0);
     const image = main.locator(`.activity-hero img[src$="${file}"]`);
     await expect(image).toBeVisible();
@@ -475,6 +479,8 @@ test("inschrijfkoppeling: de wijkpagina volgt de serverstatus en stuurt naar het
     const page = await browser.newPage();
     const seen = watchRequests(page);
     await apiStatus(page, status as "open");
+    // Eigen pagina zonder de fixture: de Sinterklaaswebsite ook hier vast op "actief", los van de kalenderdatum.
+    await page.route(/\/api\/evenement(\?.*)?$/, (r) => r.fulfill({ json: ACTIEF }));
     await page.goto(`${SITE}/`);
     const card = page.locator(".event").filter({ hasText: "Sinterklaas" });
     await expect(card.getByText(expected.label, { exact: true })).toBeVisible();

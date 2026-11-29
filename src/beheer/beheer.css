@@ -1469,11 +1469,15 @@ textarea:disabled {
     left: 0;
     width: min(300px, 86vw);
     transform: translateX(-102%);
-    transition: transform 0.2s ease;
+    /* Dicht: onzichtbaar, zodat de schaduw niet aan de linkerrand schemert en Tab niet door het verborgen menu loopt. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.25);
   }
   .side-nav.is-open {
     transform: none;
+    visibility: visible;
+    transition: transform 0.2s ease;
   }
   .side-nav-close {
     display: inline-grid;
@@ -1526,12 +1530,18 @@ textarea:disabled {
     order: 10;
     width: 100%;
   }
+  /* De titel krimpt en loopt desnoods over twee regels, zodat de uitlogknop op dezelfde rij blijft. */
+  .topbar-title {
+    flex: 1 1 0;
+  }
   .topbar-title strong {
     font-size: 1rem;
+    white-space: normal;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .side-nav {
+  .side-nav,
+  .side-nav.is-open {
     transition: none;
   }
 }
