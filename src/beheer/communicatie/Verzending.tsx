@@ -8,7 +8,7 @@ import { RECIPIENT_LABELS, SENDER, type RecipientState, type RecipientStatus } f
 import { toBrusselsInput } from "../../inschrijving/periode";
 import { describeError } from "../client";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
-import { comm } from "./api";
+import { useComm } from "./api";
 
 // Knop die eerst om bevestiging vraagt (geen venster dat wegklikt: de vraag staat naast de knop).
 export function ConfirmButton({
@@ -88,6 +88,7 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 type Pending = { mode: "nu" } | { mode: "gepland"; at: string };
 
 function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; answer: RecipientsAnswer | null; onAnswer: (a: RecipientsAnswer) => void }) {
+  const comm = useComm();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"alle" | "ok" | "overgeslagen">("alle");
   const action = useAction();
@@ -103,8 +104,12 @@ function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; an
     <section className="panel" aria-labelledby="recipients-title">
       <h3 id="recipients-title">Ontvangers</h3>
       <p className="muted small">
-        Alleen de ouders die ingeschreven zijn voor {detail.eventTitle} (actieve inschrijvingen). Eén mail per uniek adres: een ouder met
-        drie kinderen krijgt één mail. De lijst wordt vastgelegd op het moment van verzenden.
+        {answer.description ?? (
+          <>
+            Alleen de ouders die ingeschreven zijn voor {detail.eventTitle} (actieve inschrijvingen). Eén mail per uniek adres: een ouder met
+            drie kinderen krijgt één mail. De lijst wordt vastgelegd op het moment van verzenden.
+          </>
+        )}
       </p>
       {answer.erased && <p className="note">De persoonsgegevens van dit evenement zijn gewist: er zijn geen ontvangers meer.</p>}
       <dl className="stats">
@@ -115,6 +120,7 @@ function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; an
         <Stat label="Uitgesloten" value={answer.excluded} />
         <Stat label="Afmeldlijst" value={answer.unsubscribed} hint="overgeslagen" />
         {answer.received > 0 && <Stat label="Al ontvangen" value={answer.received} hint="eerdere verzending" />}
+        {(answer.hidden ?? 0) > 0 && <Stat label="Andere wijk" value={answer.hidden!} hint="adres niet zichtbaar" />}
       </dl>
       <div className="controls">
         <label className="field">
@@ -176,7 +182,8 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
         <article key={s.id} className={`send-card send-${s.kind}`}>
           <header className="panel-top">
             <div>
-              <strong>{MODE_LABELS[s.mode]}</strong> · versie {s.version} · {formatDateTime(s.createdAt)}
+              <strong>{s.confirmation ? "Automatische inschrijvingsbevestiging" : MODE_LABELS[s.mode]}</strong> · versie {s.version} ·{" "}
+              {formatDateTime(s.createdAt)}
               <span className={`badge badge-${s.status === "klaar" ? "ok" : s.status === "bezig" ? "warn" : "bad"}`}>
                 {s.status === "klaar" ? "Afgerond" : s.status === "bezig" ? "Bezig" : "Gestopt"}
               </span>
@@ -249,9 +256,12 @@ export function SendPanel({
   onDetail: (d: NewsletterDetail) => void;
   onChanged: () => void;
 }) {
+  const comm = useComm();
   const action = useAction();
   const [notice, setNotice] = useState<string | null>(null);
   const [testRecipients, setTestRecipients] = useState<string[]>([]);
+  // Alleen bij de Garageverkoop: een uitdrukkelijk ingevuld testadres (leeg = je eigen adres).
+  const [testTo, setTestTo] = useState("");
   const [recipients, setRecipients] = useState<RecipientsAnswer | null>(null);
   const [history, setHistory] = useState<SendHistory | null>(null);
   const [planAt, setPlanAt] = useState("");
@@ -266,11 +276,11 @@ export function SendPanel({
     } catch (e) {
       action.setError(describeError(e));
     }
-  }, [detail.id, action.setError]);
+  }, [comm, detail.id, action.setError]);
   useEffect(() => void refresh(), [refresh, detail.status, detail.version]);
   useEffect(() => {
     comm.settings().then((s) => setTestRecipients(s.testRecipients), () => {});
-  }, []);
+  }, [comm]);
   // Tijdens een verzending elke 30 seconden de stand ophalen (het script komt elke 5 minuten langs).
   const busy = history?.some((s) => s.status === "bezig") ?? false;
   useEffect(() => {
@@ -282,7 +292,7 @@ export function SendPanel({
       } catch {}
     }, 30_000);
     return () => clearInterval(timer);
-  }, [busy, refresh, detail.id, onDetail]);
+  }, [busy, refresh, comm, detail.id, onDetail]);
 
   const sentOrBusy = detail.status === "bezig" || detail.status === "verzonden";
   const canApprove = !sentOrBusy && !detail.approvalValid;
@@ -324,15 +334,24 @@ export function SendPanel({
         <h3 id="send-title">Testen, goedkeuren en versturen</h3>
         <ol className="steps">
           <li>
-            <strong>Testmail versturen</strong> naar {testRecipients.join(", ") || "de testadressen"}. Het onderwerp begint met "TEST –"; een
-            testmail telt nooit als verzending naar de deelnemers.
+            <strong>Testmail versturen</strong> naar {(comm.garage && testTo.trim()) || testRecipients.join(", ") || "de testadressen"}. Het
+            onderwerp begint met "TEST –"; een testmail telt nooit als verzending naar de deelnemers.
             <div className="actions">
+              {comm.garage && (
+                <label className="field">
+                  <span>Ander testadres (optioneel)</span>
+                  <input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder={testRecipients[0] ?? "naam@voorbeeld.be"} />
+                </label>
+              )}
               <button
                 type="button"
                 className="btn btn-small"
                 disabled={action.busy || !detail.content.subject}
                 onClick={() =>
-                  step(() => comm.test(detail.id, detail.version), (r) => `Testmail klaargezet voor ${r.recipients} adres(sen). Het script verstuurt ze binnen 5 minuten.`)
+                  step(
+                    () => comm.test(detail.id, detail.version, comm.garage ? testTo.trim() || undefined : undefined),
+                    (r) => `Testmail klaargezet voor ${r.recipients} adres(sen). Het script verstuurt ze binnen 5 minuten.`,
+                  )
                 }
               >
                 <FlaskConical size={15} aria-hidden="true" />

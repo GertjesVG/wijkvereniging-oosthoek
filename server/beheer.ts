@@ -27,7 +27,7 @@ import { handleStatsAdmin } from "./bezoek.ts";
 import { handleMediaAdmin } from "./media.ts";
 import { handleGalleryAdmin } from "./galerij.ts";
 import { handleStatusAdmin } from "./status.ts";
-import { handleCommunicationAdmin } from "./communicatie.ts";
+import { handleCommunicationAdmin, handleGarageCommunication } from "./communicatie.ts";
 import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
 import { handleRetentionAdmin } from "./bewaren.ts";
@@ -700,6 +700,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   if (!actor) return fail(401, "NIET_INGELOGD", "Log opnieuw in.");
   // Wie is aangemeld (menu); Garageverkoop met rol, wijk en rechten (server/garage.ts).
   if (section === "ik" && !key && method === "GET") return json(me(actor));
+  // Evenementencommunicatie van de Garageverkoop (server/communicatie.ts): eigen controle op rol, wijk en rechten.
+  if (section === "garage" && key === "communicatie") return handleGarageCommunication(request, env, actor, path);
   if (section === "garage") return handleGarageAdmin(request, env, actor, path);
   // Al de rest (Sinterklaas, website, statistieken, gebruikers) alleen voor een hoofdbeheerder.
   if (actor.role !== "hoofdbeheerder") return fail(403, "VERBODEN", "Hiervoor heb je geen toegang.");
