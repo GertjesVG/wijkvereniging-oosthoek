@@ -349,7 +349,7 @@ export async function handleEventAdmin(request: Request, db: D1Database, path: s
     return await adminStatus(db);
   } catch (error) {
     if (missingTable(error))
-      return fail(503, "NIET_GECONFIGUREERD", "Het Sinterklaasbeheer is nog niet ingesteld: de databasemigratie 0013 ontbreekt.");
+      return fail(503, "NIET_GECONFIGUREERD", "Sinterklaas is nog niet ingesteld in het beheer: de databasemigratie 0013 ontbreekt.");
     throw error;
   }
 }

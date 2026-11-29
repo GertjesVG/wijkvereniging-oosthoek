@@ -91,7 +91,7 @@ export const LEASE_MS = 10 * 60_000;
 export const MAX_PER_CLAIM = 50;
 const BODY_LIMIT = 100_000;
 const STORAGE_OFF = "De opslag voor afbeeldingen is nog niet ingesteld. Het concept blijft gewoon bewerkbaar.";
-const MIGRATION_OFF = "Evenementencommunicatie is nog niet ingesteld: de databasemigratie 0017 ontbreekt.";
+const MIGRATION_OFF = "Communicatie is nog niet ingesteld: de databasemigratie 0017 ontbreekt.";
 const UNCERTAIN =
   "Geen terugmelding van het script binnen de wachttijd: de mail is misschien toch vertrokken. Wordt niet automatisch opnieuw verstuurd.";
 const SKIP_REASON: Record<Exclude<RecipientState, "ok">, string> = {
@@ -1133,8 +1133,8 @@ export async function handleCommunicationAdmin(request: Request, env: CommEnv, p
 // - alleen_lezen: niets.
 // Een Sinterklaasmail is via deze ingang nooit bereikbaar (403); een Garageverkoopmail niet via /api/beheer/communicatie.
 
-const GARAGE_ELSEWHERE = "Mails voor de Garageverkoop maak je in Garageverkoop › Evenementencommunicatie.";
-const GARAGE_MIGRATION_OFF = "Evenementencommunicatie voor de Garageverkoop is nog niet ingesteld: de databasemigratie 0021 ontbreekt.";
+const GARAGE_ELSEWHERE = "Mails voor de Garageverkoop maak je bij Communicatie, met Garageverkoop als evenement.";
+const GARAGE_MIGRATION_OFF = "Communicatie voor de Garageverkoop is nog niet ingesteld: de databasemigratie 0021 ontbreekt.";
 const DENIED = () => fail(403, "VERBODEN", "Hiervoor heb je geen toegang.");
 const OUTSIDE = "Dit adres hoort bij een deelnemer van een andere wijk.";
 

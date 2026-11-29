@@ -444,9 +444,9 @@ export function SendPanel({
               )}
               <p className="muted small">
                 {detail.autoMoment
-                  ? `Moment: ${formatDateTime(detail.autoMoment.at)} (${detail.autoMoment.source === "evenementjaar" ? "afsluiting van het evenementjaar in Sinterklaasbeheer" : "ingesteld tijdstip"}).`
+                  ? `Moment: ${formatDateTime(detail.autoMoment.at)} (${detail.autoMoment.source === "evenementjaar" ? "afsluiting van het evenementjaar bij Sinterklaas › Evenementinstellingen" : "ingesteld tijdstip"}).`
                   : sinterklaas
-                    ? "Er is nog geen afsluiting ingesteld voor dit evenementjaar (Sinterklaasbeheer)."
+                    ? "Er is nog geen afsluiting ingesteld voor dit evenementjaar (Sinterklaas › Evenementinstellingen)."
                     : "Stel het moment in waarop het evenement afgelopen is."}{" "}
                 Alleen een vooraf goedgekeurde versie wordt verstuurd; het evenement afsluiten verstuurt op zichzelf nooit iets.
                 {detail.autoAfterEvent && !detail.approvalValid && " Let op: er is nog geen geldige goedkeuring, dus nu zou er niets vertrekken."}

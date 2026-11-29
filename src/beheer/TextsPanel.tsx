@@ -266,7 +266,7 @@ export function TextsPanel({ scope = "sinterklaas" }: { scope?: "sinterklaas" | 
           </p>
           {scope === "wijk" && (
             <p className="muted small">
-              Dit zijn de algemene teksten van de wijkwebsite. De Sinterklaasteksten staan in Sinterklaasbeheer; datum, uren,
+              Dit zijn de algemene teksten van de wijkwebsite. De Sinterklaasteksten staan bij Sinterklaas › Sinterklaasteksten; datum, uren,
               voorwaarden en teksten van een Garageverkoop pas je aan bij Garageverkoop › Evenementinstellingen.
             </p>
           )}
@@ -302,7 +302,7 @@ export function TextsPanel({ scope = "sinterklaas" }: { scope?: "sinterklaas" | 
           <small className="muted">
             {year === null
               ? "Een algemene tekst geldt voor elk jaar, tenzij een jaar een eigen tekst heeft. {jaar}, {volgend jaar} en {datum} vullen zich vanzelf in."
-              : `Een tekst voor ${year} geldt alleen voor dat jaar en gaat voor op de algemene tekst. Bezoekers zien hem zodra ${year} op de website staat; vooraf bekijken kan met de voorvertoning in het Sinterklaasbeheer.`}
+              : `Een tekst voor ${year} geldt alleen voor dat jaar en gaat voor op de algemene tekst. Bezoekers zien hem zodra ${year} op de website staat; vooraf bekijken kan met de voorvertoning bij Sinterklaas › Jaarplanning.`}
           </small>
         </label>
       )}

@@ -162,7 +162,7 @@ function Invitation({ result, associations, onClose }: { result: InviteResult; a
     "",
     user.role === "hoofdbeheerder"
       ? "Je krijgt toegang tot het beheer van de website van Wijkvereniging Oosthoek."
-      : `Je krijgt toegang tot het Garageverkoopbeheer op de website van Wijkvereniging Oosthoek, voor ${wijk}.`,
+      : `Je krijgt toegang tot de Garageverkoop in het beheer van de website van Wijkvereniging Oosthoek, voor ${wijk}.`,
     "",
     `1. Open deze link: ${link}`,
     `2. Staat de code er niet al in, typ dan deze activatiecode: ${code}`,
