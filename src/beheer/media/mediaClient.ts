@@ -18,10 +18,11 @@ function toError(status: number, data: unknown) {
   return new AdminError(status, e?.error ?? (status === 401 ? "NIET_INGELOGD" : "ONBEKEND"), e?.message ?? `De server gaf een fout (${status}).`, e?.fields);
 }
 
-async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+// Ook gebruikt door de kleurplatengalerij (src/beheer/galerij/api.ts) met een andere basis.
+export async function jsonRequest<T>(base: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(BASE + path, {
+    response = await fetch(base + path, {
       method,
       credentials: "same-origin",
       headers: method === "GET" ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
@@ -40,11 +41,16 @@ async function request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   return data as T;
 }
 
+const request = <T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => jsonRequest<T>(BASE, method, path, body);
+
 // Eén bestand als ruwe bytes. Content-Length zet de browser zelf; de server weigert een upload zonder.
 export function upload<T>(path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
+  return uploadTo<T>(BASE, path, file, onProgress);
+}
+export function uploadTo<T>(base: string, path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", BASE + path);
+    xhr.open("POST", base + path);
     xhr.withCredentials = true;
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");

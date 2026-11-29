@@ -64,7 +64,7 @@ const refresh = (page: Page) => page.getByRole("button", { name: "Vernieuwen" })
 test("Vernieuwen haalt de kaarten en de lijst samen op: inschrijving, kinderen, mail en afhalen kloppen", async ({ page }) => {
   const server: Server = { events: [summary()], list: [], failEvents: false, eventCalls: 0 };
   await fakeApi(page, server);
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#inschrijvingen`);
   await expect(page.getByText("Nog geen inschrijvingen.")).toBeVisible();
   await expectCards(page, "0", "0", "0", "0 / 0 / 0");
 
@@ -91,12 +91,12 @@ test("Vernieuwen haalt de kaarten en de lijst samen op: inschrijving, kinderen, 
 test("terug naar Inschrijvingen na een ander onderdeel: kaarten en lijst tonen dezelfde, actuele stand", async ({ page }) => {
   const server: Server = { events: [summary()], list: [], failEvents: false, eventCalls: 0 };
   await fakeApi(page, server);
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#inschrijvingen`);
   await expectCards(page, "0", "0", "0", "0 / 0 / 0");
   server.events = [oneFamily()];
   server.list = [registration()];
   await page.getByRole("link", { name: "Bezoekersstatistieken" }).click();
-  await page.getByRole("link", { name: "Inschrijvingen en GPS" }).click();
+  await page.getByRole("link", { name: "Inschrijvingen", exact: true }).click();
   await expect(page.locator(".registration-head")).toHaveCount(1);
   await expectCards(page, "2", "1", "0", "0 / 1 / 0");
 });
@@ -104,7 +104,7 @@ test("terug naar Inschrijvingen na een ander onderdeel: kaarten en lijst tonen d
 test("mislukte opvraging van de cijfers: duidelijke melding, geen stille oude stand; daarna weer in orde", async ({ page }) => {
   const server: Server = { events: [oneFamily()], list: [registration()], failEvents: false, eventCalls: 0 };
   await fakeApi(page, server);
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#inschrijvingen`);
   await expectCards(page, "2", "1", "0", "0 / 1 / 0");
 
   server.failEvents = true;

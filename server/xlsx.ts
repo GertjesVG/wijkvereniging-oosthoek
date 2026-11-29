@@ -158,7 +158,7 @@ export function crc32(data: Uint8Array) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function zip(entries: { name: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> {
+export function zip(entries: { name: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;

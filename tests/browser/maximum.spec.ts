@@ -60,7 +60,7 @@ test("beheer: werkelijk aantal kinderen, maximum instellen en weer wissen", asyn
   await page.route("**/api/beheer/gps", (r) =>
     r.fulfill({ json: { configured: true, session: null, public: { state: "off", refreshSeconds: 120 }, device: null, hours: { default: 4, max: 8 } } }),
   );
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#inschrijvingen`);
   const stat = (label: string) => page.locator(".stat").filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) });
   await expect(stat("Kinderen ingeschreven").locator("dd")).toHaveText("37");
   await expect(stat("Maximum").locator("dd")).toHaveText("geen");

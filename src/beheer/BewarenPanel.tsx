@@ -14,12 +14,14 @@ const KIND: Record<string, string> = {
   "gewist-handmatig": "Persoonsgegevens gewist met de knop",
   "gewist-automatisch": "Persoonsgegevens automatisch gewist",
   instelling: "Bewaarinstelling gewijzigd",
+  "galerij-scans": "Oorspronkelijke kleurplaatscans uit de online opslag gehaald",
 };
 
 function describeLog(entry: NonNullable<AdminRetention["log"]>[number], labels: Record<string, string>) {
   const detail = entry.detail ?? {};
   if (entry.kind === "instelling")
     return `wisdatum ${typeof detail.deleteBy === "string" ? dayText(detail.deleteBy) : "?"}, automatisch wissen ${detail.autoErase ? "aan (akkoord bestuur)" : "uit"}`;
+  if (entry.kind === "galerij-scans") return `${typeof detail.scans === "number" ? detail.scans : "?"} scans; de openbare versies blijven`;
   const parts = Object.entries(labels)
     .filter(([key]) => typeof detail[key] === "number")
     .map(([key, label]) => `${detail[key]} × ${label.toLowerCase()}`);

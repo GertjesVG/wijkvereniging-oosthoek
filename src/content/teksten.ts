@@ -25,6 +25,7 @@ export const textSections = [
   { id: "sint-praktisch", title: "Sinterklaas · Praktische info", href: "/sinterklaas/#/praktisch" },
   { id: "sint-contact", title: "Sinterklaas · Contact", href: "/sinterklaas/#/contact" },
   { id: "sint-bedankt", title: "Sinterklaas · Bedankpagina (na het evenement)", href: "/sinterklaas/?voorvertoning=bedankt#/bedankt" },
+  { id: "sint-kleurplaten", title: "Sinterklaas · Onze kleurplaten (galerij)", href: "/sinterklaas/?voorvertoning=bedankt#/kleurplaten" },
 ] as const;
 
 export type TextSectionId = (typeof textSections)[number]["id"];
@@ -321,6 +322,49 @@ const catalogue = {
     section: "sint-bedankt",
     label: "Slot: tekst",
     text: "Benieuwd wat de wijkvereniging nog allemaal organiseert? Ontdek onze activiteiten op de website van Oosthoek.",
+  },
+  "sint.bedankt.galerij-boventitel": { section: "sint-bedankt", label: "Uitnodiging galerij: bovenregel", text: "KLEURPLATEN {jaar}" },
+  "sint.bedankt.galerij-titel": { section: "sint-bedankt", label: "Uitnodiging galerij: titel", text: "Bewonder onze kleine kunstenaars!" },
+  "sint.bedankt.galerij-tekst1": {
+    section: "sint-bedankt",
+    label: "Uitnodiging galerij: tekst 1",
+    text: "Sinterklaas heeft zoveel prachtige kleurplaten ontvangen dat we ze graag allemaal een bijzonder plekje geven.",
+  },
+  "sint.bedankt.galerij-tekst2": {
+    section: "sint-bedankt",
+    label: "Uitnodiging galerij: tekst 2",
+    text: "Ontdek hier de schitterende kunstwerkjes van de kinderen uit onze wijk!",
+  },
+  "sint.bedankt.galerij-knop": { section: "sint-bedankt", label: "Uitnodiging galerij: knop", text: "Bekijk alle kleurplaten" },
+  "sint.bedankt.galerij-binnenkort": {
+    section: "sint-bedankt",
+    label: "Uitnodiging galerij: zolang er nog niets staat",
+    text: "Sinterklaas en zijn Pieten zijn de kleurplaten nog netjes aan het inscannen. Binnenkort zijn de kunstwerkjes hier te bewonderen!",
+  },
+  "sint.galerij.titel": { section: "sint-kleurplaten", label: "Titel", text: "Onze kleine kunstenaars!" },
+  "sint.galerij.subtitel": { section: "sint-kleurplaten", label: "Ondertitel", text: "Wat hebben jullie prachtig gekleurd!" },
+  "sint.galerij.alinea1": {
+    section: "sint-kleurplaten",
+    label: "Alinea 1",
+    text: "Sinterklaas en zijn Zwarte Pieten waren ontzettend blij met alle prachtige kleurplaten die ze tijdens hun rondrit door Oosthoek hebben ontvangen.",
+  },
+  "sint.galerij.alinea2": {
+    section: "sint-kleurplaten",
+    label: "Alinea 2",
+    text: "Al die mooie kleuren, creativiteit en liefde verdienen natuurlijk een bijzonder plekje op onze website.",
+  },
+  "sint.galerij.alinea3": {
+    section: "sint-kleurplaten",
+    label: "Alinea 3",
+    text: "Daarom kunnen jullie hier de prachtige kunstwerkjes van onze kleine kunstenaars bewonderen.",
+  },
+  "sint.galerij.proficiat": { section: "sint-kleurplaten", label: "Proficiat (vet)", text: "Een dikke proficiat aan alle lieve kindjes die hebben meegedaan!" },
+  "sint.galerij.trots": { section: "sint-kleurplaten", label: "Slotzin", text: "Sinterklaas en zijn Zwarte Pieten zijn supertrots op jullie allemaal!" },
+  "sint.galerij.leeg-titel": { section: "sint-kleurplaten", label: "Nog leeg: titel", text: "De kunstwerkjes komen eraan!" },
+  "sint.galerij.leeg-tekst": {
+    section: "sint-kleurplaten",
+    label: "Nog leeg: tekst",
+    text: "Sinterklaas en zijn Pieten zijn de prachtige kleurplaten nog netjes aan het inscannen. Binnenkort kunnen jullie ze hier allemaal bewonderen.",
   },
 } satisfies Record<string, TextField>;
 

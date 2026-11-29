@@ -145,7 +145,7 @@ test("beheer op de gsm: verbinding, Start en Stop", async ({ page }) => {
     posted.push(body);
     return r.fulfill({ json: body.action === "start" ? started : stopped });
   });
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#gps`);
   const panel = page.getByRole("region", { name: "Live GPS Sinterklaas" });
   await expect(panel).toBeVisible();
   await expect(panel.getByText("Verbonden")).toBeVisible();
@@ -189,7 +189,7 @@ test("beheer: gekozen stopduur blijft staan bij verversen, wordt toegepast en bl
     current = { ...stopped, session: { since, until }, public: live() };
     return r.fulfill({ json: current });
   });
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#gps`);
   const panel = page.getByRole("region", { name: "Live GPS Sinterklaas" });
   const duration = panel.getByLabel("Automatische stop na");
   await expect(duration).toHaveValue("4");
@@ -208,7 +208,7 @@ test("beheer: gekozen stopduur blijft staan bij verversen, wordt toegepast en bl
   // Ander tabblad van het beheer en terug, en de pagina herladen: de keuze blijft 8 uur.
   await page.evaluate(() => (window.location.hash = "#teksten"));
   await expect(panel).toHaveCount(0);
-  await page.evaluate(() => (window.location.hash = "#inschrijvingen"));
+  await page.evaluate(() => (window.location.hash = "#gps"));
   await expect(duration).toHaveValue("8");
   await page.reload();
   await expect(duration).toHaveValue("8");
@@ -281,7 +281,7 @@ test("beheer: Pauzeer en Hervat binnen de lopende sessie, met de stand van de ro
     }
     return r.fulfill({ json: current });
   });
-  await page.goto(BEHEER);
+  await page.goto(`${BEHEER}#gps`);
   const panel = page.getByRole("region", { name: "Live GPS Sinterklaas" });
   await expect(panel.locator(".stat", { hasText: "Gereden route" })).toContainText("42 punten");
   await expect(panel.getByRole("link", { name: "GPX" })).toHaveAttribute("href", "/api/beheer/gps?export=gpx");

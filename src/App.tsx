@@ -7,6 +7,7 @@ import { ContentPage } from "./Pages";
 import { useTexts } from "./teksten";
 import { useEventInfo, useEventPhase } from "./evenement/useFase";
 import { Afsluiting } from "./Afsluiting";
+import { Kleurplaten } from "./galerij/Kleurplaten";
 
 function readPage() {
   return window.location.hash.replace(/^#\/?/, "").split("?")[0] || "home";
@@ -52,8 +53,12 @@ function Village() {
   );
 }
 const menuLinks = pageLinks.filter(([key]) => key !== "privacy");
-// Na het evenement (bedankpagina): alleen de bedankpagina, zonder menu. De actiepagina's (cadeauactie, kleurwedstrijd,
-// route, praktische info, contact) tonen dan ook via een rechtstreeks adres de bedankpagina.
+// Na het evenement: twee onderdelen, de bedankpagina en de kleurplatengalerij. De actiepagina's (cadeauactie,
+// kleurwedstrijd, route, praktische info, contact) tonen dan via een rechtstreeks adres de bedankpagina.
+const closedLinks = [
+  ["bedankt", "Bedankt"],
+  ["kleurplaten", "Onze kleurplaten"],
+] as const;
 export default function App() {
   const phase = useEventPhase();
   const info = useEventInfo();
@@ -82,7 +87,8 @@ export default function App() {
     return () => window.removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    const label = closed ? "Bedankt" : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
+    const label =
+      page === "kleurplaten" ? "Onze kleurplaten" : closed ? "Bedankt" : (pageLinks.find(([key]) => key === page)?.[1] ?? "Pagina niet gevonden");
     document.title = `${label} · Sinterklaas Oosthoek ${year}`;
   }, [page, closed, year]);
   useEffect(() => {
@@ -162,9 +168,18 @@ export default function App() {
         </div>
       </div>
       <header className="site-header">
-        <div className="header-inner">
+        <div className={closed ? "header-inner header-closed" : "header-inner"}>
           <Brand onNavigate={() => setMenuOpen(false)} year={year} />
-          {/* Na het evenement is er maar één pagina: geen menu. */}
+          {/* Na het evenement: alleen Bedankt en Onze kleurplaten, zonder uitklapmenu. */}
+          {closed && (
+            <nav className="navigation navigation-closed" aria-label="Hoofdnavigatie">
+              {closedLinks.map(([key, label]) => (
+                <a key={key} href={`#/${key}`} aria-current={(key === "kleurplaten") === (page === "kleurplaten") ? "page" : undefined}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
           {!closed && (
             <>
               <button
@@ -202,6 +217,8 @@ export default function App() {
         {phase.status === "loading" ? (
           // Even wachten op de evenementfase (hoogstens 5 s), zodat na het evenement nooit kort de oude website verschijnt.
           <div className="phase-loading" />
+        ) : page === "kleurplaten" ? (
+          <Kleurplaten year={year} />
         ) : closed ? (
           <Afsluiting year={year} />
         ) : page === "home" ? (

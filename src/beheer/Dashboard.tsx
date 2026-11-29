@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { BarChart3, ClipboardList, Download, LogOut, Mail, Map as MapIcon, Palette, PenLine, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Download, LogOut, Mail, Menu, RefreshCw, Trash2 } from "lucide-react";
 import type { AdminEventSummary, AdminRegistration } from "../inschrijving/api";
 import { renderConfirmation, repliesInGmail } from "../inschrijving/bevestigingsmail";
 import { registrationNotice, toBrusselsInput } from "../inschrijving/periode";
@@ -9,14 +9,17 @@ import { RegistrationItem } from "./RegistrationItem";
 import { SinterklaasPanel } from "./SinterklaasPanel";
 import { StatsPanel } from "./StatsPanel";
 import { TextsPanel } from "./TextsPanel";
+import { BewarenPanel } from "./BewarenPanel";
+import { BedankPanel, OpslagPanel, PrivacyPanel, VerbindingPanel } from "./InstellingenPanels";
+import { NAV, itemOf, viewOf, type View } from "./navigatie";
 import { ErrorNote, formatDay, useAction } from "./ui";
-import { Route as RouteIcon } from "lucide-react";
 
 // Leaflet en de kaart pas laden als het onderdeel "Kinderen op kaart" geopend wordt.
 const MapPanel = lazy(() => import("./MapPanel"));
 const MediaPanel = lazy(() => import("./media/MediaPanel"));
 const RoutesPanel = lazy(() => import("./routes/RoutesPanel")); // Gereden routes (#routes)
-// Evenementencommunicatie (#communicatie): zelfstandig paneel, later een tabblad in Sinterklaasbeheer.
+const GaleriePanel = lazy(() => import("./galerij/GaleriePanel")); // Kleurplatengalerij (#galerij)
+// Evenementencommunicatie (#communicatie, #nieuwsbrief, #verzendhistoriek).
 const CommunicatiePanel = lazy(() => import("./communicatie/CommunicatiePanel"));
 
 // ---------- Inloggen ----------
@@ -752,26 +755,69 @@ function History({ events }: { events: AdminEventSummary[] }) {
 
 // ---------- Dashboard en app ----------
 
-// Vier onderdelen: inschrijvingen met GPS (zoals altijd), de kinderen op de kaart (#kaart), de teksten van de website
-// (#teksten) en de bezoekersstatistieken (#statistieken).
-// Sinterklaasbeheer (#sinterklaas): fasen, afsluiten, jaarplanning en gereden routes.
-type View = "inschrijvingen" | "kaart" | "teksten" | "statistieken" | "sinterklaas" | "kleurplaat" | "routes" | "communicatie";
-const viewOf = (hash: string): View =>
-  hash === "#communicatie"
-    ? "communicatie"
-    : hash === "#kleurplaat"
-    ? "kleurplaat"
-    : hash === "#routes"
-    ? "routes"
-    : hash === "#teksten"
-    ? "teksten"
-    : hash === "#statistieken"
-      ? "statistieken"
-      : hash === "#kaart"
-        ? "kaart"
-        : hash === "#sinterklaas"
-          ? "sinterklaas"
-          : "inschrijvingen";
+// Sinterklaasbeheer: één omgeving met vijf groepen (src/beheer/navigatie.ts). Op een groot scherm staat de navigatie
+// links; op een tablet of smartphone opent ze met de knop "Menu" bovenaan.
+function Navigation({ view }: { view: View }) {
+  const [open, setOpen] = useState(false);
+  const current = itemOf(view);
+  useEffect(() => setOpen(false), [view]);
+  return (
+    <nav className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van Sinterklaasbeheer">
+      <button type="button" className="side-nav-toggle" aria-expanded={open} aria-controls="side-nav-groups" onClick={() => setOpen(!open)}>
+        <Menu size={18} aria-hidden="true" />
+        <span>
+          <small>{current.group}</small>
+          {current.label}
+        </span>
+      </button>
+      <div id="side-nav-groups" className="side-nav-groups">
+        {NAV.map((group) => (
+          <div key={group.title} className="side-nav-group">
+            <p className="side-nav-title">{group.title}</p>
+            <ul>
+              {group.items.map((item) => (
+                <li key={item.view}>
+                  <a href={`#${item.view}`} aria-current={view === item.view ? "page" : undefined}>
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+function Shortcuts() {
+  return (
+    <section className="panel" aria-labelledby="shortcuts-title">
+      <h2 id="shortcuts-title">Alle onderdelen</h2>
+      <div className="shortcut-groups">
+        {NAV.map((group) => (
+          <div key={group.title}>
+            <h3>{group.title}</h3>
+            <ul className="shortcuts">
+              {group.items
+                .filter((i) => i.view !== "dashboard")
+                .map((item) => (
+                  <li key={item.view}>
+                    <a href={`#${item.view}`}>
+                      <strong>{item.label}</strong>
+                      <span className="muted small">{item.hint}</span>
+                    </a>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
 
 function Dashboard({
   initialEvents,
@@ -803,6 +849,9 @@ function Dashboard({
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
+  useEffect(() => {
+    document.title = `${itemOf(view).label} · Sinterklaasbeheer Oosthoek`;
+  }, [view]);
 
   // Alleen het laatste antwoord telt. Een mislukte verversing laat de laatst gekende cijfers staan, maar nooit stil:
   // het overzicht toont dan een melding tot een volgende verversing lukt.
@@ -833,43 +882,9 @@ function Dashboard({
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <strong>Beheer</strong>
+            <strong>Sinterklaasbeheer</strong>
             <span className="muted">Wijkvereniging Oosthoek</span>
           </div>
-          <nav className="views" aria-label="Onderdelen van het beheer">
-            <a href="#sinterklaas" aria-current={view === "sinterklaas" ? "page" : undefined}>
-              <Sparkles size={16} aria-hidden="true" />
-              Sinterklaasbeheer
-            </a>
-            <a href="#communicatie" aria-current={view === "communicatie" ? "page" : undefined}>
-              <Mail size={16} aria-hidden="true" />
-              Evenementencommunicatie
-            </a>
-            <a href="#kleurplaat" aria-current={view === "kleurplaat" ? "page" : undefined}>
-              <Palette size={16} aria-hidden="true" />
-              Kleurplaat en afbeeldingen
-            </a>
-            <a href="#routes" aria-current={view === "routes" ? "page" : undefined}>
-              <RouteIcon size={16} aria-hidden="true" />
-              Gereden routes
-            </a>
-            <a href="#inschrijvingen" aria-current={view === "inschrijvingen" ? "page" : undefined}>
-              <ClipboardList size={16} aria-hidden="true" />
-              Inschrijvingen en GPS
-            </a>
-            <a href="#kaart" aria-current={view === "kaart" ? "page" : undefined}>
-              <MapIcon size={16} aria-hidden="true" />
-              Kinderen op kaart
-            </a>
-            <a href="#teksten" aria-current={view === "teksten" ? "page" : undefined}>
-              <PenLine size={16} aria-hidden="true" />
-              Teksten van de website
-            </a>
-            <a href="#statistieken" aria-current={view === "statistieken" ? "page" : undefined}>
-              <BarChart3 size={16} aria-hidden="true" />
-              Bezoekersstatistieken
-            </a>
-          </nav>
           {(view === "inschrijvingen" || view === "kaart") && events.length > 0 && (
             <label className="field event-pick">
               <span>Evenement</span>
@@ -888,57 +903,72 @@ function Dashboard({
           </button>
         </div>
       </header>
-      <main className="page">
-        {textsOpened && (
-          <div hidden={view !== "teksten"}>
-            <TextsPanel />
-          </div>
-        )}
-        {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
-        {view === "statistieken" && <StatsPanel />}
-        {view === "sinterklaas" && <SinterklaasPanel events={events} />}
-        {view === "kleurplaat" && <Suspense fallback={<p className="muted">Laden…</p>}><MediaPanel /></Suspense>}
-        {view === "communicatie" && <Suspense fallback={<p className="muted">Laden…</p>}><CommunicatiePanel /></Suspense>}
-        {view === "routes" && <Suspense fallback={<p className="muted">Gereden routes laden…</p>}><RoutesPanel /></Suspense>}
-        {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
-        {view === "kaart" &&
-          (!event ? (
-            <p className="empty">Er zijn geen evenementen.</p>
-          ) : event.personalDataErased ? (
-            <p className="note">De persoonsgegevens van dit evenement zijn gewist; er staan geen adressen meer op de kaart.</p>
-          ) : (
-            <Suspense fallback={<p className="muted">Kaart laden…</p>}>
-              <MapPanel key={event.id} eventId={event.id} eventTitle={event.title} onOpenRegistration={openRegistration} />
-            </Suspense>
-          ))}
-        {view === "inschrijvingen" && (
-          <>
-            <GpsPanel />
-            {!event ? (
+      <div className="workspace">
+        <Navigation view={view} />
+        <main className="page">
+          {textsOpened && (
+            <div hidden={view !== "teksten"}>
+              <TextsPanel />
+            </div>
+          )}
+          {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
+          {view === "dashboard" && (
+            <>
+              <SinterklaasPanel events={events} section="dashboard" />
+              <Shortcuts />
+            </>
+          )}
+          {view === "instellingen" && <SinterklaasPanel events={events} section="instellingen" />}
+          {view === "planning" && <SinterklaasPanel events={events} section="planning" />}
+          {view === "historiek" && (
+            <>
+              <SinterklaasPanel events={events} section="historiek" />
+              <History events={events} />
+            </>
+          )}
+          {view === "statistieken" && <StatsPanel />}
+          {view === "kleurwedstrijd" && lazyView(<MediaPanel section="kleurplaat" />)}
+          {view === "afbeeldingen" && lazyView(<MediaPanel section="beelden" />)}
+          {view === "galerij" && lazyView(<GaleriePanel />)}
+          {view === "bedankpagina" && <BedankPanel />}
+          {view === "gps" && <GpsPanel />}
+          {view === "routes" && lazyView(<RoutesPanel section="routes" />)}
+          {view === "route-editor" && lazyView(<RoutesPanel section="editor" />)}
+          {view === "downloads" && lazyView(<RoutesPanel section="downloads" />)}
+          {view === "communicatie" && lazyView(<CommunicatiePanel mode="overzicht" />)}
+          {view === "nieuwsbrief" && lazyView(<CommunicatiePanel mode="editor" />)}
+          {view === "verzendhistoriek" && lazyView(<CommunicatiePanel mode="historiek" />)}
+          {view === "privacy" && <PrivacyPanel />}
+          {view === "bewaren" && <BewarenPanel />}
+          {view === "opslag" && <OpslagPanel />}
+          {view === "verbinding" && <VerbindingPanel />}
+          {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
+          {view === "kaart" &&
+            (!event ? (
+              <p className="empty">Er zijn geen evenementen.</p>
+            ) : event.personalDataErased ? (
+              <p className="note">De persoonsgegevens van dit evenement zijn gewist; er staan geen adressen meer op de kaart.</p>
+            ) : (
+              <Suspense fallback={<p className="muted">Kaart laden…</p>}>
+                <MapPanel key={event.id} eventId={event.id} eventTitle={event.title} onOpenRegistration={openRegistration} />
+              </Suspense>
+            ))}
+          {view === "inschrijvingen" &&
+            (!event ? (
               <p className="empty">Er zijn geen evenementen.</p>
             ) : (
               <>
                 <EventPanel
                   event={event}
                   summaryError={summaryError}
-                  onChange={(updated) =>
-                    setEvents((list) => list.map((e) => (e.id === updated.id ? updated : e)))
-                  }
+                  onChange={(updated) => setEvents((list) => list.map((e) => (e.id === updated.id ? updated : e)))}
                   onErased={() => setReloadKey((n) => n + 1)}
                 />
-                <Registrations
-                  eventId={event.id}
-                  reloadKey={reloadKey}
-                  preset={preset}
-                  onReload={refreshEvents}
-                  onMutated={refreshEvents}
-                />
-                <History events={events} />
+                <Registrations eventId={event.id} reloadKey={reloadKey} preset={preset} onReload={refreshEvents} onMutated={refreshEvents} />
               </>
-            )}
-          </>
-        )}
-      </main>
+            ))}
+        </main>
+      </div>
     </>
   );
 }

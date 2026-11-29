@@ -118,7 +118,7 @@ type YearRow = { year: number; title: string; event_date: string | null; season_
 
 // Kleurplaten en eigen jaarafbeeldingen zijn pas openbaar als hun evenementjaar gepubliceerd ("gepland") is: wat bij een
 // conceptjaar hoort, blijft verborgen. Zonder tabel event_years: niet openbaar.
-async function yearPublished(db: D1Database, year: number) {
+export async function yearPublished(db: D1Database, year: number) {
   try {
     return Boolean(await db.prepare("SELECT 1 AS n FROM event_years WHERE year = ?1 AND status = 'gepland'").bind(year).first());
   } catch {
@@ -127,7 +127,7 @@ async function yearPublished(db: D1Database, year: number) {
 }
 
 // Het jaar dat de website nu toont (zelfde planning als server/evenement.ts); null zonder evenementjaren.
-async function activeYear(db: D1Database): Promise<number | null> {
+export async function activeYear(db: D1Database): Promise<number | null> {
   try {
     const { results } = await db.prepare("SELECT * FROM event_years ORDER BY year").all<YearRow>();
     const years: EventYear[] = results.map((r) => ({
@@ -148,11 +148,16 @@ async function activeYear(db: D1Database): Promise<number | null> {
 
 // ---------- Bestanden ----------
 
-type Part = { bytes: ArrayBuffer; type: MediaType };
+export type Part = { bytes: ArrayBuffer; type: MediaType };
 
 // Leest het ruwe bestand uit de aanvraag en controleert grootte en type (magische bytes, nooit de opgegeven kop).
 // Zonder Content-Length (chunked) zou arrayBuffer() alles inlezen vóór de grens: weigeren (411).
 async function readRaw(request: Request, kind: keyof typeof ALLOWED, limit: number): Promise<Part | Response> {
+  return readRawBytes(request, ALLOWED[kind], limit);
+}
+
+// Ook gebruikt door de kleurplatengalerij (server/galerij.ts).
+export async function readRawBytes(request: Request, allowed: readonly MediaType[], limit: number): Promise<Part | Response> {
   const header = request.headers.get("Content-Length");
   const length = header === null ? Number.NaN : Number(header);
   if (!Number.isInteger(length) || length < 0) return fail(411, "VALIDATIE", "De upload mist zijn grootte.");
@@ -162,7 +167,7 @@ async function readRaw(request: Request, kind: keyof typeof ALLOWED, limit: numb
   if (bytes.byteLength === 0) return fail(400, "VALIDATIE", "Het bestand is leeg.");
   if (bytes.byteLength > limit) return tooBig();
   const type = sniffType(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
-  if (!type || !ALLOWED[kind].includes(type)) return fail(400, "VALIDATIE", "Dit bestandstype wordt niet aanvaard.");
+  if (!type || !allowed.includes(type)) return fail(400, "VALIDATIE", "Dit bestandstype wordt niet aanvaard.");
   return { bytes, type };
 }
 
@@ -179,7 +184,7 @@ async function serve(store: FileStore, key: string, type: string, cache: string,
 }
 
 // Uploads: van de eigen site en met de eigen kop (zie bovenaan).
-function trustedUpload(request: Request) {
+export function trustedUpload(request: Request) {
   const origin = request.headers.get("Origin");
   return (!origin || origin === new URL(request.url).origin) && request.headers.get("X-Oosthoek-Upload") === "1";
 }

@@ -12,7 +12,7 @@ import "./media.css";
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toLocaleString("nl-BE", { maximumFractionDigits: 1 })} MB`;
 
-function ConfirmButton({
+export function ConfirmButton({
   label,
   question,
   confirmLabel,
@@ -345,7 +345,21 @@ function ImageSlotCard({ year, slot, current, onChange }: { year: number; slot: 
 
 // ---------- Het scherm ----------
 
-export default function MediaPanel() {
+// section: welk onderdeel van Sinterklaasbeheer › Website (kleurwedstrijd, websiteafbeeldingen of alleen het beeld van
+// de bedankpagina).
+export type MediaSection = "kleurplaat" | "beelden" | "bedankt";
+const sectionTitle: Record<MediaSection, string> = {
+  kleurplaat: "Kleurwedstrijd",
+  beelden: "Websiteafbeeldingen",
+  bedankt: "Afbeelding van de bedankpagina",
+};
+const sectionLead: Record<MediaSection, string> = {
+  kleurplaat: "De blanco kleurplaat voor de wedstrijd, per evenementjaar. Oude jaren blijven bewaard.",
+  beelden: "De afbeeldingen van de Sinterklaaswebsite en de bedankpagina, per evenementjaar.",
+  bedankt: "De grote afbeelding bovenaan de bedankpagina, per evenementjaar.",
+};
+
+export default function MediaPanel({ section = "kleurplaat" }: { section?: MediaSection }) {
   const [overview, setOverview] = useState<AdminMedia | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
@@ -367,7 +381,7 @@ export default function MediaPanel() {
   if (error)
     return (
       <section className="panel media-section">
-        <h2>Kleurplaat en afbeeldingen</h2>
+        <h2>{sectionTitle[section]}</h2>
         {error.status === 503 ? (
           <p className="note note-warn" role="status">
             <strong>{error.message.split(".")[0]}.</strong> {error.message.split(".").slice(1).join(".").trim()}
@@ -385,8 +399,8 @@ export default function MediaPanel() {
       <section className="panel media-section">
         <div className="panel-top">
           <div>
-            <h2>Kleurplaat en afbeeldingen</h2>
-            <p className="muted">De kleurplaat en de afbeeldingen van de website per evenementjaar. Oude jaren blijven bewaard.</p>
+            <h2>{sectionTitle[section]}</h2>
+            <p className="muted">{sectionLead[section]}</p>
           </div>
           <label className="field media-year">
             <span>Evenementjaar</span>
@@ -400,15 +414,17 @@ export default function MediaPanel() {
           </label>
         </div>
       </section>
-      <ColouringSection year={year} items={overview.colourings} onReload={load} />
+      {section === "kleurplaat" && <ColouringSection year={year} items={overview.colourings} onReload={load} />}
+      {section !== "kleurplaat" && (
       <section className="panel media-section" aria-labelledby="images-title">
         <h2 id="images-title">Afbeeldingen {year}</h2>
         <div className="media-slots">
-          {SLOTS.map((slot) => (
+          {SLOTS.filter((slot) => section === "beelden" || slot.slot === "bedankt").map((slot) => (
             <ImageSlotCard key={`${year}-${slot.slot}`} year={year} slot={slot} current={imageOf(slot.slot)} onChange={load} />
           ))}
         </div>
       </section>
+      )}
     </>
   );
 }

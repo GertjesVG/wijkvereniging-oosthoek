@@ -160,7 +160,7 @@ test.describe("beheer", () => {
     const patches = await mockAdmin(page, {}, {
       period: { opensAt: "2026-11-11T23:00:00.000Z", closesAt: "2026-11-27T17:00:00.000Z" },
     });
-    await page.goto(`${SITE}/beheer/`);
+    await page.goto(`${SITE}/beheer/#inschrijvingen`);
     await expect(page.getByRole("switch", { name: "Handmatig open" })).toBeVisible();
     const block = page.locator(".period");
     await expect(block.getByText(UPCOMING, { exact: true })).toBeVisible();
@@ -193,7 +193,7 @@ test.describe("beheer", () => {
 
   test("geen periode: duidelijke melding, en eerst invullen", async ({ page }) => {
     await mockAdmin(page, { status: "closed", period: null, publicStatus: "closed" }, {});
-    await page.goto(`${SITE}/beheer/`);
+    await page.goto(`${SITE}/beheer/#inschrijvingen`);
     await expect(page.getByRole("switch", { name: "Handmatig gesloten" })).toBeVisible();
     const block = page.locator(".period");
     await expect(block.getByText(CLOSED, { exact: true })).toBeVisible();

@@ -4,7 +4,6 @@ import type { AdminEventSummary } from "../inschrijving/api";
 import { brusselsToMs, withEventDate, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
 import { ErrorNote, useAction } from "./ui";
-import { BewarenPanel } from "./BewarenPanel";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
 // automatische planning per evenementjaar, afsluiten en heropenen, en de stand van de gereden route.
@@ -322,7 +321,16 @@ function YearForm({
   );
 }
 
-export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
+// section: welk onderdeel van Sinterklaasbeheer › Evenement (src/beheer/navigatie.ts).
+export type SintSection = "dashboard" | "instellingen" | "planning" | "historiek";
+const sectionTitles: Record<SintSection, string> = {
+  dashboard: "Dashboard",
+  instellingen: "Evenementinstellingen",
+  planning: "Jaarplanning en automatische publicatie",
+  historiek: "Evenementhistoriek",
+};
+
+export function SinterklaasPanel({ events, section = "dashboard" }: { events: AdminEventSummary[]; section?: SintSection }) {
   const [status, setStatus] = useState<AdminEventPhase | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const action = useAction();
@@ -361,7 +369,7 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
   if (!status)
     return (
       <section className="panel">
-        <h2>Sinterklaasbeheer</h2>
+        <h2>{sectionTitles[section]}</h2>
         {loadError ? <ErrorNote>{loadError}</ErrorNote> : <p className="muted">Laden…</p>}
       </section>
     );
@@ -379,12 +387,25 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
   const busy = action.busy;
   const settings = status.yearSettings !== false;
 
+  const activeYear = years.find((y) => y.year === year);
+  const yearForm = (y: EventYear) => (
+    <YearForm
+      key={y.year}
+      year={y}
+      busy={busy}
+      settings={settings}
+      registration={events.find((e) => e.id === `sinterklaas-${y.year}`)}
+      onSave={(patch) => void saveYear(y.year, patch)}
+    />
+  );
+
   return (
     <>
+      {(section === "dashboard" || section === "instellingen") && (
       <section className="panel sint-panel" aria-labelledby="sint-title">
         <div className="panel-top">
           <div>
-            <h2 id="sint-title">Sinterklaasbeheer</h2>
+            <h2 id="sint-title">{sectionTitles[section]}</h2>
             <p className="muted small">De website wisselt vanzelf tussen de volledige Sinterklaaswebsite en de bedankpagina.</p>
           </div>
           <span className={`badge badge-${phase.show === "site" ? "ok" : "warn"}`}>
@@ -411,6 +432,8 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
           </p>
         )}
 
+        {section === "dashboard" && (
+        <>
         <dl className="sint-status">
           <div>
             <dt>Huidige evenementfase</dt>
@@ -453,7 +476,11 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         </dl>
 
         <Lifecycle phase={phase} years={years} />
+        </>
+        )}
 
+        {section === "instellingen" && (
+        <>
         <h3 className="sint-subtitle">Bediening</h3>
         <div className="sint-actions">
           {phase.show === "site" ? (
@@ -515,6 +542,8 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
             </button>
           )}
         </div>
+        </>
+        )}
         <p className="sint-links">
           <a href="/sinterklaas/?voorvertoning#/home" target="_blank" rel="noopener">
             <Eye size={15} aria-hidden="true" /> Voorvertoning Sinterklaaswebsite
@@ -529,6 +558,17 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         <ErrorNote>{action.error}</ErrorNote>
         {loadError && <ErrorNote>Verversen mislukt: {loadError}</ErrorNote>}
       </section>
+      )}
+
+      {section === "instellingen" && activeYear && (
+        <section className="panel" aria-labelledby="active-year-title">
+          <h2 id="active-year-title">Instellingen van {activeYear.title}</h2>
+          <p className="muted small">Datum, vertrek, seizoensopening en afsluiting van het actieve evenementjaar. Andere jaren: Jaarplanning.</p>
+          {yearForm(activeYear)}
+        </section>
+      )}
+
+      {section === "planning" && (
 
       <section className="panel" aria-labelledby="planning-title">
         <div className="panel-top">
@@ -554,20 +594,27 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         {!settings && (
           <p className="note">Vertrek, online inschrijving en teksten per jaar worden instelbaar na de databasemigratie 0016.</p>
         )}
-        {[...years].reverse().map((y) => (
-          <YearForm
-            key={y.year}
-            year={y}
-            busy={busy}
-            settings={settings}
-            registration={events.find((e) => e.id === `sinterklaas-${y.year}`)}
-            onSave={(patch) => void saveYear(y.year, patch)}
-          />
-        ))}
+        {[...years].reverse().map(yearForm)}
+        <ErrorNote>{action.error}</ErrorNote>
       </section>
+      )}
 
-      <BewarenPanel />
+      {section === "historiek" && (
+        <section className="panel" aria-labelledby="years-history-title">
+          <h2 id="years-history-title">Evenementjaren</h2>
+          <ul className="sint-log">
+            {[...years].reverse().map((y) => (
+              <li key={y.year}>
+                <strong>{y.title}</strong> · {y.eventDate ? short.format(new Date(`${y.eventDate}T12:00:00`)).split(" ")[0] : "datum nog niet bepaald"} ·{" "}
+                {y.status === "gepland" ? "gepubliceerd" : "concept"}
+                {y.year === year ? " · actief" : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
+      {section === "dashboard" && (
       <section className="panel" aria-labelledby="routes-title">
         <h2 id="routes-title">Gereden routes</h2>
         <p className="muted small">
@@ -587,7 +634,9 @@ export function SinterklaasPanel({ events }: { events: AdminEventSummary[] }) {
         </p>
       </section>
 
-      {status.log.length > 0 && (
+      )}
+
+      {section === "historiek" && status.log.length > 0 && (
         <section className="panel" aria-labelledby="sint-log-title">
           <h2 id="sint-log-title">Logboek</h2>
           <ul className="sint-log">

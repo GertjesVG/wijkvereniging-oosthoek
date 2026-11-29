@@ -1,0 +1,389 @@
+/* Kleurplatengalerij (src/galerij/Kleurplaten.tsx) in de Sinterklaashuisstijl (afsluiting.css, styles.css). */
+.gallery-hero {
+  position: relative;
+  padding: clamp(3rem, 7vw, 5.5rem) 0 clamp(2.4rem, 5vw, 4rem);
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255, 217, 138, 0.22), transparent 42%),
+    radial-gradient(circle at 88% 80%, rgba(163, 0, 38, 0.32), transparent 46%),
+    var(--navy);
+  color: #fff8ec;
+  text-align: center;
+  overflow: hidden;
+}
+.gallery-hero::after {
+  content: "✦   ✦   ✦";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.8rem;
+  color: rgba(255, 217, 138, 0.5);
+  letter-spacing: 0.4em;
+  font-size: 0.8rem;
+}
+.gallery-hero-inner {
+  max-width: 50rem;
+}
+.gallery-eyebrow {
+  justify-content: center;
+  color: #ffd98a;
+}
+.gallery-hero h1 {
+  color: #fff8ec;
+  font-size: clamp(2.6rem, 6.5vw, 4.6rem);
+  line-height: 1.02;
+  margin: 0.4rem 0 0.6rem;
+}
+.gallery-subtitle {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 700;
+  color: #ffd98a;
+  margin: 0 0 1.4rem;
+}
+.gallery-intro p {
+  color: rgba(255, 248, 236, 0.9);
+  font-size: 1.08rem;
+  line-height: 1.65;
+  margin: 0 auto 0.75rem;
+  max-width: 44rem;
+}
+.gallery-intro .gallery-cheer {
+  margin-top: 1.2rem;
+  font-weight: 800;
+  font-size: 1.18rem;
+  color: #fff;
+}
+.gallery-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.8rem 1.2rem;
+  margin-top: 1.6rem;
+}
+.gallery-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1.05rem;
+  border-radius: 999px;
+  background: rgba(255, 217, 138, 0.16);
+  border: 1px solid rgba(255, 217, 138, 0.55);
+  color: #ffeec4;
+  font-weight: 700;
+}
+.gallery-years {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.gallery-years button {
+  min-width: 4.6rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid rgba(255, 217, 138, 0.7);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff8ec;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gallery-years button.is-active {
+  background: #ffd98a;
+  border-color: #ffd98a;
+  color: var(--navy);
+}
+.gallery-loading {
+  min-height: 40vh;
+}
+
+/* Elke tekening in een kader met passe-partout, in haar eigen beeldverhouding (kolommen, niets bijgesneden). */
+.gallery-grid {
+  list-style: none;
+  margin: clamp(2rem, 5vw, 3.5rem) 0 0;
+  padding: 0;
+  columns: 4 14rem;
+  column-gap: 1.4rem;
+}
+.gallery-grid li {
+  break-inside: avoid;
+  margin-bottom: 1.4rem;
+}
+.gallery-frame {
+  display: block;
+  width: 100%;
+  padding: 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #e9c46f, #b98a2e 55%, #f1d58f);
+  box-shadow: 0 14px 28px rgba(69, 52, 33, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  cursor: zoom-in;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.gallery-grid li:nth-child(3n + 1) .gallery-frame {
+  transform: rotate(-0.6deg);
+}
+.gallery-grid li:nth-child(3n + 2) .gallery-frame {
+  transform: rotate(0.5deg);
+}
+.gallery-mat {
+  display: block;
+  padding: clamp(0.55rem, 1.4vw, 0.9rem);
+  background: #fffdf7;
+  box-shadow: inset 0 0 0 1px rgba(185, 138, 46, 0.35), inset 0 2px 6px rgba(69, 52, 33, 0.12);
+}
+.gallery-mat img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+}
+.gallery-frame:hover,
+.gallery-frame:focus-visible {
+  transform: translateY(-3px) rotate(0deg);
+  box-shadow: 0 20px 36px rgba(69, 52, 33, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.gallery-frame:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 3px;
+}
+
+.gallery-empty {
+  max-width: 36rem;
+  margin: clamp(2.5rem, 6vw, 4rem) auto 0;
+  padding: clamp(1.8rem, 4vw, 2.6rem);
+  text-align: center;
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+.gallery-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  margin-bottom: 1rem;
+}
+.gallery-empty h2 {
+  margin-bottom: 0.6rem;
+}
+.gallery-back {
+  text-align: center;
+  margin: clamp(2.4rem, 5vw, 3.5rem) 0;
+}
+
+/* Schermvullende weergave */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: rgba(8, 22, 33, 0.96);
+  color: #fff;
+}
+.lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.8rem 0.6rem 1.2rem;
+}
+.lightbox-count {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.lightbox-figure {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  padding: 0 4.5rem 1.2rem;
+  min-height: 0;
+  touch-action: pan-y;
+  user-select: none;
+}
+.lightbox-figure img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: #fff;
+  border: 0.5rem solid #fffdf7;
+  box-shadow: 0 0 0 4px #c99a3b;
+}
+.lightbox-button {
+  display: inline-grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid rgba(255, 223, 140, 0.5);
+  border-radius: 50%;
+  background: rgba(12, 41, 61, 0.7);
+  color: #fff;
+  cursor: pointer;
+}
+.lightbox-button:hover {
+  background: var(--red);
+}
+.lightbox-prev,
+.lightbox-next {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.lightbox-prev {
+  left: 0.8rem;
+}
+.lightbox-next {
+  right: 0.8rem;
+}
+
+@media (max-width: 40rem) {
+  .gallery-grid {
+    columns: 2;
+    column-gap: 0.75rem;
+  }
+  .gallery-grid li {
+    margin-bottom: 0.75rem;
+  }
+  .gallery-frame {
+    padding: 0.35rem;
+  }
+  .gallery-mat {
+    padding: 0.4rem;
+  }
+  .lightbox-figure {
+    padding: 0 0.4rem 4.6rem;
+  }
+  .lightbox-prev,
+  .lightbox-next {
+    top: auto;
+    bottom: 1rem;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-frame,
+  .gallery-grid li .gallery-frame {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Uitnodiging op de bedankpagina (src/Afsluiting.tsx) */
+.farewell-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  margin-top: clamp(3rem, 6vw, 5rem);
+  padding: clamp(1.4rem, 3vw, 2.4rem);
+  background: var(--navy);
+  color: #fff8ec;
+  border-radius: 26px;
+  box-shadow: 0 22px 46px rgba(12, 41, 61, 0.2);
+}
+.farewell-gallery-art {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 15rem;
+}
+.farewell-gallery-art .gallery-frame {
+  position: absolute;
+  width: 46%;
+  cursor: default;
+}
+.farewell-gallery-art .gallery-frame:nth-child(1) {
+  transform: rotate(-7deg) translateX(-48%);
+}
+.farewell-gallery-art .gallery-frame:nth-child(2) {
+  z-index: 2;
+  transform: rotate(2deg) translateY(-4%);
+}
+.farewell-gallery-art .gallery-frame:nth-child(3) {
+  transform: rotate(8deg) translateX(48%);
+}
+.farewell-gallery-art .gallery-frame:only-child {
+  position: relative;
+  width: 62%;
+  transform: rotate(-2deg);
+}
+.farewell-gallery-art .gallery-mat img {
+  aspect-ratio: 210 / 297;
+  object-fit: contain;
+}
+.farewell-gallery .eyebrow {
+  color: #ffd98a;
+}
+.farewell-gallery h2 {
+  font-size: clamp(2.1rem, 3.6vw, 3.1rem);
+  color: #fff8ec;
+  margin-bottom: 1rem;
+}
+.farewell-gallery p:not(.eyebrow) {
+  color: rgba(255, 248, 236, 0.88);
+  margin-bottom: 1rem;
+}
+.farewell-gallery-soon {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  padding: 0.9rem 1.1rem;
+  border-radius: 14px;
+  background: rgba(255, 217, 138, 0.12);
+  border: 1px dashed rgba(255, 217, 138, 0.6);
+  color: #ffeec4 !important;
+  font-weight: 600;
+}
+@media (max-width: 56rem) {
+  .farewell-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .farewell-gallery-art {
+    min-height: 13rem;
+  }
+}
+
+/* Navigatie na het evenement (src/App.tsx): twee onderdelen, altijd zichtbaar, ook op een smartphone. */
+.navigation.navigation-closed {
+  display: flex;
+  position: static;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  gap: 0.35rem;
+  max-height: none;
+  overflow: visible;
+}
+.navigation.navigation-closed a {
+  font-size: 0.95rem;
+  padding: 0.5rem 0.7rem;
+  white-space: nowrap;
+}
+/* Op een smal scherm past het naast het logo niet: de twee onderdelen komen op een eigen regel onder het logo. */
+@media (max-width: 40rem) {
+  .header-inner.header-closed {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  .header-closed .navigation.navigation-closed {
+    width: 100%;
+    justify-content: center;
+    gap: 0.5rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.25rem;
+  }
+  .header-closed .navigation.navigation-closed a {
+    font-size: 0.95rem;
+    padding: 0.45rem 0.6rem;
+  }
+}

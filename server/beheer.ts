@@ -25,6 +25,8 @@ import { handleTextsAdmin } from "./teksten.ts";
 import { handleEventAdmin, registerEventYears } from "./evenement.ts";
 import { handleStatsAdmin } from "./bezoek.ts";
 import { handleMediaAdmin } from "./media.ts";
+import { handleGalleryAdmin } from "./galerij.ts";
+import { handleStatusAdmin } from "./status.ts";
 import { handleCommunicationAdmin } from "./communicatie.ts";
 import { handleRoutesAdmin } from "./routes.ts";
 import { CHILD_NAME_HINT, checkArea, cleanChildName, cleanEmail, cleanHouseNumber, cleanText } from "./validatie.ts";
@@ -726,6 +728,8 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   const method = request.method;
   // Kleurplaten en afbeeldingen (server/media.ts): eigen controle op sessie en herkomst, want uploads zijn geen JSON.
   if (path[0] === "media") return handleMediaAdmin(request, env, path);
+  // Kleurplatengalerij (server/galerij.ts): idem, de scans zijn ruwe bytes.
+  if (path[0] === "galerij") return handleGalleryAdmin(request, env, path);
   // Evenementencommunicatie (server/communicatie.ts): eigen controle op sessie en herkomst (afbeeldingen zijn ruwe bytes).
   if (path[0] === "communicatie") return handleCommunicationAdmin(request, env, path);
   if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
@@ -748,6 +752,7 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   if (section === "statistieken") return handleStatsAdmin(request, db, path);
   if (section === "routes") return handleRoutesAdmin(request, db, path); // Gereden routes (server/routes.ts).
   if (section === "bewaren") return handleRetentionAdmin(request, db, path); // Bewaartermijn en wissen (server/bewaren.ts).
+  if (section === "status") return handleStatusAdmin(request, env, path); // Opslaggebruik en verbindingsstatus (server/status.ts).
   if (section === "evenementen") {
     await ensureEvents(db);
     await eraseExpired(db);

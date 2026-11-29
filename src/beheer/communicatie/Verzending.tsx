@@ -155,7 +155,7 @@ function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; an
   );
 }
 
-function History({ history, onRetry, busy }: { history: SendHistory | null; onRetry: (sendId: number) => void; busy: boolean }) {
+export function History({ history, onRetry, busy }: { history: SendHistory | null; onRetry: (sendId: number) => void; busy: boolean }) {
   if (!history) return null;
   if (!history.length)
     return (

@@ -409,6 +409,11 @@ export const imagePath = (key: string) => `/api/mail/nieuwsbrief/afbeelding/${en
 export async function claimNewsletters(env: CommEnv, max: number): Promise<NewsletterJob[]> {
   const db = env.DB!;
   const now = nowIso();
+  // Laatste contact van het mailscript, voor Beheer › Technische verbindingsstatus (server/status.ts).
+  await db
+    .prepare("INSERT INTO comm_settings (key, value, updated_at) VALUES ('script_contact', ?1, ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .bind(now)
+    .run();
   // Verlopen lease zonder terugmelding: onzeker, nooit automatisch opnieuw.
   await db
     .prepare(

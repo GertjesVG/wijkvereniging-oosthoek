@@ -341,7 +341,7 @@ try {
     assert.equal(e2026.counts.emails, 1);
     // 2027: voorstel 31 januari na het evenement, automatisch wissen UIT.
     assert.deepEqual([e2027.fixed, e2027.autoErase, e2027.deleteBy, e2027.proposedDeleteBy], [false, false, "2028-01-31", "2028-01-31"]);
-    assert.deepEqual(e2027.counts, { children: 2, mailRecords: 1, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
+    assert.deepEqual(e2027.counts, { children: 2, mailRecords: 1, newsletterRecords: 0, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
     assert.ok(res.data.labels.children && res.data.labels.addressLocations, "labels per soort");
     assert.deepEqual(res.data.log, []);
 
@@ -385,7 +385,7 @@ try {
     res = await call("GET", "/api/beheer/bewaren");
     const erasedLog = res.data.log.filter((l) => l.kind === "gewist-handmatig");
     assert.equal(erasedLog.length, 1);
-    assert.deepEqual(erasedLog[0].detail, { children: 2, mailRecords: 1, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
+    assert.deepEqual(erasedLog[0].detail, { children: 2, mailRecords: 1, newsletterRecords: 0, registrations: 1, emails: 1, addresses: 1, addressLocations: 1 });
     assert.equal(erasedLog[0].eventId, "sinterklaas-2027");
     assert.doesNotMatch(JSON.stringify(res.data.log), /Fictieve ouder|Fictiefstraat|example\.invalid/i, "het logboek bevat geen persoonsgegevens");
     assert.equal(byId(res.data, "sinterklaas-2027").personalDataErased, true);

@@ -21,7 +21,8 @@
     "test:evenement": "node tests/integratie/evenement.mjs",
     "test:media": "node tests/integratie/media.mjs",
     "test:routes": "node tests/integratie/routes.mjs",
-    "test:communicatie": "node tests/integratie/communicatie.mjs"
+    "test:communicatie": "node tests/integratie/communicatie.mjs",
+    "test:galerij": "node tests/integratie/galerij.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.2.8",

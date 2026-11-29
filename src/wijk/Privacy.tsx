@@ -25,7 +25,7 @@ const sections = [
   ["website", "Onze website"],
   ["sinterklaas", "Sinterklaas en de kleurwedstrijd"],
   ["activiteiten", "Garageverkoop, paasfeest en wijkfeest"],
-  ["publicaties", "Foto’s, tekeningen en uitslagen"],
+  ["publicaties", "Foto’s, kleurplaten en uitslagen"],
   ["lief-en-leed", "Lief en leed in onze wijk"],
   ["sponsors", "Onze sponsors"],
   ["ontvangers", "Met wie delen we gegevens?"],
@@ -253,7 +253,16 @@ export default function PrivacyPage() {
                 mislukt), zodat we kunnen nagaan of het is aangekomen. Dat register wissen we samen met de gegevens van de
                 inschrijving (zie <To id="bewaring">Hoe lang bewaren we gegevens?</To>).
               </p>
+              <p>
+                Na afloop krijgt elk e-mailadres hoogstens één bedankmail. Daarin staat een groepsfoto van Sinterklaas en
+                zijn helpers, zonder kinderen.
+              </p>
               <p>Geen berichten meer ontvangen? Antwoord op de mail en laat het ons weten, dan sturen we je niets meer.</p>
+              <Basis>
+                De bevestiging hoort bij de deelname die je aanvraagt (artikel 6.1.b AVG). De andere berichten over het
+                evenement waarvoor je inschreef: ons gerechtvaardigd belang om dat evenement goed te organiseren en
+                deelnemers op de hoogte te houden (artikel 6.1.f AVG). Algemene promotie valt daar niet onder.
+              </Basis>
               <h3>Kleurwedstrijd</h3>
               <p>
                 Op de tekening die je kind aan Sinterklaas geeft, staan de naam en de leeftijd van het kind. Zo weten we
@@ -292,10 +301,33 @@ export default function PrivacyPage() {
                 We delen graag mooie momenten uit de wijk. Tegelijk begrijpen we dat niet iedereen herkenbaar op een foto
                 of in een publicatie wil staan.
               </p>
-              {/* VOORSTEL – nog goed te keuren door Gert/bestuur: de publieke fotogalerij bestaat niet meer (besluit Gert 28-11-2026), dus ook de tekst erover. */}
+              {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): onderdeel "Kleurplatengalerij". Tot het akkoord
+                  blijft de galerij leeg: een nieuwe kleurplaat is nooit vanzelf openbaar. Open besluit: of het bestuur in
+                  plaats van gerechtvaardigd belang vooraf schriftelijke toestemming wil vragen (dat kan pas vanaf 2027). */}
+              <h3>Kleurplatengalerij</h3>
               <p>
-                Op deze website publiceren we geen tekeningen, geen uitslagen, geen namen van kinderen en geen foto’s van
-                activiteiten.
+                Op de pagina “Onze kleurplaten” tonen we de ingekleurde kleurplaten van de kinderen. Voor we een
+                kleurplaat tonen, dekken we de naam, de leeftijd en andere persoonlijke gegevens af. We tonen geen naam,
+                geen leeftijd, geen foto van het kind en geen rangschikking, en we verzinnen of veranderen niets aan de
+                tekening zelf.
+              </p>
+              <p>
+                De oorspronkelijke scan, met naam en leeftijd, is nooit openbaar: alleen de bevoegde organisatoren zien ze
+                in het afgeschermde beheer. We wissen ze samen met de papieren tekeningen (zie{" "}
+                <To id="bewaring">Hoe lang bewaren we gegevens?</To>).
+              </p>
+              <p>
+                Wil je niet dat de kleurplaat van je kind getoond wordt? Laat het ons weten (<MailLink />), dan halen we ze
+                meteen offline. Je hoeft geen reden te geven.
+              </p>
+              <Basis>
+                Ons gerechtvaardigd belang om de kinderen van de wijk te bedanken en hun werk te tonen (artikel 6.1.f AVG),
+                met de naam en de leeftijd afgedekt. Je kunt je daar altijd tegen verzetten.
+              </Basis>
+              <h3>Andere publicaties</h3>
+              <p>
+                Verder publiceren we op deze website geen uitslagen, geen namen van kinderen en geen foto’s van
+                activiteiten. De afbeeldingen op de Sinterklaaspagina’s tonen geen herkenbare kinderen.
               </p>
               <p>
                 Deelnemen aan een activiteit betekent niet dat we foto’s, tekeningen, uitslagen, namen of adressen mogen
@@ -423,6 +455,16 @@ export default function PrivacyPage() {
                     inschrijving, voor Sinterklaas {event.year} op {deleteByLabel}.
                   </dd>
                 </div>
+                {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): regel vanaf 2027. */}
+                <div>
+                  <dt>Inschrijvingen vanaf 2027</dt>
+                  <dd>
+                    Het bestuur legt per evenement vooraf vast tot wanneer we de gegevens bewaren. De website wist ze pas
+                    automatisch als het bestuur dat voor dat evenement uitdrukkelijk goedkeurde; anders wist een beheerder
+                    ze zelf, na een waarschuwing en een overzicht van wat er gewist wordt. Elke wissing komt in een logboek,
+                    zonder namen. Cijfers zonder persoonsgegevens, zoals aantallen per jaar, blijven bewaard.
+                  </dd>
+                </div>
                 <div>
                   <dt>Technische reservekopieën</dt>
                   <dd>
@@ -444,9 +486,20 @@ export default function PrivacyPage() {
                   <dt>Versluierde code tegen misbruik</dt>
                   <dd>Hoogstens een dag.</dd>
                 </div>
+                {/* VOORSTEL – nog goed te keuren door Gert/bestuur (29-11-2026): scans en galerij. De regel voor de tekeningen van 2026 blijft. */}
                 <div>
-                  <dt>Tekeningen</dt>
-                  <dd>Tot na de kleurwedstrijd, en uiterlijk tot {deleteByLabel}.</dd>
+                  <dt>Tekeningen en oorspronkelijke scans</dt>
+                  <dd>
+                    Tot na de kleurwedstrijd, en uiterlijk tot {deleteByLabel}. Dat geldt ook voor de scans met naam en
+                    leeftijd: die halen we dan uit het beheer en we houden er geen kopie van.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Kleurplaten in de galerij</dt>
+                  <dd>
+                    De afgedekte versie, zonder naam of leeftijd, blijft in de galerij tot het bestuur ze offline haalt, of
+                    meteen als je dat vraagt.
+                  </dd>
                 </div>
                 <div>
                   <dt>Lief en leed</dt>

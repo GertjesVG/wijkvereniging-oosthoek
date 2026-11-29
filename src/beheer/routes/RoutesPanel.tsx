@@ -30,7 +30,20 @@ function toPoints(data: RouteYearData): TrackPoint[] {
   return out;
 }
 
-export default function RoutesPanel() {
+// section: welk onderdeel van Sinterklaasbeheer › Route en GPS. De andere onderdelen blijven verborgen.
+export type RoutesSection = "routes" | "editor" | "downloads";
+const SECTION_OF: Record<string, RoutesSection> = {
+  "route-map-title": "routes",
+  "route-streets-title": "routes",
+  "route-pauses-title": "routes",
+  "route-sessions-title": "routes",
+  "route-import-title": "routes",
+  "route-downloads-title": "downloads",
+  "route-plan-title": "editor",
+};
+
+export default function RoutesPanel({ section = "routes" }: { section?: RoutesSection }) {
+  const hide = (id: keyof typeof SECTION_OF) => SECTION_OF[id] !== section;
   const [years, setYears] = useState<RouteYearSummary[] | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [data, setData] = useState<RouteYearData | null>(null);
@@ -148,7 +161,7 @@ export default function RoutesPanel() {
       <section className="panel routes-head" aria-labelledby="routes-title">
         <div className="panel-top">
           <div>
-            <h2 id="routes-title">Gereden routes</h2>
+            <h2 id="routes-title">{section === "editor" ? "Route-editor" : section === "downloads" ? "Routes downloaden" : "Gereden routes"}</h2>
             <p className="muted small">
               De werkelijk gereden route per evenementjaar, alleen zichtbaar voor beheerders. De oorspronkelijke GPS-metingen blijven
               altijd onveranderd bewaard; opschonen, testsessies en plannen zijn aparte, berekende weergaven.
@@ -196,7 +209,7 @@ export default function RoutesPanel() {
       </section>
 
       {data && (
-        <section className="panel" aria-labelledby="route-map-title">
+        <section className="panel" aria-labelledby="route-map-title" hidden={hide("route-map-title")}>
           <h2 id="route-map-title">Kaart en afspelen</h2>
           <Suspense fallback={<p className="muted">Kaart laden…</p>}>
             <RouteViewer key={data.year} points={points} analysis={analysis} visits={visits} imports={imports} seek={seek} />
@@ -215,7 +228,7 @@ export default function RoutesPanel() {
 
       {data && points.length > 0 && (
         <div className="route-columns">
-          <section className="panel" aria-labelledby="route-streets-title">
+          <section className="panel" aria-labelledby="route-streets-title" hidden={hide("route-streets-title")}>
             <h2 id="route-streets-title">Aankomsttijden per straat</h2>
             <p className="muted small">
               Afgeleid: eerste meting binnen {LIMITS.streetMeters} m van de straat, als de huifkar er minstens {LIMITS.streetMinMs / 1000} s
@@ -252,7 +265,7 @@ export default function RoutesPanel() {
               </table>
             </div>
           </section>
-          <section className="panel" aria-labelledby="route-pauses-title">
+          <section className="panel" aria-labelledby="route-pauses-title" hidden={hide("route-pauses-title")}>
             <h2 id="route-pauses-title">Pauzes, stilstand en onderbrekingen</h2>
             <div className="table-wrap">
               <table className="history route-table">
@@ -300,7 +313,7 @@ export default function RoutesPanel() {
       )}
 
       {data && analysis.sessions.length > 0 && (
-        <section className="panel" aria-labelledby="route-sessions-title">
+        <section className="panel" aria-labelledby="route-sessions-title" hidden={hide("route-sessions-title")}>
           <h2 id="route-sessions-title">Sessies</h2>
           <p className="muted small">
             Deel elke sessie zelf in: <em>{SESSION_KIND_LABELS.rondrit}</em>, <em>{SESSION_KIND_LABELS.test}</em> of{" "}
@@ -360,7 +373,7 @@ export default function RoutesPanel() {
       )}
 
       {data && points.length > 0 && report && (
-        <section className="panel" aria-labelledby="route-downloads-title">
+        <section className="panel" aria-labelledby="route-downloads-title" hidden={hide("route-downloads-title")}>
           <h2 id="route-downloads-title">Downloads</h2>
           <p className="muted small">
             Gemaakt in uw browser uit de bewaarde metingen van {data.year}. Alleen werkelijke rondritten tellen mee in kaart en cijfers; de
@@ -411,7 +424,7 @@ export default function RoutesPanel() {
       )}
 
       {data && (
-        <section className="panel" aria-labelledby="route-import-title">
+        <section className="panel" aria-labelledby="route-import-title" hidden={hide("route-import-title")}>
           <h2 id="route-import-title">Route importeren</h2>
           <p className="muted small">
             GPX, KML of GeoJSON (hooguit 5 MB), gekoppeld aan {data.year}. Een import overschrijft niets: hij komt als aparte, blauwe
@@ -445,7 +458,7 @@ export default function RoutesPanel() {
       )}
 
       {data && (
-        <section className="panel" aria-labelledby="route-plan-title">
+        <section className="panel" aria-labelledby="route-plan-title" hidden={hide("route-plan-title")}>
           <div className="panel-top">
             <div>
               <h2 id="route-plan-title">Route voor volgend jaar</h2>
