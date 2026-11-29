@@ -19,17 +19,15 @@ database_id = "2885e43b-710d-4c88-b905-87d7ab91f72f"
 migrations_dir = "migrations"
 
 # Kleurplaten en afbeeldingen per jaar (server/media.ts) staan in Cloudflare Workers KV, binding "MEDIA" (server/opslag.ts).
-# NOG NIET ACTIEF. Zonder binding meldt het beheer "Bestandsopslag nog niet ingesteld" en gebruikt de website de vaste
-# kleurplaat en afbeeldingen. Een binding naar een namespace die niet bestaat, kan de publicatie doen mislukken: dit blok
-# pas aanzetten na stap 1-2. Activeren:
+# ACTIEF sinds 29-11-2026 (namespace "oosthoek-media" aangemaakt met GO van Gert). Zo is het geactiveerd:
 #   1. npx wrangler kv namespace create oosthoek-media   (geeft het id; vul het hieronder in bij id)
 #   2. npx wrangler d1 migrations apply oosthoek-inschrijvingen --remote   (migratie 0015_media.sql)
 #   3. De drie regels hieronder aanzetten (# weghalen), committen en publiceren.
 # Gratis limieten van KV: 1 GB opslag, 25 MiB per bestand, 1.000 schrijfacties per dag (100.000 leesacties per dag).
 # Daarboven faalt de bewerking; er zijn geen kosten.
-# [[kv_namespaces]]
-# binding = "MEDIA"
-# id = "<id na aanmaken>"
+[[kv_namespaces]]
+binding = "MEDIA"
+id = "11ef7830644740a6b377417eec09c9af"
 
 # Previews van andere takken krijgen bewust geen database: daar kan niemand echt inschrijven.
 [env.preview.vars]
