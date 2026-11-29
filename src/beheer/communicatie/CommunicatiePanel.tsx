@@ -7,7 +7,7 @@ import type { CommEvent, CommSettings, NewsletterSummary, SendHistory } from "..
 import { KINDS, KIND_LABELS, MAX_TEST_RECIPIENTS, STATUS_LABELS, eventParts, type Kind } from "../../communicatie/inhoud";
 import { describeError } from "../client";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
-import { comm } from "./api";
+import { comm, useComm } from "./api";
 import { NewsletterEditor, statusTone } from "./Editor";
 import { History } from "./Verzending";
 import "./communicatie.css";
@@ -107,15 +107,17 @@ function copyTargets(events: CommEvent[], current: string) {
   return ids;
 }
 
-// Verzendhistoriek van alle mails van één evenement (Sinterklaasbeheer › Communicatie › Verzendhistoriek).
-function AllHistory({ list }: { list: NewsletterSummary[] }) {
+// Verzendhistoriek van alle mails van één evenement (Sinterklaasbeheer › Communicatie › Verzendhistoriek; ook
+// Garageverkoop › Verzendhistoriek via CommContext).
+export function AllHistory({ list }: { list: NewsletterSummary[] }) {
+  const comm = useComm();
   const [histories, setHistories] = useState<Record<number, SendHistory>>({});
   const action = useAction();
   const load = useCallback(async () => {
     const found: Record<number, SendHistory> = {};
     for (const n of list) found[n.id] = await comm.history(n.id);
     setHistories(found);
-  }, [list]);
+  }, [comm, list]);
   useEffect(() => void action.run(load), [load]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list.length) return <p className="empty">Nog geen mails voor dit evenement.</p>;
   return (

@@ -17,7 +17,7 @@ import { LOGO, messageBytes, renderNewsletter } from "../../communicatie/opmaak"
 import { AdminError, describeError } from "../client";
 import { decode, encode, ImageError, sha256 } from "../media/beeld";
 import { ErrorNote, formatDateTime } from "../ui";
-import { comm } from "./api";
+import { useComm } from "./api";
 import { RichField } from "./RichField";
 import { ConfirmButton, SendPanel } from "./Verzending";
 
@@ -114,6 +114,8 @@ export function Preview({ html, width }: { html: string; width: "desktop" | "sma
 }
 
 export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
+  // Sinterklaas- of Garageverkoopingang (CommContext); zonder provider de Sinterklaasingang.
+  const comm = useComm();
   const [detail, setDetail] = useState<NewsletterDetail | null>(null);
   const [content, setContent] = useState<NewsletterContent | null>(null);
   const [images, setImages] = useState<Record<number, CommImage>>({});
@@ -293,7 +295,7 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
         <div className="panel-top">
           <div>
             <p className="eyebrow">
-              {KIND_LABELS[detail.kind].toUpperCase()} · {detail.eventTitle.toUpperCase()}
+              {(detail.garage?.templateLabel ?? KIND_LABELS[detail.kind]).toUpperCase()} · {detail.eventTitle.toUpperCase()}
             </p>
             <h2>{detail.name}</h2>
             <p className="muted small">

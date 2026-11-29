@@ -1,4 +1,6 @@
 // Antwoorden van de beheer-API /api/beheer/communicatie/* (server/communicatie.ts), gedeeld met het beheer.
+import type { GarageStatus } from "../garage/api.ts";
+import type { GarageTemplate } from "./garage.ts";
 import type { Kind, NewsletterContent, NewsletterStatus, RecipientOverview, RecipientStatus } from "./inhoud.ts";
 
 export type CommEvent = {
@@ -24,6 +26,19 @@ export type NewsletterSummary = {
   scheduledAt: string | null;
   autoAfterEvent: boolean;
   updatedAt: string;
+  // Alleen bij een Garageverkoopmail (server/communicatie.ts, /api/beheer/garage/communicatie).
+  garage?: GarageScope;
+};
+
+// Voor wie een Garageverkoopmail is: een wijk (associationId) of gezamenlijk (null), de statussen, of één deelnemer.
+export type GarageScope = {
+  template: GarageTemplate;
+  templateLabel: string;
+  associationId: string | null;
+  associationName: string | null;
+  statuses: GarageStatus[];
+  registrationId: number | null;
+  reference: string | null;
 };
 
 export type CommImage = {
@@ -54,6 +69,8 @@ export type SendSummary = {
   createdAt: string;
   finishedAt: string | null;
   counts: SendCounts;
+  // true = de automatische inschrijvingsbevestiging van de Garageverkoop (aangevuld bij elke nieuwe inschrijving).
+  confirmation?: boolean;
 };
 
 export type SendRecipient = {
@@ -87,8 +104,38 @@ export type NewsletterDetail = NewsletterSummary & {
   storage: boolean;
 };
 
-export type RecipientsAnswer = RecipientOverview & { erased: boolean };
+// hidden: adressen van een andere wijk die deze beheerder niet mag zien (ze tellen wel mee in de aantallen).
+// description: uitleg bij de ontvangers (Garageverkoop); zonder = de Sinterklaasuitleg.
+export type RecipientsAnswer = RecipientOverview & { erased: boolean; hidden?: number; description?: string };
 
 export type SendHistory = (SendSummary & { recipients: SendRecipient[] })[];
 
 export type CommSettings = { testRecipients: string[]; unsubscribes: { email: string; createdAt: string }[]; storage: boolean };
+
+// Communicatiehistoriek van één Garageverkoopdeelnemer (Deelnemersbeheer).
+export type GarageParticipantMessage = {
+  recipientId: number;
+  sendId: number;
+  newsletterId: number;
+  name: string;
+  templateLabel: string;
+  mode: SendSummary["mode"];
+  confirmation: boolean;
+  status: RecipientStatus;
+  reason: string | null;
+  at: string;
+  createdAt: string;
+};
+export type GarageParticipantHistory = {
+  registrationId: number;
+  reference: string;
+  eventId: string;
+  // Mag deze beheerder hem een bericht sturen (eigen wijk, of hoofdbeheerder)?
+  canContact: boolean;
+  messages: GarageParticipantMessage[];
+  // Berichten die alleen voor deze deelnemer gemaakt zijn (concepten en verstuurde).
+  newsletters: NewsletterSummary[];
+};
+
+// Voor het keuzemenu "nieuwe mail": de wijken waarvoor deze beheerder mag mailen en of gezamenlijk mag.
+export type GarageCommOptions = { associations: { id: string; name: string }[]; joint: boolean };

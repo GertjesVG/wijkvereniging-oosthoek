@@ -24,7 +24,8 @@
     "test:communicatie": "node tests/integratie/communicatie.mjs",
     "test:galerij": "node tests/integratie/galerij.mjs",
     "test:garage": "node tests/integratie/garage.mjs",
-    "test:garage-publiek": "node tests/integratie/garage-publiek.mjs"
+    "test:garage-publiek": "node tests/integratie/garage-publiek.mjs",
+    "test:garage-communicatie": "node tests/integratie/garage-communicatie.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.2.8",
