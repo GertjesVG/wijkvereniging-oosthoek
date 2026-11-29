@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Download, Eye, Lock, PenLine, RotateCcw, ShieldCheck, Unlock, Wand2 } from "lucide-react";
+import { CalendarClock, Download, Eye, Lock, Mail, PenLine, RotateCcw, ShieldCheck, Unlock, Wand2 } from "lucide-react";
 import type { AdminEventSummary } from "../inschrijving/api";
 import { brusselsToMs, withEventDate, type EventYear, type Phase, type Stage } from "../evenement/fase";
 import { api, describeError, type AdminEventPhase, type SinterklaasAction } from "./client";
+import { commHref } from "./navigatie";
 import { ErrorNote, useAction } from "./ui";
 
 // Sinterklaasbeheer (server/evenement.ts, logica in src/evenement/fase.ts): de fase van de Sinterklaaswebsite, de
@@ -324,7 +325,7 @@ function YearForm({
 // section: welk onderdeel van Sinterklaasbeheer › Evenement (src/beheer/navigatie.ts).
 export type SintSection = "dashboard" | "instellingen" | "planning" | "historiek";
 const sectionTitles: Record<SintSection, string> = {
-  dashboard: "Dashboard",
+  dashboard: "Sinterklaas",
   instellingen: "Evenementinstellingen",
   planning: "Jaarplanning en automatische publicatie",
   historiek: "Evenementhistoriek",
@@ -408,9 +409,17 @@ export function SinterklaasPanel({ events, section = "dashboard" }: { events: Ad
             <h2 id="sint-title">{sectionTitles[section]}</h2>
             <p className="muted small">De website wisselt vanzelf tussen de volledige Sinterklaaswebsite en de bedankpagina.</p>
           </div>
-          <span className={`badge badge-${phase.show === "site" ? "ok" : "warn"}`}>
-            Bezoekers zien: {phase.show === "site" ? "de Sinterklaaswebsite" : "de bedankpagina"}
-          </span>
+          <div className="actions">
+            <span className={`badge badge-${phase.show === "site" ? "ok" : "warn"}`}>
+              Bezoekers zien: {phase.show === "site" ? "de Sinterklaaswebsite" : "de bedankpagina"}
+            </span>
+            {section === "dashboard" && (
+              <a className="btn btn-small" href={commHref("berichten", year ? `sinterklaas-${year}` : null)}>
+                <Mail size={15} aria-hidden="true" />
+                Mail aan de ouders
+              </a>
+            )}
+          </div>
         </div>
 
         {phase.closingPending && (

@@ -12,9 +12,9 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
 };
 
 export const ROLE_HINTS: Record<AdminRole, string> = {
-  hoofdbeheerder: "Alles: Sinterklaas, Garageverkoop van alle wijken, Websitebeheer, statistieken en gebruikers.",
-  garage_beheerder: "Alleen Garageverkoop; namen, e-mailadressen en telefoonnummers alleen van de eigen wijk.",
-  alleen_lezen: "Alleen het Garageverkoop-dashboard, de publieke kaart en flyer. Geen namen, e-mail of telefoon.",
+  hoofdbeheerder: "Alle evenementen en alle onderdelen van de vereniging: communicatie, website, statistieken, gebruikers en instellingen.",
+  garage_beheerder: "Alleen het evenement Garageverkoop en de mails daarvan; namen, e-mailadressen en telefoonnummers alleen van de eigen wijk.",
+  alleen_lezen: "Alleen het overzicht, de publieke kaart en de flyer van Garageverkoop. Geen namen, e-mail of telefoon.",
 };
 
 export const STATUS_LABELS: Record<GarageStatus, string> = {

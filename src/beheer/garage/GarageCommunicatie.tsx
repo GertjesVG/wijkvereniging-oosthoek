@@ -178,23 +178,14 @@ function Overview({ eventId, mode }: { eventId: string; mode: "overzicht" | "edi
 
   return (
     <>
-      <section className="panel">
-        <div className="panel-top">
-          <div>
-            <p className="eyebrow">EVENEMENTENCOMMUNICATIE · GARAGEVERKOOP</p>
-            <h2>{mode === "historiek" ? "Verzendhistoriek" : mode === "editor" ? "Nieuwsbriefeditor" : "Mails aan de deelnemers"}</h2>
-            <p className="muted small">
-              Mails aan de deelnemers van {title}. Stel een mail samen, stuur eerst een testmail, keur de definitieve versie goed en verstuur of
-              plan ze. De mails vertrekken vanaf {SENDER.address}, één per adres. Je ziet en mailt alleen de deelnemers waarvoor je bevoegd bent.
-            </p>
-            <p className="muted small">
-              Een goedgekeurde inschrijvingsbevestiging gaat alleen automatisch naar nieuwe inschrijvingen als de bevestigingsmail in de
-              evenementinstellingen aan staat (standaard uit).
-            </p>
-          </div>
-        </div>
-        <ErrorNote>{action.error}</ErrorNote>
-      </section>
+      {/* Titel en evenementkeuze staan in de centrale module (Communicatie.tsx). */}
+      {mode !== "historiek" && (
+        <p className="muted small comm-context-note">
+          De mails vertrekken vanaf {SENDER.address}, één per adres. Je ziet en mailt alleen de deelnemers waarvoor je bevoegd bent. Een
+          inschrijvingsbevestiging gaat alleen automatisch als de bevestigingsmail in de evenementinstellingen aan staat (standaard uit).
+        </p>
+      )}
+      <ErrorNote>{action.error}</ErrorNote>
 
       {mode === "historiek" ? (
         <section className="panel" aria-label="Verzendingen">

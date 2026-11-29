@@ -17,10 +17,10 @@ import { GarageVerkoopkaart } from "./GarageVerkoopkaart";
 import { GarageWijken } from "./GarageWijken";
 import { EVENT_STATUS_LABELS, NoYear, eventDateText, isMainRole, type GarageContext } from "./ui";
 
-// Leaflet pas laden als de kaart geopend wordt; flyer en communicatie zijn eigen onderdelen (worden apart ontwikkeld).
+// Leaflet pas laden als de kaart geopend wordt. De mails aan de deelnemers staan in de centrale module Vereniging ›
+// Communicatie (met dit jaar als context); Deelnemersbeheer toont de berichten van één deelnemer.
 const GarageKaart = lazy(() => import("./GarageKaart"));
 const FlyerGenerator = lazy(() => import("../../garage/flyer/FlyerGenerator"));
-const GarageCommunicatie = lazy(() => import("./GarageCommunicatie"));
 
 const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
 
@@ -71,7 +71,7 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
   const ctx: GarageContext = { me, event, events, associations, selectYear: setYear, onEvent, reloadAssociations, reloadEvents };
   const main = isMainRole(me);
   // Onderdelen die zonder jaar niets te tonen hebben.
-  const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer", "communicatie", "verzendhistoriek"];
+  const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer"];
   const body = !event && needsYear.includes(view) ? <NoYear main={main} /> : screen(view, ctx, id, query);
 
   return (
@@ -131,10 +131,6 @@ function screen(view: GarageView, ctx: GarageContext, id: number | null, query: 
       return <GarageVerkoopkaart ctx={ctx} />;
     case "flyer":
       return event && lazyView(<FlyerGenerator eventId={event.id} />);
-    case "communicatie":
-      return event && lazyView(<GarageCommunicatie eventId={event.id} mode="overzicht" />);
-    case "verzendhistoriek":
-      return event && lazyView(<GarageCommunicatie eventId={event.id} mode="historiek" />);
     case "historiek":
       return <GarageHistoriek ctx={ctx} />;
   }

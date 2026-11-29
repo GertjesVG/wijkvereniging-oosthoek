@@ -27,7 +27,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--navy);
+  background: var(--ink);
 }
 .kid-map {
   height: 620px;
@@ -55,7 +55,7 @@
   border: 0;
   border-radius: 999px;
   background: #fff;
-  color: var(--red);
+  color: var(--brand);
   font-size: 0.8rem;
   font-weight: 600;
   box-shadow: 0 2px 8px #0d2b3e40;
@@ -81,7 +81,7 @@
   height: 20px;
   border: 2px solid #fff;
   border-radius: 50%;
-  background: var(--navy);
+  background: var(--ink);
   color: #fff;
   font-size: 0.62rem;
   font-style: normal;
@@ -96,7 +96,7 @@
   width: 22px;
   height: 5px;
   border-radius: 3px;
-  background: var(--red);
+  background: var(--brand);
   box-shadow: 0 0 0 2px #fff;
 }
 /* Marker op het scherm: het aantal kinderen op het adres. */
@@ -108,7 +108,7 @@
   box-sizing: border-box;
   border: 3px solid #fff;
   border-radius: 50%;
-  background: var(--navy);
+  background: var(--ink);
   color: #fff;
   font-size: 0.85rem;
   font-weight: 700;
@@ -120,7 +120,7 @@
   background: #b06a00;
 }
 .kid-marker.is-selected span {
-  border-color: var(--gold);
+  border-color: var(--accent);
   box-shadow: 0 0 0 4px #dca34199, 0 2px 6px #0c293d80;
   transform: scale(1.15);
 }
@@ -128,7 +128,7 @@
   display: grid;
   gap: 4px;
   font-family: "DM Sans", system-ui, sans-serif;
-  color: var(--navy);
+  color: var(--ink);
 }
 .kid-popup p,
 .kid-popup ul {
@@ -141,7 +141,7 @@
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 1.5px;
-  color: var(--red);
+  color: var(--brand);
 }
 .kid-popup strong {
   font-size: 1rem;
@@ -172,7 +172,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--red);
+  color: var(--brand);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -198,7 +198,7 @@
   border-top: 1px solid var(--line);
 }
 .address-list li.is-selected {
-  background: #fff4e2;
+  background: #eef5e9;
 }
 .address-item {
   display: grid;
@@ -212,7 +212,7 @@
   text-align: left;
 }
 .address-item:hover {
-  background: #fff8ec;
+  background: #f6faf3;
 }
 .address-nr {
   display: grid;
@@ -221,7 +221,7 @@
   height: 28px;
   padding: 0 4px;
   border-radius: 14px;
-  background: var(--navy);
+  background: var(--ink);
   color: #fff;
   font-size: 0.78rem;
   font-weight: 700;
@@ -302,7 +302,7 @@
   box-sizing: border-box;
   margin: 0 auto 24px;
   background: #fff;
-  color: var(--navy);
+  color: var(--ink);
   box-shadow: 0 6px 24px #0007;
 }
 .print-page {
@@ -320,11 +320,11 @@
   gap: 8mm;
   box-sizing: border-box;
   padding: 0 0 2mm;
-  border-bottom: 0.6mm solid var(--red);
+  border-bottom: 0.6mm solid var(--brand);
 }
 .print-head h1 {
   font-size: 7mm;
-  color: var(--red);
+  color: var(--brand);
 }
 .print-head p {
   margin: 1mm 0 0;
@@ -377,7 +377,7 @@
   position: relative;
   width: 7mm;
   height: 1px;
-  background: var(--navy);
+  background: var(--ink);
 }
 .print-legend .legend-moved::before {
   content: "";
@@ -387,7 +387,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--navy);
+  background: var(--ink);
 }
 .print-legend .print-marker span {
   width: 6mm;
@@ -400,11 +400,11 @@
   box-sizing: border-box;
   border: 2px solid #fff;
   border-radius: 50%;
-  background: var(--navy);
+  background: var(--ink);
   color: #fff;
   font-weight: 700;
   line-height: 1;
-  box-shadow: 0 0 0 1px var(--navy);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 .print-marker b {
   position: absolute;
@@ -417,8 +417,8 @@
   padding: 0 2px;
   box-sizing: border-box;
   border-radius: 7px;
-  background: var(--gold);
-  color: var(--navy);
+  background: var(--accent);
+  color: var(--ink);
   font-size: 9px;
   font-weight: 800;
   line-height: 1;
@@ -432,7 +432,7 @@
   padding: 1px 6px;
   border: 0;
   border-radius: 4px;
-  background: var(--navy);
+  background: var(--ink);
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -450,12 +450,12 @@
 .print-list th,
 .print-list td {
   padding: 1.3mm 2mm;
-  border-bottom: 0.2mm solid #cfc4ad;
+  border-bottom: 0.2mm solid #c9d3c6;
   text-align: left;
   vertical-align: top;
 }
 .print-list thead th {
-  border-bottom: 0.5mm solid var(--navy);
+  border-bottom: 0.5mm solid var(--ink);
   font-size: 3mm;
   text-transform: uppercase;
   letter-spacing: 0.3mm;
@@ -471,9 +471,9 @@
 .print-secret {
   margin: 3mm 0 0;
   padding: 2mm 3mm;
-  border: 0.5mm solid var(--red);
+  border: 0.5mm solid var(--brand);
   border-radius: 1.5mm;
-  color: var(--red);
+  color: var(--brand);
   font-size: 3.2mm;
   font-weight: 700;
 }
@@ -522,7 +522,7 @@
     right: 0;
     margin: 0;
     text-align: center;
-    color: var(--red);
+    color: var(--brand);
     font-size: 2.8mm;
     font-weight: 700;
   }

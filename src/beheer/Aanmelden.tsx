@@ -28,8 +28,9 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <main className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <p className="eyebrow">WIJKVERENIGING OOSTHOEK</p>
-        <h1>Beheer</h1>
+        <img className="login-logo" src="/sinterklaas/assets/oosthoek-logo-2026.webp" alt="Logo van VZW Wijkvereniging Oosthoek" width="96" height="105" />
+        <p className="eyebrow">VZW WIJKVERENIGING OOSTHOEK</p>
+        <h1>Beheeromgeving</h1>
         <label className="field">
           <span>E-mailadres</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} autoFocus />
@@ -79,7 +80,8 @@ export function Activeren({ onDone }: { onDone: () => void }) {
     return (
       <main className="login-wrap">
         <div className="login-card gv-activated">
-          <p className="eyebrow">WIJKVERENIGING OOSTHOEK</p>
+          <img className="login-logo" src="/sinterklaas/assets/oosthoek-logo-2026.webp" alt="Logo van VZW Wijkvereniging Oosthoek" width="96" height="105" />
+          <p className="eyebrow">VZW WIJKVERENIGING OOSTHOEK</p>
           <h1>Je account is actief</h1>
           <p>
             Dit is het persoonlijke wachtwoord van <strong>{result.name}</strong>. Je ziet het maar <strong>één keer</strong>.
@@ -113,7 +115,8 @@ export function Activeren({ onDone }: { onDone: () => void }) {
   return (
     <main className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <p className="eyebrow">WIJKVERENIGING OOSTHOEK</p>
+        <img className="login-logo" src="/sinterklaas/assets/oosthoek-logo-2026.webp" alt="Logo van VZW Wijkvereniging Oosthoek" width="96" height="105" />
+        <p className="eyebrow">VZW WIJKVERENIGING OOSTHOEK</p>
         <h1>Account activeren</h1>
         <p className="muted small">
           Typ de activatiecode uit je uitnodiging. Je krijgt dan één keer een persoonlijk wachtwoord. De code is 72 uur geldig en werkt maar één keer.

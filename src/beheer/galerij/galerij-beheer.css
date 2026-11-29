@@ -13,12 +13,12 @@
   margin: 12px 0;
   border: 2px dashed var(--line);
   border-radius: 12px;
-  background: var(--cream);
+  background: var(--bg);
   text-align: center;
   color: var(--muted);
 }
 .gal-drop.is-over {
-  border-color: var(--gold);
+  border-color: var(--accent);
   background: #fff4dc;
 }
 .gal-drop p {
@@ -49,7 +49,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 3 / 4;
-  background: var(--cream);
+  background: var(--bg);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -91,7 +91,7 @@
   width: 100%;
   height: 190px;
   object-fit: contain;
-  background: var(--cream);
+  background: var(--bg);
   border-radius: 6px;
 }
 .gal-card-select {
@@ -159,7 +159,7 @@
   display: grid;
   place-items: center;
   padding: 12px;
-  background: rgba(12, 41, 61, 0.55);
+  background: rgba(21, 61, 44, 0.55);
 }
 .gal-editor {
   width: min(1180px, 100%);
@@ -211,20 +211,20 @@
 }
 .gal-crop {
   position: absolute;
-  border: 2px dashed var(--red);
-  box-shadow: 0 0 0 9999px rgba(12, 41, 61, 0.35);
+  border: 2px dashed var(--brand);
+  box-shadow: 0 0 0 9999px rgba(21, 61, 44, 0.35);
   pointer-events: none;
 }
 .gal-crop-quiet {
-  border-color: rgba(168, 0, 43, 0.5);
-  box-shadow: 0 0 0 9999px rgba(12, 41, 61, 0.15);
+  border-color: rgba(36, 88, 61, 0.5);
+  box-shadow: 0 0 0 9999px rgba(21, 61, 44, 0.15);
 }
 .gal-editor-canvas {
   overflow: hidden;
 }
 .gal-mask-draft {
   position: absolute;
-  border: 2px solid var(--red);
+  border: 2px solid var(--brand);
   pointer-events: none;
 }
 .gal-mask-wit {
@@ -280,7 +280,7 @@
   max-width: 100%;
   max-height: 260px;
   justify-self: start;
-  border: 6px solid #fffdf7;
+  border: 6px solid #fcfdfb;
   box-shadow: 0 0 0 2px #c99a3b;
 }
 @media (max-width: 860px) {

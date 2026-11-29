@@ -97,9 +97,9 @@ test("terug naar Inschrijvingen na een ander onderdeel: kaarten en lijst tonen d
   await expectCards(page, "0", "0", "0", "0 / 0 / 0");
   server.events = [oneFamily()];
   server.list = [registration()];
-  // Bezoekersstatistieken staan op het hoofdniveau; terug naar Sinterklaasbeheer toont zijn groepen weer.
+  // Bezoekersstatistieken staan onder Vereniging; terug naar het evenement Sinterklaas toont zijn onderdelen weer.
   await page.getByRole("link", { name: "Bezoekersstatistieken" }).click();
-  await page.getByRole("link", { name: "Sinterklaasbeheer", exact: true }).click();
+  await page.getByRole("link", { name: "Sinterklaas", exact: true }).click();
   await page.getByRole("link", { name: "Inschrijvingen", exact: true }).click();
   await expect(page.locator(".registration-head")).toHaveCount(1);
   await expectCards(page, "2", "1", "0", "0 / 1 / 0");

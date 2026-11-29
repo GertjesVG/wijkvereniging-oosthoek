@@ -1,4 +1,4 @@
-/* Beheer → Gereden routes (RoutesPanel, RouteViewer, PlanEditor). Kleuren uit beheer.css (--red, --navy, --line …). */
+/* Beheer → Gereden routes (RoutesPanel, RouteViewer, PlanEditor). Kleuren uit beheer.css (--brand, --ink, --line …). */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -95,7 +95,7 @@ body.route-fullscreen-open {
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fbf6ea;
+  background: #f3f6f1;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
@@ -104,13 +104,13 @@ body.route-fullscreen-open {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--red);
+  accent-color: var(--brand);
 }
 .route-chip.is-gereden {
   border-color: #1f8a3b;
 }
 .route-chip.is-gepland {
-  border-color: var(--red);
+  border-color: var(--brand);
 }
 .route-view-pick {
   display: flex;
@@ -120,8 +120,8 @@ body.route-fullscreen-open {
 .route-view-pick .btn[aria-pressed="true"],
 .route-speeds .btn[aria-pressed="true"],
 .plan-tools .btn[aria-pressed="true"] {
-  background: var(--navy);
-  border-color: var(--navy);
+  background: var(--ink);
+  border-color: var(--ink);
   color: #fff;
 }
 .route-map {
@@ -162,7 +162,7 @@ body.route-fullscreen-open {
 }
 .route-badge.is-einde span,
 .lg-badge.is-einde {
-  background: var(--navy);
+  background: var(--ink);
 }
 .route-badge.is-pauze span,
 .lg-badge.is-pauze {
@@ -185,7 +185,7 @@ body.route-fullscreen-open {
   border: 0;
   border-radius: 4px;
   background: #ffffffe6;
-  color: var(--navy);
+  color: var(--ink);
   font-size: 0.72rem;
   font-weight: 600;
   box-shadow: 0 1px 3px #0c293d44;
@@ -233,7 +233,7 @@ body.route-fullscreen-open {
   background: #1f8a3b;
 }
 .route-legend-line .lg-planned {
-  background: var(--red);
+  background: var(--brand);
 }
 .route-legend-line .lg-import {
   background: #2a6fdb;
@@ -258,7 +258,7 @@ body.route-fullscreen-open {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fbf6ea;
+  background: #f3f6f1;
 }
 .route-player-buttons {
   display: flex;
@@ -277,7 +277,7 @@ body.route-fullscreen-open {
 }
 .route-timeline {
   width: 100%;
-  accent-color: var(--red);
+  accent-color: var(--brand);
 }
 .route-now {
   display: flex;
@@ -339,7 +339,7 @@ body.route-fullscreen-open {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--red);
+  color: var(--brand);
   font-weight: 700;
   text-decoration: underline;
   font-variant-numeric: tabular-nums;
@@ -449,8 +449,8 @@ body.route-fullscreen-open {
   background: #fff;
 }
 .plan-streets li.is-active {
-  border-color: var(--gold);
-  background: #fff7e6;
+  border-color: var(--accent);
+  background: #fdf8e1;
 }
 .plan-streets li.is-skipped {
   opacity: 0.6;
@@ -462,7 +462,7 @@ body.route-fullscreen-open {
 .plan-place-row input[type="time"] {
   min-height: 34px;
   padding: 4px 6px;
-  border: 1px solid #cdbf9f;
+  border: 1px solid #c9d3c6;
   border-radius: 6px;
 }
 .plan-nr {
@@ -470,9 +470,9 @@ body.route-fullscreen-open {
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 2px solid var(--red);
+  border: 2px solid var(--brand);
   border-radius: 50%;
-  color: var(--red);
+  color: var(--brand);
   font-size: 0.7rem;
   font-weight: 700;
 }
@@ -500,14 +500,14 @@ body.route-fullscreen-open {
 }
 .plan-name:hover,
 .plan-name:focus {
-  border-color: #cdbf9f;
+  border-color: #c9d3c6;
   background: #fff;
 }
 .plan-skip-note {
   grid-column: 2 / -1;
   min-height: 30px;
   padding: 2px 6px;
-  border: 1px dashed #cdbf9f;
+  border: 1px dashed #c9d3c6;
   border-radius: 6px;
   font-size: 0.85rem;
 }
@@ -535,7 +535,7 @@ body.route-fullscreen-open {
   width: 78px;
   min-height: 34px;
   padding: 4px 6px;
-  border: 1px solid #cdbf9f;
+  border: 1px solid #c9d3c6;
   border-radius: 6px;
 }
 .plan-notice {
@@ -590,20 +590,20 @@ body.route-fullscreen-open {
 }
 .plan-place-badge.is-ontmoeting,
 .plan-place.is-ontmoeting span {
-  background: var(--navy);
+  background: var(--ink);
 }
 .plan-vertex span {
   display: block;
   width: 14px;
   height: 14px;
-  border: 2px solid var(--red);
+  border: 2px solid var(--brand);
   border-radius: 50%;
   background: #fff;
   cursor: grab;
 }
 .plan-vertex.is-selected span {
-  border-color: var(--navy);
-  background: var(--gold);
+  border-color: var(--ink);
+  background: var(--accent);
 }
 .plan-actions {
   display: flex;

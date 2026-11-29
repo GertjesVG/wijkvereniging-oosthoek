@@ -1,9 +1,9 @@
 // Garageverkoop › Dashboard (ontwerp §15): tellingen voor beide wijken zonder namen of adressen van deelnemers.
-import { RefreshCw } from "lucide-react";
+import { Mail, RefreshCw } from "lucide-react";
 import type { GarageEvent, GarageStatus } from "../../garage/api";
 import { GARAGE_STATUSES } from "../../garage/regels";
 import { garage } from "../../garage/client";
-import { garageHref } from "../navigatie";
+import { commHref, garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime } from "../ui";
 import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, STATUS_LABELS, eventDateText, useLoad, type GarageContext } from "./ui";
 
@@ -62,7 +62,13 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
   return (
     <>
       <section className="panel" aria-labelledby="gd-title">
-        <PanelHead id="gd-title" title="Dashboard" hint="Tellingen voor beide wijken. Zonder namen, e-mailadressen of adressen van deelnemers.">
+        <PanelHead id="gd-title" title="Overzicht" hint="Tellingen voor beide wijken. Zonder namen, e-mailadressen of adressen van deelnemers.">
+          {me.role !== "alleen_lezen" && (
+            <a className="btn btn-small" href={commHref("berichten", event!.id)}>
+              <Mail size={15} aria-hidden="true" />
+              Mail aan de deelnemers
+            </a>
+          )}
           <button type="button" className="btn btn-small btn-quiet" onClick={() => { void dash.reload(); void map.reload(); void log.reload(); }} disabled={dash.loading}>
             <RefreshCw size={15} aria-hidden="true" />
             Vernieuwen

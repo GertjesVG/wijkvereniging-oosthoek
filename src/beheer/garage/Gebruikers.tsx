@@ -32,6 +32,28 @@ function inputOf(d: Draft): UserInput {
   return { name: d.name.trim(), email: d.email.trim(), role: d.role, associationId: d.role === "hoofdbeheerder" ? null : d.associationId || null, rights };
 }
 
+// Toegang per evenement, in gewone woorden (de server past dezelfde regels toe: src/garage/regels.ts).
+type Access = { event: string; text: string; level: "volledig" | "beperkt" | "geen" };
+function accessOf(u: AdminUser): Access[] {
+  if (u.role === "hoofdbeheerder") return [{ event: "Alle evenementen", text: "en alle onderdelen van de vereniging", level: "volledig" }];
+  const years = u.rights.events?.length ? `jaren ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}` : "alle jaren";
+  const garageText =
+    u.role === "alleen_lezen"
+      ? `· alleen lezen · ${years}`
+      : [
+          "· beheren",
+          years,
+          u.rights.alle_wijken_lezen ? "gegevens van alle wijken" : "gegevens van de eigen wijk",
+          u.rights.gezamenlijke_communicatie ? "ook gezamenlijke mails" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  return [
+    { event: "Garageverkoop", text: garageText, level: "beperkt" },
+    { event: "Andere evenementen en verenigingsbeheer", text: "· geen toegang", level: "geen" },
+  ];
+}
+
 function UserForm({ initial, associations, events, onSave, onCancel, busy, error, submitLabel }: {
   initial: Draft;
   associations: Association[];
@@ -88,7 +110,7 @@ function UserForm({ initial, associations, events, onSave, onCancel, busy, error
       </div>
       {d.role !== "hoofdbeheerder" && (
         <fieldset className="gv-rights">
-          <legend>Rechten</legend>
+          <legend>Toegang tot Garageverkoop</legend>
           <p className="muted small">
             Toegekende jaren: {d.years.length === 0 ? "geen vinkje = alle Garageverkoopjaren." : "alleen de aangevinkte jaren."}
           </p>
@@ -294,12 +316,16 @@ export function Gebruikers() {
                     {u.email}
                     {u.associationId && ` · ${associationName(wijken, u.associationId)}`}
                   </span>
+                  <ul className="access-chips" aria-label={`Toegang van ${u.name}`}>
+                    {accessOf(u).map((a) => (
+                      <li key={a.event} className={a.level === "geen" ? "is-none" : undefined}>
+                        <strong>{a.event}</strong> {a.text}
+                      </li>
+                    ))}
+                  </ul>
                   <span className="gv-row-sub muted small">
                     Laatste aanmelding: {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : "nog nooit"}
                     {u.inviteExpiresAt && ` · uitnodiging open tot ${formatDateTime(u.inviteExpiresAt)}`}
-                    {u.rights.events?.length ? ` · jaren: ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}` : ""}
-                    {u.rights.alle_wijken_lezen ? " · alle wijken lezen" : ""}
-                    {u.rights.gezamenlijke_communicatie ? " · gezamenlijke communicatie" : ""}
                   </span>
                 </div>
                 <div className="actions gv-row-actions">

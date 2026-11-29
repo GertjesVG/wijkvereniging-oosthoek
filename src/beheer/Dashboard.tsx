@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Download, LogOut, Mail, Menu, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronRight, Download, LogOut, Mail, Menu, RefreshCw, Trash2, X } from "lucide-react";
 import type { AdminEventSummary, AdminRegistration } from "../inschrijving/api";
 import { renderConfirmation, repliesInGmail } from "../inschrijving/bevestigingsmail";
 import { registrationNotice, toBrusselsInput } from "../inschrijving/periode";
-import type { AdminMe, AdminRole } from "../garage/api";
+import type { AdminMe } from "../garage/api";
 import { garage } from "../garage/client";
 import { Activeren, Login } from "./Aanmelden";
 import { AdminError, api, describeError, downloadExport, setUnauthorizedHandler } from "./client";
@@ -14,7 +14,9 @@ import { StatsPanel } from "./StatsPanel";
 import { TextsPanel } from "./TextsPanel";
 import { BewarenPanel } from "./BewarenPanel";
 import { BedankPanel, OpslagPanel, PrivacyPanel, VerbindingPanel } from "./InstellingenPanels";
-import { NAV, garageHref, garageNavFor, routeOf, routeTitle, sectionsFor, type Route } from "./navigatie";
+import { SectionIcon } from "./iconen";
+import { menuFor, routeOf, routeTitle, subNavOf, type Route } from "./navigatie";
+import { GeplandEvenement, Overzicht } from "./Overzicht";
 import { ErrorNote, formatDay, useAction } from "./ui";
 
 // Leaflet en de kaart pas laden als het onderdeel "Kinderen op kaart" geopend wordt.
@@ -22,8 +24,8 @@ const MapPanel = lazy(() => import("./MapPanel"));
 const MediaPanel = lazy(() => import("./media/MediaPanel"));
 const RoutesPanel = lazy(() => import("./routes/RoutesPanel")); // Gereden routes (#routes)
 const GaleriePanel = lazy(() => import("./galerij/GaleriePanel")); // Kleurplatengalerij (#galerij)
-// Evenementencommunicatie (#communicatie, #nieuwsbrief, #verzendhistoriek).
-const CommunicatiePanel = lazy(() => import("./communicatie/CommunicatiePanel"));
+// Vereniging › Communicatie (#communicatie…): één module voor alle evenementen.
+const Communicatie = lazy(() => import("./communicatie/Communicatie"));
 // Garageverkoop (#garage/...) en Gebruikersbeheer (#gebruikers).
 const GarageApp = lazy(() => import("./garage/GarageApp"));
 const Gebruikers = lazy(() => import("./garage/Gebruikers").then((m) => ({ default: m.Gebruikers })));
@@ -714,96 +716,71 @@ function History({ events }: { events: AdminEventSummary[] }) {
   );
 }
 
-// ---------- Dashboard en app ----------
+// ---------- De beheeromgeving ----------
 
-// De navigatie: bovenaan de onderdelen van het beheer die deze rol mag zien, daaronder de groepen van het gekozen onderdeel
-// (src/beheer/navigatie.ts). Op een groot scherm staat ze links; op een tablet of smartphone opent ze met de knop "Menu".
-type NavEntry = { title: string; items: { href: string; label: string; current: boolean }[] };
+// Het menu: Algemeen, Evenementen en Vereniging (src/beheer/navigatie.ts), met de onderdelen die deze rol mag zien. Onder
+// het gekozen evenement (of Communicatie, Instellingen) klappen zijn eigen onderdelen open. Op een groot scherm staat het
+// menu links; op een tablet of smartphone schuift het met de knop "Menu" over de pagina.
+const LOGO = "/sinterklaas/assets/oosthoek-logo-2026.webp";
 
-function entriesOf(route: Route, role: AdminRole): NavEntry[] {
-  if (route.section === "sinterklaas")
-    return NAV.map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: `#${i.view}`, label: i.label, current: route.view === i.view })) }));
-  if (route.section === "garage")
-    return garageNavFor(role).map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: garageHref(i.view), label: i.label, current: route.view === i.view })) }));
-  return [];
-}
-
-function Navigation({ route, role }: { route: Route; role: AdminRole }) {
-  const [open, setOpen] = useState(false);
-  const sections = sectionsFor(role);
-  const entries = entriesOf(route, role);
-  const section = sections.find((s) => s.id === route.section);
-  const title = routeTitle(route);
-  const small = entries.find((g) => g.items.some((i) => i.current))?.title ?? "Beheer";
-  const current = entries.flatMap((g) => g.items).find((i) => i.current)?.label ?? section?.label ?? title;
-  useEffect(() => setOpen(false), [title]);
+function Navigation({ route, me, open, onClose }: { route: Route; me: AdminMe; open: boolean; onClose: () => void }) {
+  const groups = menuFor(me.role);
+  const sub = subNavOf(route, me.role);
   return (
-    <nav className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van het beheer">
-      <button type="button" className="side-nav-toggle" aria-expanded={open} aria-controls="side-nav-groups" onClick={() => setOpen(!open)}>
-        <Menu size={18} aria-hidden="true" />
-        <span>
-          <small>{section && sections.length > 1 ? `${section.label} · ${small}` : small}</small>
-          {current}
-        </span>
-      </button>
-      <div id="side-nav-groups" className="side-nav-groups">
-        {sections.length > 1 && (
-          <div className="side-nav-group side-nav-sections">
-            <p className="side-nav-title">Beheer</p>
-            <ul>
-              {sections.map((s) => (
-                <li key={s.id}>
-                  <a href={s.href} aria-current={route.section === s.id ? "true" : undefined}>
-                    {s.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {entries.map((group) => (
-          <div key={group.title} className="side-nav-group">
-            <p className="side-nav-title">{group.title}</p>
-            <ul>
-              {group.items.map((item) => (
-                <li key={item.href}>
-                  <a href={item.href} aria-current={item.current ? "page" : undefined}>
-                    {item.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </nav>
-  );
-}
-
-function Shortcuts() {
-  return (
-    <section className="panel" aria-labelledby="shortcuts-title">
-      <h2 id="shortcuts-title">Alle onderdelen</h2>
-      <div className="shortcut-groups">
-        {NAV.map((group) => (
-          <div key={group.title}>
-            <h3>{group.title}</h3>
-            <ul className="shortcuts">
-              {group.items
-                .filter((i) => i.view !== "dashboard")
-                .map((item) => (
-                  <li key={item.view}>
-                    <a href={`#${item.view}`}>
-                      <strong>{item.label}</strong>
-                      <span className="muted small">{item.hint}</span>
-                    </a>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
+    <>
+      <div className={`nav-backdrop ${open ? "is-open" : ""}`} onClick={onClose} aria-hidden="true" />
+      <nav id="side-nav" className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van het beheer">
+        <div className="side-nav-brand">
+          <img src={LOGO} alt="" width="44" height="48" />
+          <span>
+            <strong>Wijkvereniging Oosthoek</strong>
+            <small>Beheeromgeving</small>
+          </span>
+          <button type="button" className="side-nav-close" onClick={onClose} aria-label="Menu sluiten">
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="side-nav-groups">
+          {groups.map((group) => (
+            <div key={group.title} className="side-nav-group">
+              <p className="side-nav-title">{group.title}</p>
+              <ul>
+                {group.items.map((item) => {
+                  const current = route.section === item.id;
+                  return (
+                    <li key={item.id}>
+                      <a href={item.href} className="side-nav-item" aria-current={current && sub.length === 0 ? "page" : current ? "true" : undefined}>
+                        <SectionIcon section={item.id} />
+                        <span>{item.label}</span>
+                        {sub.length > 0 && current && <ChevronRight size={15} aria-hidden="true" className="side-nav-chevron" />}
+                      </a>
+                      {current && sub.length > 0 && (
+                        <div className="side-nav-sub">
+                          {sub.map((g) => (
+                            <div key={g.title}>
+                              {sub.length > 1 && <p className="side-nav-subtitle">{g.title}</p>}
+                              <ul>
+                                {g.items.map((i) => (
+                                  <li key={i.href}>
+                                    <a href={i.href} aria-current={i.current ? "page" : undefined}>
+                                      {i.label}
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
+    </>
   );
 }
 
@@ -822,7 +799,8 @@ function Dashboard({
   const [selected, setSelected] = useState(initialEvents[0]?.id ?? "");
   const [reloadKey, setReloadKey] = useState(0);
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash, me.role));
-  // Het onderdeel van Sinterklaasbeheer (null = een ander onderdeel van het beheer).
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Het onderdeel van Sinterklaas (null = een ander onderdeel van het beheer).
   const view = route.section === "sinterklaas" ? route.view : null;
   // Eenmaal geopend blijft het tekstenscherm bestaan, zodat een niet-opgeslagen tekst niet verloren gaat bij het wisselen.
   const [textsOpened, setTextsOpened] = useState(view === "teksten");
@@ -831,13 +809,14 @@ function Dashboard({
   const logout = useAction();
   const openRegistration = useCallback((reference: string) => {
     setPreset({ reference });
-    window.location.hash = "#inschrijvingen";
+    window.location.hash = "#sinterklaas/inschrijvingen";
   }, []);
 
   useEffect(() => {
     const change = () => {
       const next = routeOf(window.location.hash, me.role);
       setRoute(next);
+      setMenuOpen(false);
       if (next.section === "sinterklaas" && next.view === "teksten") setTextsOpened(true);
       if (next.section === "website") setWebsiteOpened(true);
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -848,6 +827,13 @@ function Dashboard({
   useEffect(() => {
     document.title = `${routeTitle(route)} · Beheer Oosthoek`;
   }, [route]);
+  // Het schuifmenu op tablet en smartphone sluit met Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [menuOpen]);
 
   // Alleen het laatste antwoord telt. Een mislukte verversing laat de laatst gekende cijfers staan, maar nooit stil:
   // het overzicht toont dan een melding tot een volgende verversing lukt.
@@ -873,38 +859,49 @@ function Dashboard({
     onLogout();
   }
 
+  const [pageTitle, sectionTitle] = routeTitle(route).split(" · ");
+
   return (
-    <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <strong>Beheer</strong>
-            <span className="muted">Wijkvereniging Oosthoek</span>
+    <div className="shell">
+      <Navigation route={route} me={me} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <div className="shell-main">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <button type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="side-nav" onClick={() => setMenuOpen(true)}>
+              <Menu size={20} aria-hidden="true" />
+              <span>Menu</span>
+            </button>
+            <div className="topbar-title">
+              {sectionTitle && <small>{sectionTitle}</small>}
+              <strong>{pageTitle}</strong>
+            </div>
+            {(view === "inschrijvingen" || view === "kaart") && events.length > 1 && (
+              <label className="field event-pick">
+                <span>Evenementjaar</span>
+                <select value={event?.id ?? ""} onChange={(e) => setSelected(e.target.value)}>
+                  {events.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span className="topbar-user">
+              <span className="avatar" aria-hidden="true">
+                {(me.name || "?").trim().charAt(0).toUpperCase()}
+              </span>
+              <span className="topbar-user-text">
+                <strong>{me.name}</strong>
+                {me.associationName && <small>{me.associationName}</small>}
+              </span>
+            </span>
+            <button type="button" className="btn btn-small btn-quiet topbar-logout" onClick={doLogout}>
+              <LogOut size={15} aria-hidden="true" />
+              <span>Uitloggen</span>
+            </button>
           </div>
-          <span className="topbar-user muted small">
-            {me.name}
-            {me.associationName ? ` · ${me.associationName}` : ""}
-          </span>
-          {(view === "inschrijvingen" || view === "kaart") && events.length > 0 && (
-            <label className="field event-pick">
-              <span>Evenement</span>
-              <select value={event?.id ?? ""} onChange={(e) => setSelected(e.target.value)}>
-                {events.map((ev) => (
-                  <option key={ev.id} value={ev.id}>
-                    {ev.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button type="button" className="btn btn-small btn-quiet" onClick={doLogout}>
-            <LogOut size={15} aria-hidden="true" />
-            Uitloggen
-          </button>
-        </div>
-      </header>
-      <div className="workspace">
-        <Navigation route={route} role={me.role} />
+        </header>
         <main className="page">
           {textsOpened && (
             <div hidden={view !== "teksten"}>
@@ -916,16 +913,22 @@ function Dashboard({
               <TextsPanel scope="wijk" />
             </div>
           )}
+          {route.section === "overzicht" && <Overzicht me={me} events={events} />}
+          {(route.section === "paasfeest" || route.section === "wijkfeest" || route.section === "jubilarissen") && <GeplandEvenement event={route.section} />}
           {route.section === "garage" && lazyView(<GarageApp me={me} view={route.view} id={route.id} query={route.query} />)}
+          {route.section === "communicatie" && lazyView(<Communicatie me={me} view={route.view} eventId={route.eventId} />)}
           {route.section === "gebruikers" && lazyView(<Gebruikers />)}
           {route.section === "statistieken" && <StatsPanel />}
-          {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
-          {view === "dashboard" && (
+          {route.section === "instellingen" && route.view === "privacy" && <PrivacyPanel />}
+          {route.section === "instellingen" && route.view === "bewaren" && <BewarenPanel />}
+          {route.section === "instellingen" && route.view === "systeem" && (
             <>
-              <SinterklaasPanel events={events} section="dashboard" />
-              <Shortcuts />
+              <OpslagPanel />
+              <VerbindingPanel />
             </>
           )}
+          {/* Bij elk openen opnieuw opgebouwd: zo haalt het scherm meteen de actuele cijfers op. */}
+          {view === "dashboard" && <SinterklaasPanel events={events} section="dashboard" />}
           {view === "instellingen" && <SinterklaasPanel events={events} section="instellingen" />}
           {view === "planning" && <SinterklaasPanel events={events} section="planning" />}
           {view === "historiek" && (
@@ -942,13 +945,6 @@ function Dashboard({
           {view === "routes" && lazyView(<RoutesPanel section="routes" />)}
           {view === "route-editor" && lazyView(<RoutesPanel section="editor" />)}
           {view === "downloads" && lazyView(<RoutesPanel section="downloads" />)}
-          {view === "communicatie" && lazyView(<CommunicatiePanel mode="overzicht" />)}
-          {view === "nieuwsbrief" && lazyView(<CommunicatiePanel mode="editor" />)}
-          {view === "verzendhistoriek" && lazyView(<CommunicatiePanel mode="historiek" />)}
-          {view === "privacy" && <PrivacyPanel />}
-          {view === "bewaren" && <BewarenPanel />}
-          {view === "opslag" && <OpslagPanel />}
-          {view === "verbinding" && <VerbindingPanel />}
           {/* Bij elk openen opnieuw opgebouwd: zo komen verbeterde adressen en nieuwe inschrijvingen meteen mee. */}
           {view === "kaart" &&
             (!event ? (
@@ -976,7 +972,7 @@ function Dashboard({
             ))}
         </main>
       </div>
-    </>
+    </div>
   );
 }
 

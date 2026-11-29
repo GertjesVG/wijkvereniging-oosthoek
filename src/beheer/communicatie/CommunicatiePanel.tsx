@@ -1,6 +1,6 @@
-// Evenementencommunicatie (#communicatie): mails aan de ingeschreven deelnemers van een evenement. Herbruikbaar voor
-// elk evenement uit de tabel events (Sinterklaas, later ook garageverkoop e.a.). Zelfstandig paneel met een kleine
-// koppeling in Dashboard.tsx, zodat het later makkelijk als tabblad in Sinterklaasbeheer kan.
+// De mails van één evenement uit de tabel events (Sinterklaas): lijst, nieuwe mail, dupliceren en de verzendhistoriek.
+// Titel en evenementkeuze staan in de centrale module Vereniging › Communicatie (Communicatie.tsx); de testadressen en
+// de afmeldlijst (Settings) zijn daar een eigen onderdeel.
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Mail, Plus } from "lucide-react";
 import type { CommEvent, CommSettings, NewsletterSummary, SendHistory } from "../../communicatie/api";
@@ -12,7 +12,7 @@ import { NewsletterEditor, statusTone } from "./Editor";
 import { History } from "./Verzending";
 import "./communicatie.css";
 
-function Settings() {
+export function Settings() {
   const [settings, setSettings] = useState<CommSettings | null>(null);
   const [tests, setTests] = useState<string[]>([]);
   const [unsubscribe, setUnsubscribe] = useState("");
@@ -146,13 +146,19 @@ export function AllHistory({ list }: { list: NewsletterSummary[] }) {
   );
 }
 
-// mode: overzicht (alle mails, nieuwe mail, instellingen), editor (opent meteen de laatste mail om aan te werken) of
-// historiek (alle verzendingen van het evenement).
-export type CommMode = "overzicht" | "editor" | "historiek";
+// mode: overzicht (alle mails en een nieuwe mail) of historiek (alle verzendingen van het evenement).
+export type CommMode = "overzicht" | "historiek";
 
-export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommMode }) {
+export default function CommunicatiePanel({
+  eventId,
+  mode = "overzicht",
+  onEventChange,
+}: {
+  eventId: string;
+  mode?: CommMode;
+  onEventChange: (id: string) => void;
+}) {
   const [events, setEvents] = useState<CommEvent[] | null>(null);
-  const [eventId, setEventId] = useState("");
   const [list, setList] = useState<NewsletterSummary[] | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [kind, setKind] = useState<Kind>("bedankmail");
@@ -161,9 +167,7 @@ export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommM
 
   const loadEvents = useCallback(async () => {
     try {
-      const all = await comm.events();
-      setEvents(all);
-      setEventId((id) => id || all.find((e) => e.newsletters > 0)?.id || all[0]?.id || "");
+      setEvents(await comm.events());
     } catch (e) {
       action.setError(describeError(e));
     }
@@ -178,52 +182,17 @@ export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommM
       action.setError(describeError(e));
     }
   }, [eventId, action.setError]);
-  useEffect(() => void loadList(), [loadList]);
-  // Nieuwsbriefeditor: meteen de mail openen waaraan nog gewerkt wordt (een concept), anders de laatste.
-  const [autoOpened, setAutoOpened] = useState(false);
   useEffect(() => {
-    if (mode !== "editor" || autoOpened || !list?.length) return;
-    setAutoOpened(true);
-    setOpenId((list.find((n) => n.status === "concept") ?? list[0]).id);
-  }, [mode, list, autoOpened]);
+    setList(null);
+    setOpenId(null);
+    void loadList();
+  }, [loadList]);
 
   const event = events?.find((e) => e.id === eventId);
 
   return (
     <div className="comm">
-      <section className="panel">
-        <div className="panel-top">
-          <div>
-            <p className="eyebrow">EVENEMENTENCOMMUNICATIE</p>
-            <h2>{mode === "historiek" ? "Verzendhistoriek" : mode === "editor" ? "Nieuwsbriefeditor" : "Mails aan de deelnemers"}</h2>
-            <p className="muted small">
-              Stel een mail samen, stuur eerst een testmail, keur de definitieve versie goed en verstuur of plan ze. De mails vertrekken
-              vanaf vzwoosthoek@gmail.com, één per ouder.
-            </p>
-          </div>
-          {events && events.length > 0 && (
-            <label className="field event-pick">
-              <span>Evenement</span>
-              <select
-                value={eventId}
-                onChange={(e) => {
-                  setEventId(e.target.value);
-                  setOpenId(null);
-                  setList(null);
-                }}
-              >
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        <ErrorNote>{action.error}</ErrorNote>
-      </section>
-
+      <ErrorNote>{action.error}</ErrorNote>
       {mode === "historiek" ? (
         <section className="panel" aria-label="Verzendingen">
           {list ? <AllHistory list={list} /> : <p className="muted">Laden…</p>}
@@ -239,9 +208,8 @@ export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommM
           onChanged={() => void loadList()}
         />
       ) : (
-        <>
-          <section className="panel" aria-labelledby="comm-list">
-            <h3 id="comm-list">Mails voor {event?.title ?? "dit evenement"}</h3>
+        <section className="panel" aria-labelledby="comm-list">
+          <h3 id="comm-list">Mails voor {event?.title ?? "dit evenement"}</h3>
             {!list ? (
               <p className="muted">Laden…</p>
             ) : list.length === 0 ? (
@@ -285,8 +253,10 @@ export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommM
                                 const created = await comm.duplicate(n.id, copy.target);
                                 setCopy(null);
                                 await loadEvents();
-                                setEventId(created.eventId);
-                                setOpenId(created.id);
+                                if (created.eventId === eventId) {
+                                  await loadList();
+                                  setOpenId(created.id);
+                                } else onEventChange(created.eventId);
                               })
                             }
                           >
@@ -335,8 +305,6 @@ export default function CommunicatiePanel({ mode = "overzicht" }: { mode?: CommM
               </button>
             </div>
           </section>
-          <Settings />
-        </>
       )}
     </div>
   );
