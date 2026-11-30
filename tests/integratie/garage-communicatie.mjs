@@ -306,6 +306,27 @@ try {
     assert.equal(h1.messages.length, 2, "praktische info + herinnering");
     assert.equal(h1.canContact, true);
   });
+
+  await step("uitnodigingsmail: aanmaken zet ze in dezelfde wachtrij; script haalt ze één keer op en meldt terug; status in Gebruikersbeheer", async () => {
+    const email = `nieuw.${randomUUID().slice(0, 6)}@example.org`;
+    const made = await call("POST", "/api/beheer/gebruikers", { name: "Fictieve Nieuwe", email, role: "garage_beheerder", associationId: "hemelrijk" }, "main");
+    assert.deepEqual([made.status, made.data.mail], [201, "wachtrij"]);
+    const jobs = await claim();
+    assert.deepEqual(jobs.map((j) => [j.to, j.id.startsWith("uitn:"), j.recipientId < 0]), [[email, true, true]]);
+    assert.ok(jobs[0].html.includes(made.data.code) && jobs[0].html.includes("Mijn account activeren"));
+    // Het logo haalt het script openbaar op, zelfde pad als bij de evenementmails.
+    assert.deepEqual(jobs[0].images.map((i) => [i.path, i.bearer]), [["/sinterklaas/email/oosthoek-logo-mail.png", false]]);
+    assert.deepEqual(await claim(), [], "niet opnieuw");
+    const res = await fetch(`${BASE}/api/mail/nieuwsbrief/resultaat`, {
+      method: "POST",
+      headers: bearer,
+      body: JSON.stringify({ results: [{ recipientId: jobs[0].recipientId, generation: jobs[0].generation, ok: true, at: new Date().toISOString() }] }),
+    });
+    assert.deepEqual([res.status, (await res.json()).updated], [200, 1]);
+    const user = (await call("GET", "/api/beheer/gebruikers", undefined, "main")).data.users.find((u) => u.email === email);
+    assert.equal(user.inviteMail.status, "aanvaard");
+    assert.equal((await call("POST", "/api/beheer/activeren", { code: made.data.code })).status, 200);
+  });
 } finally {
   stop(child);
   fakeSiteverify.close();

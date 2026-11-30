@@ -5,11 +5,8 @@ import type { AdminMe, AdminRole, Association, GarageEvent, GarageRegistrationSt
 import { describeError } from "../client";
 import { formatDay } from "../ui";
 
-export const ROLE_LABELS: Record<AdminRole, string> = {
-  hoofdbeheerder: "Hoofdbeheerder",
-  garage_beheerder: "Garageverkoopbeheerder",
-  alleen_lezen: "Alleen lezen",
-};
+// Eén bron voor beheer en uitnodigingsmail.
+export { ROLE_LABELS } from "../../garage/regels";
 
 export const ROLE_HINTS: Record<AdminRole, string> = {
   hoofdbeheerder: "Alle evenementen en alle onderdelen van de vereniging: communicatie, website, statistieken, gebruikers en instellingen.",

@@ -711,7 +711,7 @@ export async function handleAdmin(request: Request, env: Env, path: string[]) {
   // Vaste activiteiten zoals Breien & Spellen (server/activiteiten.ts).
   if (section === "activiteiten") return handleActivitiesAdmin(request, env, path);
   // Gebruikersbeheer (server/toegang.ts).
-  if (section === "gebruikers") return handleUsersAdmin(request, db, actor, path);
+  if (section === "gebruikers") return handleUsersAdmin(request, env, actor, path);
   // Inschrijvingen van de jaren uit het Sinterklaasbeheer (sinterklaas-<jaar>) aanmelden (server/evenement.ts).
   await registerEventYears(db);
 

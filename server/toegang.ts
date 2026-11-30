@@ -11,9 +11,10 @@
 // Wachtwoorden kiest niemand zelf: het systeem maakt er een van 20 willekeurige tekens (> 100 bits). Daarom volstaat
 // een gezouten SHA-256 (geen PBKDF2: het gratis plan geeft 10 ms CPU per aanvraag). Activatiecodes: 12 tekens
 // (± 60 bits), 72 uur geldig, één keer bruikbaar; alleen hun SHA-256 staat in de database.
-import type { ActivationResult, AdminMe, AdminRights, AdminRole, AdminUser, AdminUsersOverview, AuditEntry, InviteResult } from "../src/garage/api.ts";
+import type { ActivationResult, AdminMe, AdminRights, AdminRole, AdminUser, AdminUsersOverview, AuditEntry, InviteMailStatus, InviteResult } from "../src/garage/api.ts";
 import { ROLES, type Actor } from "../src/garage/regels.ts";
 import { connectionOf, errorMessage, fail, json, nowIso, readJson, sameText, sha256Hex, type Env } from "./basis.ts";
+import { mailColumnsMissing, sealCode } from "./uitnodiging.ts";
 import { cleanEmail, cleanText } from "./validatie.ts";
 
 export const COOKIE = "oosthoek_beheer";
@@ -118,6 +119,10 @@ type UserRow = {
   last_login_at: string | null;
   deactivated_at: string | null;
   invite_expires_at?: string | null;
+  mail_status?: InviteMailStatus | null;
+  mail_created_at?: string | null;
+  mail_at?: string | null;
+  mail_error?: string | null;
 };
 
 export function parseRights(text: string | null | undefined): AdminRights {
@@ -351,6 +356,21 @@ export const me = (actor: Actor): AdminMe => ({
 
 const USERS_SQL = `SELECT u.*, (SELECT MAX(i.expires_at) FROM admin_invites i WHERE i.user_id = u.id AND i.used_at IS NULL
     AND i.expires_at > ?1) AS invite_expires_at FROM admin_users u`;
+// Met de status van de laatste uitnodigingsmail (migratie 0023).
+const USERS_MAIL_SQL = `SELECT u.*, (SELECT MAX(i.expires_at) FROM admin_invites i WHERE i.user_id = u.id AND i.used_at IS NULL
+    AND i.expires_at > ?1) AS invite_expires_at, m.mail_status, m.created_at AS mail_created_at, m.mail_at, m.mail_error
+  FROM admin_users u LEFT JOIN admin_invites m
+    ON m.id = (SELECT MAX(x.id) FROM admin_invites x WHERE x.user_id = u.id AND x.mail_status IS NOT NULL)`;
+
+// Zonder migratie 0023: zoals vroeger, zonder mailstatus.
+async function usersQuery<T>(run: (sql: string) => Promise<T>) {
+  try {
+    return await run(USERS_MAIL_SQL);
+  } catch (error) {
+    if (!mailColumnsMissing(error)) throw error;
+    return run(USERS_SQL);
+  }
+}
 
 const toUser = (r: UserRow): AdminUser => ({
   id: r.id,
@@ -366,32 +386,68 @@ const toUser = (r: UserRow): AdminUser => ({
   lastLoginAt: r.last_login_at,
   deactivatedAt: r.deactivated_at,
   inviteExpiresAt: r.invite_expires_at ?? null,
+  inviteMail: r.mail_status
+    ? { status: r.mail_status, createdAt: r.mail_created_at!, at: r.mail_at ?? null, error: r.mail_error ?? null }
+    : null,
 });
 
 async function userById(db: D1Database, id: number) {
-  const row = await db.prepare(`${USERS_SQL} WHERE u.id = ?2`).bind(nowIso(), id).first<UserRow>();
+  const row = await usersQuery((sql) => db.prepare(`${sql} WHERE u.id = ?2`).bind(nowIso(), id).first<UserRow>());
   return row ? toUser(row) : null;
 }
 
 async function overview(db: D1Database): Promise<AdminUsersOverview> {
-  const { results } = await db.prepare(`${USERS_SQL} ORDER BY u.name COLLATE NOCASE, u.id`).bind(nowIso()).all<UserRow>();
+  const { results } = await usersQuery((sql) => db.prepare(`${sql} ORDER BY u.name COLLATE NOCASE, u.id`).bind(nowIso()).all<UserRow>());
   return { users: results.map(toUser), settings: { legacyLogin: await legacyLoginOn(db) } };
 }
 
-// Nieuwe uitnodiging: maakt eerdere, nog niet gebruikte uitnodigingen van die gebruiker ongeldig.
-async function invite(db: D1Database, actor: Actor, userId: number, origin: string): Promise<InviteResult> {
+const MAIL_BUSY = "De vorige uitnodigingsmail wordt op dit moment verstuurd. Probeer het over enkele minuten opnieuw.";
+const busyIndex = (error: unknown) => /UNIQUE constraint failed: admin_invites\.user_id/.test(errorMessage(error));
+
+// Nieuwe uitnodiging: maakt eerdere, nog niet gebruikte uitnodigingen van die gebruiker ongeldig en annuleert hun nog
+// wachtende mail. De nieuwe mail gaat via de bestaande mailwachtrij (server/uitnodiging.ts); zonder migratie 0023 of
+// zonder mailkoppeling blijft alleen het handmatig bezorgen.
+async function invite(env: Env, actor: Actor, userId: number, origin: string): Promise<InviteResult | Response> {
+  const db = env.DB!;
   const code = newCode();
   const now = nowIso();
   const expiresAt = nowIso(INVITE_HOURS * 3600_000);
-  await db.batch([
-    db.prepare("UPDATE admin_invites SET expires_at = ?2 WHERE user_id = ?1 AND used_at IS NULL AND expires_at > ?2").bind(userId, now),
-    db
-      .prepare("INSERT INTO admin_invites (user_id, code_hash, expires_at, created_at, created_by) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(userId, await codeHash(code), expiresAt, now, actor.id),
-    auditStatement(db, actor, "uitnodigen", `gebruiker ${userId}`),
-  ]);
-  return { user: (await userById(db, userId))!, code: formatCode(code), expiresAt, link: `${origin}/beheer/#activeren` };
+  const hash = await codeHash(code);
+  const expireOld = () =>
+    db.prepare("UPDATE admin_invites SET expires_at = ?2 WHERE user_id = ?1 AND used_at IS NULL AND expires_at > ?2").bind(userId, now);
+  const audit = () => auditStatement(db, actor, "uitnodigen", `gebruiker ${userId}`);
+  let mail: InviteResult["mail"] = "niet_ingesteld";
+  try {
+    const busy = await db.prepare("SELECT 1 AS ok FROM admin_invites WHERE user_id = ?1 AND mail_status = 'in_verwerking'").bind(userId).first();
+    if (busy) return fail(409, "DUBBEL", MAIL_BUSY);
+    const mailOn = Boolean(env.MAIL_API_TOKEN && env.MAIL_API_TOKEN.length >= 32);
+    await db.batch([
+      expireOld(),
+      db.prepare("UPDATE admin_invites SET mail_status = 'geannuleerd', mail_code = NULL WHERE user_id = ?1 AND mail_status = 'wachtend'").bind(userId),
+      db
+        .prepare(
+          `INSERT INTO admin_invites (user_id, code_hash, expires_at, created_at, created_by, mail_status, mail_code, mail_base)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+        )
+        .bind(userId, hash, expiresAt, now, actor.id, mailOn ? "wachtend" : null, mailOn ? await sealCode(env, code) : null, mailOn ? origin : null),
+      audit(),
+    ]);
+    if (mailOn) mail = "wachtrij";
+  } catch (error) {
+    if (busyIndex(error)) return fail(409, "DUBBEL", MAIL_BUSY);
+    if (!mailColumnsMissing(error)) throw error;
+    await db.batch([
+      expireOld(),
+      db
+        .prepare("INSERT INTO admin_invites (user_id, code_hash, expires_at, created_at, created_by) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind(userId, hash, expiresAt, now, actor.id),
+      audit(),
+    ]);
+  }
+  return { user: (await userById(db, userId))!, code: formatCode(code), expiresAt, link: `${origin}/beheer/#activeren`, mail };
 }
+
+const inviteAnswer = (result: InviteResult | Response) => (result instanceof Response ? result : json(result, 201));
 
 type UserInput = { name: string; email: string; role: AdminRole; associationId: string | null; rights: AdminRights };
 
@@ -436,7 +492,8 @@ async function mainAccessLeft(db: D1Database, legacyOn: boolean) {
 
 const LOCKOUT = "Zo kan niemand meer als hoofdbeheerder aanmelden. Activeer eerst een ander hoofdbeheerdersaccount of laat het verenigingswachtwoord aan.";
 
-export async function handleUsersAdmin(request: Request, db: D1Database, actor: Actor, path: string[]) {
+export async function handleUsersAdmin(request: Request, env: Env, actor: Actor, path: string[]) {
+  const db = env.DB!;
   const method = request.method;
   const [, key, action] = path;
   const origin = new URL(request.url).origin;
@@ -471,7 +528,7 @@ export async function handleUsersAdmin(request: Request, db: D1Database, actor: 
       .bind(next.name, next.email, next.associationId, next.role, JSON.stringify(next.rights), nowIso(), actor.id)
       .first<{ id: number }>();
     await auditStatement(db, actor, "gebruiker aangemaakt", `gebruiker ${row!.id}`).run();
-    return json(await invite(db, actor, row!.id, origin), 201);
+    return inviteAnswer(await invite(env, actor, row!.id, origin));
   }
   const id = /^\d{1,9}$/.test(key ?? "") ? Number(key) : 0;
   const current = id ? await db.prepare("SELECT * FROM admin_users WHERE id = ?1").bind(id).first<UserRow>() : null;
@@ -515,11 +572,20 @@ export async function handleUsersAdmin(request: Request, db: D1Database, actor: 
         .bind(id, next.name, next.email, next.role, next.associationId, JSON.stringify(next.rights), active ? 1 : 0, now, deactivate ? 1 : 0),
       auditStatement(db, actor, deactivate ? "gebruiker gedeactiveerd" : "gebruiker gewijzigd", `gebruiker ${id}`),
     ]);
+    // Gedeactiveerd: een nog wachtende uitnodigingsmail vertrekt niet meer (ook het ophalen slaat ze over).
+    if (deactivate)
+      await db
+        .prepare("UPDATE admin_invites SET mail_status = 'geannuleerd', mail_code = NULL WHERE user_id = ?1 AND mail_status = 'wachtend'")
+        .bind(id)
+        .run()
+        .catch((error: unknown) => {
+          if (!mailColumnsMissing(error)) throw error;
+        });
     return json(await userById(db, id));
   }
   if (action === "uitnodigen" && method === "POST") {
     if (current.active !== 1) return fail(409, "VERBODEN", "Activeer eerst de gebruiker.");
-    return json(await invite(db, actor, id, origin), 201);
+    return inviteAnswer(await invite(env, actor, id, origin));
   }
   if (action === "intrekken" && method === "POST") {
     await db.batch([

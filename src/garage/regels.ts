@@ -203,3 +203,33 @@ export function publicMap(
       };
     });
 }
+
+// ---------- Rollen en toegang in gewone woorden (gebruikersbeheer en uitnodigingsmail) ----------
+
+export const ROLE_LABELS: Record<AdminRole, string> = {
+  hoofdbeheerder: "Hoofdbeheerder",
+  garage_beheerder: "Garageverkoopbeheerder",
+  alleen_lezen: "Alleen lezen",
+};
+
+// Toegang per evenement; de server past dezelfde regels toe (canSeeEvent, canEditIn, personalScope hierboven).
+export type AccessLine = { event: string; text: string; level: "volledig" | "beperkt" | "geen" };
+export function accessOf(u: { role: AdminRole; rights: AdminRights }): AccessLine[] {
+  if (u.role === "hoofdbeheerder") return [{ event: "Alle evenementen", text: "en alle onderdelen van de vereniging", level: "volledig" }];
+  const years = u.rights.events?.length ? `jaren ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}` : "alle jaren";
+  const garageText =
+    u.role === "alleen_lezen"
+      ? `· alleen lezen · ${years}`
+      : [
+          "· beheren",
+          years,
+          u.rights.alle_wijken_lezen ? "gegevens van alle wijken" : "gegevens van de eigen wijk",
+          u.rights.gezamenlijke_communicatie ? "ook gezamenlijke mails" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  return [
+    { event: "Garageverkoop", text: garageText, level: "beperkt" },
+    { event: "Andere evenementen en verenigingsbeheer", text: "· geen toegang", level: "geen" },
+  ];
+}

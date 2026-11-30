@@ -1,9 +1,12 @@
 // Gebruikersbeheer (alleen hoofdbeheerder; opdracht §13-§14): accounts aanmaken, uitnodigen, (de)activeren en de toegang
-// intrekken. De activatiecode staat maar één keer in beeld; het persoonlijke wachtwoord kent alleen de gebruiker zelf.
+// intrekken. Uitnodigen stuurt automatisch een mail met de eenmalige activatiecode via de bestaande mailwachtrij
+// (server/uitnodiging.ts); de code staat daarnaast één keer in beeld om zelf te bezorgen (bv. via WhatsApp). Het
+// persoonlijke wachtwoord kent alleen de gebruiker zelf; het gaat nooit per mail.
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import type { AdminRole, AdminRights, AdminUser, Association, GarageEvent, InviteResult } from "../../garage/api";
 import { garage, type UserInput } from "../../garage/client";
+import { accessOf } from "../../garage/regels";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
 import { CopyButton, PanelHead, ROLE_HINTS, ROLE_LABELS, associationName, useLoad } from "./ui";
 
@@ -32,26 +35,33 @@ function inputOf(d: Draft): UserInput {
   return { name: d.name.trim(), email: d.email.trim(), role: d.role, associationId: d.role === "hoofdbeheerder" ? null : d.associationId || null, rights };
 }
 
-// Toegang per evenement, in gewone woorden (de server past dezelfde regels toe: src/garage/regels.ts).
-type Access = { event: string; text: string; level: "volledig" | "beperkt" | "geen" };
-function accessOf(u: AdminUser): Access[] {
-  if (u.role === "hoofdbeheerder") return [{ event: "Alle evenementen", text: "en alle onderdelen van de vereniging", level: "volledig" }];
-  const years = u.rights.events?.length ? `jaren ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}` : "alle jaren";
-  const garageText =
-    u.role === "alleen_lezen"
-      ? `· alleen lezen · ${years}`
-      : [
-          "· beheren",
-          years,
-          u.rights.alle_wijken_lezen ? "gegevens van alle wijken" : "gegevens van de eigen wijk",
-          u.rights.gezamenlijke_communicatie ? "ook gezamenlijke mails" : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
-  return [
-    { event: "Garageverkoop", text: garageText, level: "beperkt" },
-    { event: "Andere evenementen en verenigingsbeheer", text: "· geen toegang", level: "geen" },
-  ];
+// Stand van het account in gewone woorden: uitgenodigd, geactiveerd of gedeactiveerd.
+function accountBadge(u: AdminUser) {
+  if (!u.active) return <span className="badge badge-bad">Gedeactiveerd</span>;
+  if (u.activated) return <span className="badge badge-ok">Geactiveerd</span>;
+  if (u.inviteExpiresAt) return <span className="badge badge-warn">Uitgenodigd</span>;
+  return <span className="badge badge-bad">Uitnodiging verlopen</span>;
+}
+
+// Verzendstatus van de laatste uitnodigingsmail; alleen zolang die nog iets betekent (niet geactiveerd, of een
+// nieuwe code voor een geactiveerd account die nog open staat).
+function mailLine(u: AdminUser) {
+  const m = u.inviteMail;
+  if (!m || !u.active || (u.activated && !u.inviteExpiresAt)) return null;
+  const text: Record<typeof m.status, string> = {
+    wachtend: "staat klaar, vertrekt binnen ongeveer 5 minuten",
+    in_verwerking: "wordt nu verstuurd",
+    aanvaard: `verstuurd op ${m.at ? formatDateTime(m.at) : "?"} (door Gmail aanvaard)`,
+    mislukt: `niet verstuurd${m.error ? `: ${m.error}` : ""}. Verstuur de uitnodiging opnieuw of bezorg ze zelf`,
+    onzeker: "geen bevestiging van het mailscript; misschien toch verstuurd. Vraag het na of verstuur opnieuw",
+    geannuleerd: "niet verstuurd (vervangen of code al gebruikt of vervallen)",
+  };
+  const tone = m.status === "aanvaard" ? "ok" : m.status === "mislukt" || m.status === "onzeker" ? "bad" : "muted";
+  return (
+    <span className="gv-row-sub small">
+      <span className={`badge badge-${tone}`}>Uitnodigingsmail</span> {text[m.status]}
+    </span>
+  );
 }
 
 function UserForm({ initial, associations, events, onSave, onCancel, busy, error, submitLabel }: {
@@ -81,7 +91,7 @@ function UserForm({ initial, associations, events, onSave, onCancel, busy, error
         <label className="field">
           <span>E-mailadres</span>
           <input type="email" value={d.email} onChange={(e) => set("email", e.target.value)} required />
-          <small className="muted">Daarmee meldt de gebruiker zich aan. Er wordt niets naar dit adres gemaild.</small>
+          <small className="muted">Daarmee meldt de gebruiker zich aan. De uitnodiging met de activatiecode wordt naar dit adres gemaild; een wachtwoord nooit.</small>
         </label>
         <label className="field">
           <span>Rol</span>
@@ -152,7 +162,8 @@ function UserForm({ initial, associations, events, onSave, onCancel, busy, error
   );
 }
 
-// De uitnodiging: code en link staan alleen nu in beeld. Het berichtje bevat de code, nooit een wachtwoord.
+// De uitnodiging: de mail vertrekt automatisch; code en link staan daarnaast alleen nu in beeld om zelf te bezorgen.
+// Het bericht bevat de code, nooit een wachtwoord.
 function Invitation({ result, associations, onClose }: { result: InviteResult; associations: Association[]; onClose: () => void }) {
   const { user, code, expiresAt } = result;
   const link = `${window.location.origin}/beheer/?code=${encodeURIComponent(code.replace(/-/g, ""))}#activeren`;
@@ -167,14 +178,25 @@ function Invitation({ result, associations, onClose }: { result: InviteResult; a
     `1. Open deze link: ${link}`,
     `2. Staat de code er niet al in, typ dan deze activatiecode: ${code}`,
     "3. Je krijgt dan één keer je persoonlijke wachtwoord te zien. Kopieer het meteen en bewaar het, bijvoorbeeld in je wachtwoordbeheerder of laat je browser het onthouden.",
-    `4. Daarna meld je je aan op ${window.location.origin}/beheer/ met dit e-mailadres (${user.email}) en dat wachtwoord.`,
+    `4. Daarna meld je je aan op ${window.location.origin}/beheer/: kies "Persoonlijk account" en vul dit e-mailadres (${user.email}) en dat wachtwoord in.`,
     "",
     `De code is geldig tot ${formatDateTime(expiresAt)} en kan maar één keer gebruikt worden. Geef hem niet door aan anderen.`,
   ].join("\n");
   return (
     <section className="panel gv-invite" aria-labelledby="gu-invite">
       <h2 id="gu-invite">Uitnodiging voor {user.name}</h2>
-      <p className="note">Deze code en link zie je nu één keer. Kopieer ze voor je dit scherm sluit; later kun je een nieuwe uitnodiging maken (die maakt deze ongeldig).</p>
+      {result.mail === "wachtrij" ? (
+        <p className="note note-ok">
+          De uitnodigingsmail staat klaar en vertrekt automatisch binnen ongeveer 5 minuten vanaf vzwoosthoek@gmail.com naar <strong>{user.email}</strong>. De
+          verzendstatus zie je in de lijst hieronder.
+        </p>
+      ) : (
+        <p className="note note-warn">De mailkoppeling is niet ingesteld: er vertrekt geen mail. Bezorg de uitnodiging hieronder zelf.</p>
+      )}
+      <p className="note">
+        Liever ook zelf bezorgen, bijvoorbeeld via WhatsApp? Gebruik dan hieronder dezelfde code. Je ziet ze nu één keer; een nieuwe uitnodiging maakt ze
+        ongeldig.
+      </p>
       <dl className="gv-facts">
         <div>
           <dt>Activatiecode</dt>
@@ -195,11 +217,14 @@ function Invitation({ result, associations, onClose }: { result: InviteResult; a
         </div>
       </dl>
       <label className="field">
-        <span>Bericht om te bezorgen (zonder wachtwoord)</span>
+        <span>Bericht om zelf te bezorgen (zonder wachtwoord)</span>
         <textarea readOnly rows={11} value={message} onFocus={(e) => e.currentTarget.select()} />
       </label>
       <div className="actions">
         <CopyButton text={message} label="Bericht kopiëren" small={false} />
+        <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
+          Delen via WhatsApp
+        </a>
         <button type="button" className="btn btn-quiet" onClick={onClose}>
           Sluiten
         </button>
@@ -240,7 +265,10 @@ export function Gebruikers() {
   }
 
   async function sendInvite(u: AdminUser) {
-    if (!window.confirm(`Nieuwe uitnodiging voor ${u.name}? Een eerdere, nog niet gebruikte code wordt ongeldig.`)) return;
+    const question = u.activated
+      ? `${u.name} een nieuwe activatiecode mailen (${u.email})? Na het activeren werkt het huidige wachtwoord niet meer.`
+      : `De uitnodiging opnieuw versturen naar ${u.email}? De vorige activatiecode wordt meteen ongeldig.`;
+    if (!window.confirm(question)) return;
     const result = await action.run(() => garage.invite(u.id));
     if (result) {
       setInvite(result);
@@ -271,7 +299,7 @@ export function Gebruikers() {
       {invite && <Invitation result={invite} associations={wijken} onClose={() => setInvite(null)} />}
 
       <section className="panel" aria-labelledby="gu-title">
-        <PanelHead id="gu-title" title="Gebruikersbeheer" hint="Elke gebruiker krijgt een eigen account met een rol. Uitnodigen gaat met een eenmalige code; het wachtwoord kiest het systeem.">
+        <PanelHead id="gu-title" title="Gebruikersbeheer" hint="Elke gebruiker krijgt een eigen account met een rol. De uitnodiging met een eenmalige code gaat automatisch per mail; het wachtwoord kiest het systeem en wordt nooit gemaild.">
           {editing === null && (
             <button type="button" className="btn btn-small" onClick={() => setEditing("new")}>
               <Plus size={15} aria-hidden="true" />
@@ -302,15 +330,7 @@ export function Gebruikers() {
                   <div className="gv-row-head">
                     <strong>{u.name}</strong>
                     <span className="badge badge-muted">{ROLE_LABELS[u.role]}</span>
-                    {u.active ? (
-                      u.activated ? (
-                        <span className="badge badge-ok">Actief</span>
-                      ) : (
-                        <span className="badge badge-warn">Nog niet geactiveerd</span>
-                      )
-                    ) : (
-                      <span className="badge badge-bad">Gedeactiveerd</span>
-                    )}
+                    {accountBadge(u)}
                   </div>
                   <span className="gv-row-sub">
                     {u.email}
@@ -325,16 +345,23 @@ export function Gebruikers() {
                   </ul>
                   <span className="gv-row-sub muted small">
                     Laatste aanmelding: {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : "nog nooit"}
-                    {u.inviteExpiresAt && ` · uitnodiging open tot ${formatDateTime(u.inviteExpiresAt)}`}
+                    {u.inviteExpiresAt && ` · activatiecode geldig tot ${formatDateTime(u.inviteExpiresAt)}`}
                   </span>
+                  {mailLine(u)}
                 </div>
                 <div className="actions gv-row-actions">
                   <button type="button" className="btn btn-small btn-quiet" onClick={() => setEditing(editing === u.id ? null : u.id)}>
                     Wijzigen
                   </button>
                   {u.active && (
-                    <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void sendInvite(u)}>
-                      {u.activated ? "Toegang herstellen (nieuwe code)" : "Nieuwe uitnodiging"}
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={action.busy || u.inviteMail?.status === "in_verwerking"}
+                      title={u.inviteMail?.status === "in_verwerking" ? "De vorige uitnodigingsmail wordt nu verstuurd" : undefined}
+                      onClick={() => void sendInvite(u)}
+                    >
+                      {u.activated ? "Toegang herstellen (nieuwe code per mail)" : "Uitnodiging opnieuw versturen"}
                     </button>
                   )}
                   {u.active && u.activated && (

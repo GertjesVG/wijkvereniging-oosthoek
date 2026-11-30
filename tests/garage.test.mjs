@@ -36,6 +36,7 @@ import {
   passwordMatches,
 } from "../server/toegang.ts";
 import { ensureLocation, loadEvent } from "../server/garage.ts";
+import { claimNewsletters, reportNewsletters } from "../server/communicatie.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -398,6 +399,81 @@ test("activatiecode: eenmalig, vervalt na 72 uur, nieuwe uitnodiging maakt de ou
   assert.equal((await admin(env, login.cookie, "GET", "gebruikers")).status, 403);
   // Het logboek noemt alleen gebruikers bij nummer.
   assert.ok(sqlite.prepare("SELECT target FROM admin_audit").all().every((r) => r.target === null || /^gebruiker \d+$/.test(r.target)));
+});
+
+test("uitnodigingsmail: via de bestaande wachtrij, code versleuteld tot ophalen, nooit dubbel, opnieuw versturen maakt de oude code ongeldig", async () => {
+  const { sqlite, env: base } = userEnv();
+  const env = { ...base, MAIL_API_TOKEN: randomBytes(24).toString("hex") };
+  const legacy = `oosthoek_beheer=${await createSession(env)}`;
+  const inviteJobs = async () => (await claimNewsletters(env, 50)).filter((j) => j.id.startsWith("uitn:"));
+  const rows = () => sqlite.prepare("SELECT id, user_id, mail_status, mail_code FROM admin_invites ORDER BY id").all();
+  const made = await admin(env, legacy, "POST", "gebruikers", { name: "Fictieve Hemelrijker", email: "uitn.h@example.org", role: "garage_beheerder", associationId: "hemelrijk" });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.mail, "wachtrij");
+  assert.equal(made.data.user.inviteMail.status, "wachtend");
+  assert.ok(!JSON.stringify(rows()).includes(cleanCode(made.data.code)), "de code staat niet leesbaar in de database");
+  // Opnieuw versturen: de wachtende mail wordt geannuleerd, de oude code werkt niet meer.
+  const second = await admin(env, legacy, "POST", `gebruikers/${made.data.user.id}/uitnodigen`, {});
+  assert.equal(second.status, 201);
+  assert.deepEqual(rows().map((r) => r.mail_status), ["geannuleerd", "wachtend"]);
+  assert.equal(rows()[0].mail_code, null);
+  assert.equal((await admin(env, null, "POST", "activeren", { code: made.data.code })).status, 400);
+  // Het script haalt precies één uitnodigingsmail op, met de nieuwe code en zonder wachtwoord.
+  const jobs = await inviteJobs();
+  assert.equal(jobs.length, 1);
+  const [job] = jobs;
+  assert.deepEqual([job.to, job.recipientId < 0, job.generation, job.images.map((i) => [i.cid, i.bearer])], ["uitn.h@example.org", true, 1, [["oosthoek-logo", false]]]);
+  assert.ok(job.html.includes(second.data.code) && job.text.includes(second.data.code));
+  assert.ok(!job.html.includes(made.data.code), "niet de vervangen code");
+  assert.ok(job.html.includes(`https://site.example/beheer/?code=${cleanCode(second.data.code)}#activeren`));
+  for (const piece of ["Mijn account activeren", "Welkom, Fictieve Hemelrijker!", "Wijk Hemelrijk", "Garageverkoopbeheerder", "72 uur", "cid:oosthoek-logo", "#f5ce37"])
+    assert.ok(job.html.includes(piece), piece);
+  assert.ok(!/wachtwoord\s*:/i.test(job.text), "geen wachtwoord in de mail");
+  assert.equal(rows()[1].mail_code, null, "na het ophalen staat de code nergens meer");
+  // Onderweg: geen tweede uitnodiging (en dus geen tweede mail) tot het script terugmeldt; niets dubbel opgehaald.
+  assert.equal((await admin(env, legacy, "POST", `gebruikers/${made.data.user.id}/uitnodigen`, {})).status, 409);
+  assert.deepEqual(await inviteJobs(), []);
+  assert.equal(await reportNewsletters(env, [{ recipientId: job.recipientId, generation: 1, ok: true, at: "2027-01-10T12:01:00.000Z" }]), 1);
+  assert.equal(await reportNewsletters(env, [{ recipientId: job.recipientId, generation: 1, ok: true }]), 0, "tweede terugmelding verandert niets");
+  const listed = (await admin(env, legacy, "GET", "gebruikers")).data.users.find((u) => u.id === made.data.user.id);
+  assert.deepEqual([listed.inviteMail.status, listed.inviteMail.at], ["aanvaard", "2027-01-10T12:01:00.000Z"]);
+  assert.equal((await admin(env, null, "POST", "activeren", { code: second.data.code })).status, 200, "de code uit de mail werkt");
+
+  // Zelf bezorgd (WhatsApp) en al geactiveerd voor het script langskwam: de mail vertrekt niet meer.
+  const quick = await admin(env, legacy, "POST", "gebruikers", { name: "Fictieve Snelle", email: "uitn.s@example.org", role: "alleen_lezen", associationId: "oosthoek" });
+  assert.equal((await admin(env, null, "POST", "activeren", { code: quick.data.code })).status, 200);
+  // Gedeactiveerd met een wachtende mail: ook niet.
+  const gone = await admin(env, legacy, "POST", "gebruikers", { name: "Fictieve Weg", email: "uitn.w@example.org", role: "alleen_lezen", associationId: "oosthoek" });
+  assert.equal((await admin(env, legacy, "PATCH", `gebruikers/${gone.data.user.id}`, { active: false })).status, 200);
+  assert.deepEqual(await inviteJobs(), []);
+  assert.deepEqual(rows().slice(2).map((r) => r.mail_status), ["geannuleerd", "geannuleerd"]);
+
+  // Geen terugmelding binnen de wachttijd: onzeker, nooit automatisch opnieuw; opnieuw versturen mag dan wel.
+  const lost = await admin(env, legacy, "POST", "gebruikers", { name: "Fictieve Stille", email: "uitn.l@example.org", role: "hoofdbeheerder" });
+  assert.equal((await inviteJobs()).length, 1);
+  sqlite.prepare("UPDATE admin_invites SET mail_lease_until = '2000-01-01T00:00:00.000Z' WHERE mail_status = 'in_verwerking'").run();
+  assert.deepEqual(await inviteJobs(), []);
+  assert.equal(rows().at(-1).mail_status, "onzeker");
+  const again = await admin(env, legacy, "POST", `gebruikers/${lost.data.user.id}/uitnodigen`, {});
+  assert.equal(again.status, 201);
+  const [last] = await inviteJobs();
+  assert.ok(last.html.includes("Alle evenementen") && last.html.includes("VZW Wijkvereniging Oosthoek"), "hoofdbeheerder: alle evenementen");
+
+  // Zonder mailkoppeling: geen mail, alleen zelf bezorgen.
+  const manual = await admin(base, legacy, "POST", "gebruikers", { name: "Fictieve Zonder", email: "uitn.z@example.org", role: "alleen_lezen", associationId: "oosthoek" });
+  assert.deepEqual([manual.status, manual.data.mail, manual.data.user.inviteMail], [201, "niet_ingesteld", null]);
+});
+
+test("zonder migratie 0023: uitnodigen, overzicht en de mailwachtrij werken zoals vroeger (zonder mail)", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const f of files.filter((f) => !f.startsWith("0023"))) sqlite.exec(readFileSync(new URL(f, dir), "utf8"));
+  const env = { DB: d1(sqlite), ADMIN_PASSWORD: randomBytes(24).toString("hex"), MAIL_API_TOKEN: randomBytes(24).toString("hex") };
+  const legacy = `oosthoek_beheer=${await createSession(env)}`;
+  const made = await admin(env, legacy, "POST", "gebruikers", { name: "Fictief Oud", email: "oud@example.org", role: "alleen_lezen", associationId: "oosthoek" });
+  assert.deepEqual([made.status, made.data.mail, made.data.user.inviteMail], [201, "niet_ingesteld", null]);
+  assert.equal((await admin(env, legacy, "GET", "gebruikers")).status, 200);
+  assert.equal((await admin(env, legacy, "PATCH", `gebruikers/${made.data.user.id}`, { active: false })).status, 200);
+  assert.deepEqual(await claimNewsletters(env, 50), []);
 });
 
 test("verenigingswachtwoord uitzetten kan pas met een actief hoofdbeheerdersaccount", async () => {

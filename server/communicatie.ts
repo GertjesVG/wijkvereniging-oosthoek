@@ -37,6 +37,7 @@ import {
   type GarageTemplate,
 } from "../src/communicatie/garage.ts";
 import { registerEventYears } from "./evenement.ts";
+import { claimInviteMails, reportInviteMails } from "./uitnodiging.ts";
 import { fileResponse, fileStore, type StoreEnv } from "./opslag.ts";
 import { registrationEvents } from "../src/inschrijving/evenementen.ts";
 import { fromBrusselsInput } from "../src/inschrijving/periode.ts";
@@ -452,6 +453,9 @@ export async function claimNewsletters(env: CommEnv, max: number): Promise<Newsl
     )
     .bind(now, UNCERTAIN)
     .run();
+  // Uitnodigingsmails van het gebruikersbeheer eerst (server/uitnodiging.ts): weinig en dringend.
+  const invites = await claimInviteMails(env, max);
+  max -= invites.length;
   // Garageverkoop: automatische inschrijvingsbevestigingen (alleen met confirm_mail aan en een goedgekeurde mail).
   await queueGarageConfirmations(db);
   await startDueSends(db);
@@ -471,7 +475,7 @@ export async function claimNewsletters(env: CommEnv, max: number): Promise<Newsl
     .all<{ id: number; send_id: number; email: string; generation: number; send_key: string }>();
   // Eén keer opmaken per verzendactie: elke ontvanger krijgt hetzelfde bericht.
   const rendered = new Map<number, Omit<NewsletterJob, "id" | "recipientId" | "generation" | "to">>();
-  const jobs: NewsletterJob[] = [];
+  const jobs: NewsletterJob[] = [...invites];
   for (const claim of claimed.sort((a, b) => a.id - b.id)) {
     if (!rendered.has(claim.send_id)) {
       const send = await db.prepare("SELECT * FROM comm_sends WHERE id = ?1").bind(claim.send_id).first<SendRow>();
@@ -517,8 +521,9 @@ export type NewsletterResult = { recipientId: number; generation: number; ok: bo
 // verandert; een tweede terugmelding van dezelfde poging verandert niets meer.
 export async function reportNewsletters(env: CommEnv, results: NewsletterResult[]) {
   const db = env.DB!;
-  let updated = 0;
-  for (const r of results) {
+  // Negatief id = uitnodigingsmail (server/uitnodiging.ts).
+  let updated = await reportInviteMails(env, results.filter((r) => r.recipientId < 0));
+  for (const r of results.filter((x) => x.recipientId > 0)) {
     const at = r.at && !Number.isNaN(Date.parse(r.at)) ? new Date(r.at).toISOString() : nowIso();
     const res = await db
       .prepare(

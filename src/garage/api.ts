@@ -45,12 +45,20 @@ export type AdminUser = {
   deactivatedAt: string | null;
   // Openstaande uitnodiging (nog niet gebruikt en niet vervallen); de code zelf staat nergens.
   inviteExpiresAt: string | null;
+  // Laatste uitnodigingsmail (migratie 0023); null = nog nooit een uitnodiging per mail.
+  inviteMail: { status: InviteMailStatus; createdAt: string; at: string | null; error: string | null } | null;
 };
+
+// wachtend → in_verwerking → aanvaard (Gmail nam ze aan) of mislukt; onzeker = geen terugmelding van het script;
+// geannuleerd = vervangen door een nieuwe uitnodiging, account gedeactiveerd of code al gebruikt/vervallen.
+export type InviteMailStatus = "wachtend" | "in_verwerking" | "aanvaard" | "mislukt" | "onzeker" | "geannuleerd";
 
 export type AdminUsersOverview = { users: AdminUser[]; settings: { legacyLogin: boolean } };
 
-// Antwoord op aanmaken of opnieuw uitnodigen: de code staat alleen in dit antwoord, één keer.
-export type InviteResult = { user: AdminUser; code: string; expiresAt: string; link: string };
+// Antwoord op aanmaken of opnieuw uitnodigen: de code staat alleen in dit antwoord, één keer (en versleuteld in de
+// mailwachtrij tot het script de mail ophaalt). mail: "wachtrij" = de uitnodigingsmail vertrekt automatisch;
+// "niet_ingesteld" = geen mailkoppeling (of migratie 0023 ontbreekt): alleen handmatig bezorgen.
+export type InviteResult = { user: AdminUser; code: string; expiresAt: string; link: string; mail: "wachtrij" | "niet_ingesteld" };
 
 // POST /api/beheer/activeren: het persoonlijke wachtwoord, één keer getoond.
 export type ActivationResult = { name: string; email: string; password: string };

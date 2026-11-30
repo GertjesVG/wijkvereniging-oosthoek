@@ -9,7 +9,7 @@
 import { event } from "../content/event.ts";
 import { FACEBOOK_URL, WEBSITE_URL, plainText, type NewsletterContent, type Rich } from "./inhoud.ts";
 
-const C = {
+export const C = {
   green: "#24583d",
   dark: "#153d2c",
   yellow: "#f5ce37",
@@ -21,8 +21,8 @@ const C = {
   outer: "#eceee6",
   soft: "#eef2ea",
 };
-const SANS = "'DM Sans','Segoe UI',Arial,Helvetica,sans-serif";
-const SERIF = "Georgia,'Times New Roman',serif";
+export const SANS = "'DM Sans','Segoe UI',Arial,Helvetica,sans-serif";
+export const SERIF = "Georgia,'Times New Roman',serif";
 
 // Het echte logo uit de kop van de wijkwebsite (public/assets/oosthoek-logo-2026.webp), als PNG op 112 × 122 px
 // (2× de getoonde grootte): WebP toont niet in elk mailprogramma. Online op /sinterklaas/email/ (public/email/).
@@ -61,7 +61,7 @@ export type Rendered = {
 
 const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => entities[c]);
-const textHtml = (value: string) => escapeHtml(value).replace(/\n/g, "<br>");
+export const textHtml = (value: string) => escapeHtml(value).replace(/\n/g, "<br>");
 
 const extension = (type: string) => (type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg");
 
@@ -83,10 +83,10 @@ function richHtml(value: Rich, linkColor: string) {
 const richText = (value: Rich) => value.map((r) => (r.href && r.href !== r.text ? `${r.text} (${r.href})` : r.text)).join("");
 const hasText = (value: Rich) => plainText(value).trim().length > 0;
 
-const spacer = (height: number, color: string) =>
+export const spacer = (height: number, color: string) =>
   `<tr><td height="${height}" bgcolor="${color}" style="height:${height}px;font-size:0;line-height:0;background-color:${color};">&nbsp;</td></tr>`;
 
-function button(label: string, href: string, color: string) {
+export function button(label: string, href: string, color: string) {
   const url = escapeHtml(href);
   const text = escapeHtml(label);
   return `<tr><td class="pad" style="padding:0 40px 12px 40px;">
