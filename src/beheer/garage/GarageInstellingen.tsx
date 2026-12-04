@@ -18,11 +18,13 @@ const TEXT_FIELDS = [
 type Draft = {
   title: string;
   eventDate: string;
+  dateConfirmed: boolean;
   startTime: string;
   endTime: string;
   opensAt: string;
   closesAt: string;
   mapPublishAt: string;
+  flyerPublishAt: string;
   status: GarageEventStatus;
   autoOpen: boolean;
   autoClose: boolean;
@@ -40,11 +42,13 @@ type Draft = {
 const draftOf = (e: GarageEvent): Draft => ({
   title: e.title,
   eventDate: e.eventDate ?? "",
+  dateConfirmed: e.dateConfirmed,
   startTime: e.startTime ?? "",
   endTime: e.endTime ?? "",
   opensAt: e.period ? toBrusselsInput(e.period.opensAt) : "",
   closesAt: e.period ? toBrusselsInput(e.period.closesAt) : "",
   mapPublishAt: e.mapPublishAt ? toBrusselsInput(e.mapPublishAt) : "",
+  flyerPublishAt: e.flyerPublishAt ? toBrusselsInput(e.flyerPublishAt) : "",
   status: e.status,
   autoOpen: e.autoOpen,
   autoClose: e.autoClose,
@@ -73,6 +77,8 @@ function patchOf(before: Draft, after: Draft): { patch: EventPatch; problem: str
     else return { patch, problem: "Vul beide momenten van de inschrijvingsperiode in; het einde moet na het begin liggen." };
   }
   if (after.mapPublishAt !== before.mapPublishAt) patch.mapPublishAt = orNull(after.mapPublishAt);
+  if (after.flyerPublishAt !== before.flyerPublishAt) patch.flyerPublishAt = orNull(after.flyerPublishAt);
+  if (after.dateConfirmed !== before.dateConfirmed) patch.dateConfirmed = after.dateConfirmed;
   if (after.status !== before.status) patch.status = after.status;
   if (after.autoOpen !== before.autoOpen) patch.autoOpen = after.autoOpen;
   if (after.autoClose !== before.autoClose) patch.autoClose = after.autoClose;
@@ -153,9 +159,29 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           </label>
           <label className="field">
             <span>Datum</span>
-            <input type="date" value={draft.eventDate} onChange={(ev) => set("eventDate", ev.target.value)} />
+            <input
+              type="date"
+              value={draft.eventDate}
+              onChange={(ev) => setDraft((d) => ({ ...d, eventDate: ev.target.value, dateConfirmed: ev.target.value === saved.eventDate ? saved.dateConfirmed : false }))}
+            />
             <small className="muted">Leeg = "Datum volgt" op de website.</small>
           </label>
+          <div className="field gv-wide gv-confirm">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.dateConfirmed}
+                disabled={!draft.eventDate}
+                onChange={(ev) => set("dateConfirmed", ev.target.checked)}
+              />
+              <span>De datum is bevestigd</span>
+            </label>
+            <small className="muted">
+              {draft.dateConfirmed
+                ? "Bevestigd: het jaar kan op Gepland (openbaar) en de flyer mag drukklaar gedownload worden."
+                : "Voorlopige datum: het jaar kan niet op Gepland en de flyer blijft een ontwerp met het watermerk \"ONTWERP – gegevens nog niet bevestigd\". Een gewijzigde datum vraagt opnieuw bevestiging."}
+            </small>
+          </div>
           <label className="field">
             <span>Beginuur</span>
             <input type="time" value={draft.startTime} onChange={(ev) => set("startTime", ev.target.value)} />
@@ -181,6 +207,13 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
             <input type="datetime-local" value={draft.mapPublishAt} onChange={(ev) => set("mapPublishAt", ev.target.value)} />
             <small className="muted">Vanaf dit moment is de verkoopkaart openbaar, als het jaar Gepland is. Leeg = alleen met de hand publiceren.</small>
           </label>
+          <label className="field">
+            <span>Publicatiemoment van de flyer</span>
+            <input type="datetime-local" value={draft.flyerPublishAt} onChange={(ev) => set("flyerPublishAt", ev.target.value)} />
+            <small className="muted">
+              Vanaf dit moment mag de flyer openbaar gedownload worden, maar alleen met een bevestigde datum en een gepland jaar. Leeg = alleen met de hand publiceren.
+            </small>
+          </label>
           <div className="gv-checks">
             <label className="check">
               <input type="checkbox" checked={draft.autoOpen} onChange={(ev) => set("autoOpen", ev.target.checked)} />
@@ -196,6 +229,16 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           Belgische tijd. "Vanaf" telt mee, "tot" niet. Inschrijven kan pas zodra datum, periode en voorwaarden zijn ingevuld en het jaar Gepland is.
           {preview(draft.opensAt) && preview(draft.closesAt) && ` Nu ingevuld: ${formatDateTime(preview(draft.opensAt))} tot ${formatDateTime(preview(draft.closesAt))}.`}
         </p>
+
+        <h3>Contact per wijk</h3>
+        <ul className="gv-contacts">
+          {ctx.associations.map((a) => (
+            <li key={a.id}>
+              <strong>{a.name}</strong>: {[a.contactEmail, a.contactPhone].filter(Boolean).join(" · ") || "geen contactgegevens"}
+            </li>
+          ))}
+        </ul>
+        <p className="muted small">Dit staat op de flyer en de wijkwebsite. Wijzigen kan bij Wijken.</p>
 
         <h3>Deelnameprijs</h3>
         <label className="field">

@@ -1,7 +1,7 @@
 // Gedeelde stukjes van de Garageverkoop-schermen en het gebruikersbeheer.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import type { AdminMe, AdminRole, Association, GarageEvent, GarageRegistrationState, GarageStatus } from "../../garage/api";
+import type { AdminMe, AdminRole, Association, GarageEvent, GarageMailState, GarageRegistration, GarageRegistrationState, GarageStatus } from "../../garage/api";
 import { describeError } from "../client";
 import { formatDay } from "../ui";
 
@@ -31,6 +31,45 @@ const STATUS_TONES: Record<GarageStatus, string> = {
 export const StatusBadge = ({ status }: { status: GarageStatus }) => (
   <span className={`badge badge-${STATUS_TONES[status]}`}>{STATUS_LABELS[status]}</span>
 );
+
+// Status van de positie van het verkoopadres (kaartstatus). Een locatie met nummer wordt apart getoond.
+export const GEO_LABELS = { gevonden: "Gevonden in het adressenregister", niet_gevonden: "Niet gevonden", handmatig: "Handmatig aangeduid" } as const;
+export function geoState(r: Pick<GarageRegistration, "geo" | "location">): { text: string; tone: string; reliable: boolean } {
+  const status = r.geo.status;
+  const hasPosition = r.geo.lat !== null && r.geo.lon !== null;
+  if (status === "gevonden" && hasPosition) return { text: "Gevonden", tone: "ok", reliable: true };
+  if (status === "handmatig" && hasPosition) return { text: "Handmatig", tone: "ok", reliable: true };
+  // Een locatie die haar eigen positie heeft, telt ook als betrouwbaar (de inschrijving volgt de locatie).
+  if (hasPosition) return { text: "Positie bekend", tone: "ok", reliable: true };
+  if (status === "niet_gevonden") return { text: "Niet gevonden", tone: "bad", reliable: false };
+  return { text: "Nog niet gecontroleerd", tone: "muted", reliable: false };
+}
+
+export const MAIL_LABELS: Record<GarageMailState, string> = {
+  geen: "Geen gepland",
+  wachtend: "Wacht om te versturen",
+  in_verwerking: "Wordt verstuurd",
+  aanvaard: "Verstuurd",
+  mislukt: "Mislukt",
+  onzeker: "Onzeker",
+  overgeslagen: "Overgeslagen",
+};
+const MAIL_TONES: Record<GarageMailState, string> = { geen: "muted", wachtend: "warn", in_verwerking: "warn", aanvaard: "ok", mislukt: "bad", onzeker: "warn", overgeslagen: "muted" };
+// "—" = onbekend of niet beschikbaar (de server levert null als de mailtabellen er niet zijn of niets gekend is).
+export const MailBadge = ({ mail }: { mail: GarageRegistration["mail"] }) =>
+  mail ? (
+    <span className={`badge badge-${MAIL_TONES[mail.state]}`} title={mail.reason ?? undefined}>
+      {MAIL_LABELS[mail.state]}
+    </span>
+  ) : (
+    <span className="muted" title="Onbekend of niet beschikbaar">
+      —
+    </span>
+  );
+
+export const SOURCE_LABELS = { website: "website", qr: "QR-code", handmatig: "handmatig" } as const;
+export const sourceText = (r: Pick<GarageRegistration, "source" | "sourceDetail">) =>
+  r.source === "website" && r.sourceDetail === "link" ? "garageverkooplink" : SOURCE_LABELS[r.source];
 
 export const EVENT_STATUS_LABELS = { concept: "Concept", gepland: "Gepland", afgesloten: "Afgesloten" } as const;
 

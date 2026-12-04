@@ -5,6 +5,8 @@ import type {
   AdminRights,
   AdminRole,
   GarageEventStatus,
+  GarageSourceDetail,
+  GeoStatus,
   GarageNumbering,
   GarageRegistrationState,
   GarageStatus,
@@ -15,6 +17,8 @@ export const GARAGE_STATUSES: GarageStatus[] = ["nieuw", "te_controleren", "goed
 // Een locatie krijgt haar nummer bij de eerste goedkeuring, en komt alleen met zo'n inschrijving op de kaart.
 export const APPROVED: GarageStatus[] = ["goedgekeurd", "bevestigd"];
 export const ROLES: AdminRole[] = ["hoofdbeheerder", "garage_beheerder", "alleen_lezen"];
+// Herkomst in detail die het openbare formulier mag meesturen (garage_registrations.source_detail).
+export const SOURCE_DETAILS: GarageSourceDetail[] = ["link"];
 export const DEFAULT_NUMBERING: GarageNumbering = { pattern: "{prefix}-{nr}", digits: 3 };
 
 export const eventIdOf = (year: number) => `garageverkoop-${year}`;
@@ -107,6 +111,10 @@ export type EventTiming = {
   conditions_version: string | null;
   map_published_at: string | null;
   map_publish_at: string | null;
+  // Migratie 0025; ontbreekt = kolom bestaat nog niet (oude database): dan geldt het gedrag van vroeger.
+  flyer_published_at?: string | null;
+  flyer_publish_at?: string | null;
+  date_confirmed?: number;
   // 1 (standaard) = de inschrijving opent/sluit vanzelf op het begin/einde van de periode; 0 = niet vanzelf. Ontbreekt = 1.
   auto_open?: number;
   auto_close?: number;
@@ -115,6 +123,18 @@ export type EventTiming = {
 // Kaart openbaar: evenement gepland én (met de hand gepubliceerd of het ingestelde publicatiemoment is voorbij).
 export const mapPublic = (e: EventTiming, now = new Date().toISOString()) =>
   eventPublic(e.status) && (e.map_published_at !== null || (e.map_publish_at !== null && now >= e.map_publish_at));
+
+// Flyer openbaar: zelfde regel als de kaart, met het eigen publicatiemoment (flyer_publish_at).
+export const flyerPublic = (e: EventTiming, now = new Date().toISOString()) =>
+  eventPublic(e.status) && ((e.flyer_published_at ?? null) !== null || ((e.flyer_publish_at ?? null) !== null && now >= e.flyer_publish_at!));
+
+// De datum is bevestigd door de hoofdbeheerder. Alleen een expliciete 0 (migratie 0025, standaard voor elk nieuw jaar) telt als
+// voorlopig; een database zonder de kolom blijft werken zoals vroeger.
+export const dateConfirmedOf = (e: Pick<EventTiming, "date_confirmed">) => e.date_confirmed !== 0;
+
+// Ontwerp = niet drukklaar: de datum is niet bevestigd of het jaar is niet gepland (dus niet openbaar). De flyer toont dan
+// "ONTWERP – gegevens nog niet bevestigd" en geeft geen drukklare download.
+export const isDraft = (e: Pick<EventTiming, "status" | "date_confirmed">) => !eventPublic(e.status) || !dateConfirmedOf(e);
 
 // Inschrijven kan alleen als het evenement gepland is én datum, periode en voorwaarden ingevuld zijn. Begin inbegrepen,
 // einde niet (zoals de Sinterklaasperiode). Openen en sluiten volgen de periode alleen als ze aan staan:
@@ -204,6 +224,52 @@ export function publicMap(
         categories: categories.get(l.id)!,
       };
     });
+}
+
+// ---------- Positie van een inschrijving (verkoopadres) ----------
+
+// De reden die bij een inschrijving staat als het officiële adressenregister het huisnummer niet kent.
+export const GEO_NOT_FOUND = "Huisnummer niet gevonden in het officiële adressenregister.";
+
+// Wat server/locaties.ts lookup() teruggeeft (alleen de velden die hier tellen).
+export type GeoFound = { status: string; lat: number | null; lon: number | null; matched: string | null; detail: string | null };
+
+export type GeoOutcome = {
+  // null = de dienst was niet bereikbaar: nog niet gecontroleerd, de wijk uit de regels blijft.
+  geoStatus: GeoStatus | null;
+  lat: number | null;
+  lon: number | null;
+  detail: string | null;
+  // true = de dienst zegt uitdrukkelijk dat dit huisnummer niet bestaat: geen wijk gokken, status "Te controleren".
+  addressUnknown: boolean;
+};
+
+// Beoordeelt één opzoeking van het verkoopadres (alleen een EXACTE treffer geeft een positie):
+// - gevonden: positie bewaard;
+// - de dienst kent het adres niet (niet_gevonden zonder gevonden adres): onbekend adres, geen positie, geen wijk;
+// - het adres bestaat maar de positie is niet betrouwbaar (geïnterpoleerd of zonder coördinaten): geen positie, wel de wijk;
+// - null (dienst onbereikbaar of fout): niets bewaard, later opnieuw proberen.
+export function geoOutcome(found: GeoFound | null): GeoOutcome {
+  if (!found) return { geoStatus: null, lat: null, lon: null, detail: null, addressUnknown: false };
+  if (found.status === "gevonden" && found.lat !== null && found.lon !== null)
+    return { geoStatus: "gevonden", lat: found.lat, lon: found.lon, detail: found.detail, addressUnknown: false };
+  if (found.status === "niet_gevonden" && !found.matched)
+    return { geoStatus: "niet_gevonden", lat: null, lon: null, detail: GEO_NOT_FOUND, addressUnknown: true };
+  return { geoStatus: "niet_gevonden", lat: null, lon: null, detail: found.detail, addressUnknown: false };
+}
+
+// ---------- Interne lijsten ----------
+
+// Korte vingerafdruk van een lijst (nummer, adres, status): dezelfde gegevens geven dezelfde versie. FNV-1a, 6 tekens.
+export function listVersion(lines: string[]): string {
+  let hash = 0x811c9dc5;
+  for (const line of [...lines].sort())
+    for (const ch of `${line}
+`) {
+      hash ^= ch.charCodeAt(0);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+  return hash.toString(16).toUpperCase().padStart(8, "0").slice(0, 6);
 }
 
 // ---------- Rollen en toegang in gewone woorden (gebruikersbeheer en uitnodigingsmail) ----------

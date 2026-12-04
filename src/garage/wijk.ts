@@ -42,6 +42,13 @@ export function streetKey(value: string) {
     .replace(/[^a-z0-9]+/g, "");
 }
 
+// De officiële schrijfwijze van een straat uit een lijst (bv. de straatnamen van Beerse), of null als ze er niet in staat:
+// "Dr Paul Janssenstraat" → "Dr. Paul Janssenstraat". Zelfde normalisatie als streetKey().
+export function officialStreet(list: readonly string[], input: string): string | null {
+  const key = streetKey(input);
+  return key ? (list.find((name) => streetKey(name) === key) ?? null) : null;
+}
+
 // Het huisnummer als getal: de cijfers vooraan, zoals parseHouseNumber() in server/locaties.ts ("12A" → 12,
 // "12 bus 3" → 12, "007" → 7). null = geen huisnummer.
 export function houseNumberValue(raw: string) {

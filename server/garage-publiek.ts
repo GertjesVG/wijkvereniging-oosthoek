@@ -11,8 +11,9 @@
 //   GET  /api/garageverkoop/logo/<wijk>         het logo van een wijk
 // Bevestigingsmail: bewust niet (confirm_mail staat standaard uit tot Gert toestemming geeft).
 import type { GarageRegistrationResponse, PublicGarage, WithdrawResponse } from "../src/garage/api.ts";
-import { assignAssociation } from "../src/garage/wijk.ts";
-import { eventIdOf, mapPublic, registrationState, yearOf } from "../src/garage/regels.ts";
+import { assignAssociation, officialStreet } from "../src/garage/wijk.ts";
+import { STRATEN_BEERSE } from "../src/garage/straten-beerse.ts";
+import { SOURCE_DETAILS, eventIdOf, flyerPublic, mapPublic, registrationState, yearOf } from "../src/garage/regels.ts";
 import { connectionOf, errorMessage, fail, json, nowIso, readJson, sha256Hex, type Ctx, type Env } from "./basis.ts";
 import {
   activeOf,
@@ -21,8 +22,10 @@ import {
   insertRegistration,
   loadEvent,
   loadRules,
+  locateRegistration,
   logoPath,
   publicLocations,
+  saveRegistrationGeo,
   serveLogo,
   type EventRow,
   type GarageEnv,
@@ -134,7 +137,7 @@ async function current(env: Env): Promise<PublicGarage> {
       event.address_notice_text && event.address_notice_version ? { text: event.address_notice_text, version: event.address_notice_version } : null,
     confirmedLocations: confirmed?.n ?? 0,
     mapPublic: mapPublic(event),
-    flyerPublished: event.flyer_published_at !== null,
+    flyerPublished: flyerPublic(event),
     turnstileSiteKey: registration === "open" ? env.TURNSTILE_SITE_KEY! : null,
   };
 }
@@ -182,6 +185,16 @@ async function register(request: Request, env: Env, year: number) {
   const event = await loadEvent(db, eventIdOf(year));
   if (!event) return fail(404, "NIET_GEVONDEN", "Onbekende garageverkoop.");
   const { value, fields } = cleanRegistration(body);
+  // De straat is een KEUZE uit de officiële straatnamen van Beerse (src/garage/straten-beerse.ts); schrijfwijzen als
+  // "Dr Paul Janssenstraat" en "Dr. Paul Janssenstraat" zijn gelijk. Een straat die er niet in staat, wordt geweigerd.
+  const official = officialStreet(STRATEN_BEERSE, value.street);
+  if (value.street && !official) fields.street = "Kies een straat uit de lijst van Beerse.";
+  if (value.sale) {
+    const saleOfficial = officialStreet(STRATEN_BEERSE, value.sale.street);
+    if (!saleOfficial) fields["sale.street"] = "Kies een straat uit de lijst van Beerse.";
+    else value.sale.street = saleOfficial;
+  }
+  if (official) value.street = official;
   const submissionId = typeof body.submissionId === "string" ? body.submissionId.trim() : "";
   if (!uuid.test(submissionId)) fields.submissionId = "Ongeldige inzending. Laad de pagina opnieuw.";
   if (typeof body.website === "string" && body.website.trim()) fields.website = "Ongeldige inzending.";
@@ -192,6 +205,7 @@ async function register(request: Request, env: Env, year: number) {
     fields["confirmations.addressNotice"] = "Bevestig dat je adres op de openbare kaart en flyer mag, of kies 'niet publiek'.";
   if (typeof body.turnstileToken !== "string" || !body.turnstileToken) fields.turnstileToken = "De controle tegen spam ontbreekt.";
   const source = body.source === "qr" ? "qr" : "website";
+  const sourceDetail = SOURCE_DETAILS.find((d) => d === body.sourceDetail) ?? null;
   if (Object.keys(fields).length) return fail(400, "VALIDATIE", "Controleer de gemarkeerde velden.", { fields });
 
   // Dezelfde inzending opnieuw (haperende verbinding): dezelfde inschrijving terug, maar alleen met hetzelfde e-mailadres.
@@ -222,12 +236,24 @@ async function register(request: Request, env: Env, year: number) {
     if (value.sale) value.sale.street = assigned.street;
     else value.street = assigned.street;
   }
+  // Huisnummercontrole en positie bij het officiële adressenregister (Geolocation van Digitaal Vlaanderen, één aanroep, alleen
+  // het adres; alleen een exacte treffer telt). Het adres bestaat niet ⇒ geen wijk gokken en geen positie: "Te controleren".
+  // Dienst onbereikbaar ⇒ de wijk uit de regels blijft en de positie wordt later opgezocht (knop in het beheer).
+  const geo = await locateRegistration(env, {
+    street: value.street,
+    house_number: value.houseNumber,
+    box: value.box,
+    sale_street: value.sale?.street ?? null,
+    sale_number: value.sale?.houseNumber ?? null,
+    sale_box: value.sale?.box ?? null,
+  });
+  const associationId = geo.addressUnknown ? null : assigned.associationId;
   let row: { id: number } | null;
   try {
     row = await insertRegistration(db, event, value, {
       submissionId,
-      associationId: assigned.associationId,
-      status: assigned.associationId ? "nieuw" : "te_controleren",
+      associationId,
+      status: associationId ? "nieuw" : "te_controleren",
       conditionsVersion: event.conditions_version,
       addressNoticeVersion: value.publish && event.address_notice_version && confirmations.addressNotice === true ? event.address_notice_version : null,
       source,
@@ -240,6 +266,7 @@ async function register(request: Request, env: Env, year: number) {
     }
     throw error;
   }
+  await saveRegistrationGeo(db, row!.id, geo, sourceDetail);
   return json(await response(db, row!.id), 201);
 }
 

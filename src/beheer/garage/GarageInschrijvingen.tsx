@@ -8,12 +8,13 @@ import { GARAGE_STATUSES } from "../../garage/regels";
 import { downloadGarageExport, garage, type RegistrationInput } from "../../garage/client";
 import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
-import { PanelHead, STATUS_LABELS, StatusBadge, associationName, fold, isMainRole, useLoad, type GarageContext } from "./ui";
+import { GarageDeelnemerslijst } from "./GarageDeelnemerslijst";
+import { MailBadge, PanelHead, STATUS_LABELS, StatusBadge, associationName, fold, geoState, isMainRole, sourceText, useLoad, type GarageContext } from "./ui";
 
 export const addressOf = (street: string, houseNumber: string, box: string | null) => `${street} ${houseNumber}${box ? ` bus ${box}` : ""}`;
 export const saleAddress = (r: GarageRegistration) => (r.sale ? addressOf(r.sale.street, r.sale.houseNumber, r.sale.box) : addressOf(r.street, r.houseNumber, r.box));
 
-type Sort = "nieuwste" | "oudste" | "naam" | "straat" | "wijk" | "status" | "nummer";
+type Sort = "nieuwste" | "oudste" | "naam" | "straat" | "wijk" | "status" | "nummer" | "kaart";
 const SORTS: [Sort, string][] = [
   ["nieuwste", "Nieuwste eerst"],
   ["oudste", "Oudste eerst"],
@@ -22,6 +23,7 @@ const SORTS: [Sort, string][] = [
   ["wijk", "Wijk"],
   ["status", "Status"],
   ["nummer", "Deelnemersnummer"],
+  ["kaart", "Kaartstatus"],
 ];
 
 const collator = new Intl.Collator("nl", { numeric: true, sensitivity: "base" });
@@ -193,6 +195,8 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
   const [street, setStreet] = useState("");
   const [status, setStatus] = useState<GarageStatus | "">(GARAGE_STATUSES.includes(initialStatus as GarageStatus) ? (initialStatus as GarageStatus) : "");
   const [visibility, setVisibility] = useState("");
+  const [kaart, setKaart] = useState("");
+  const [listing, setListing] = useState(false);
   const [sort, setSort] = useState<Sort>("nieuwste");
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -213,6 +217,10 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
       if (visibility === "publiek" && publication(r).tone !== "ok") return false;
       if (visibility === "niet" && r.publish) return false;
       if (visibility === "ingetrokken" && !r.publicationWithdrawnAt) return false;
+      if (kaart === "zonder" && (geoState(r).reliable || r.status === "geannuleerd")) return false;
+      if (kaart === "niet_gevonden" && r.geo.status !== "niet_gevonden") return false;
+      if (kaart === "met" && !geoState(r).reliable) return false;
+      if (kaart === "dubbel" && r.duplicates.length === 0) return false;
       if (!q) return true;
       return fold([r.reference, r.firstName, r.lastName, r.email, r.phone ?? "", addressOf(r.street, r.houseNumber, r.box), saleAddress(r), r.location?.label ?? ""].join("\n")).includes(q);
     });
@@ -224,9 +232,10 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
       wijk: (a, b) => collator.compare(wijkOf(a), wijkOf(b)) || collator.compare(saleAddress(a), saleAddress(b)),
       status: (a, b) => GARAGE_STATUSES.indexOf(a.status) - GARAGE_STATUSES.indexOf(b.status),
       nummer: (a, b) => collator.compare(a.location?.label ?? "~", b.location?.label ?? "~"),
+      kaart: (a, b) => Number(geoState(a).reliable) - Number(geoState(b).reliable) || collator.compare(saleAddress(a), saleAddress(b)),
     };
     return [...filtered].sort(by[sort]);
-  }, [items, associations, query, wijk, street, status, visibility, sort]);
+  }, [items, associations, query, wijk, street, status, visibility, kaart, sort]);
 
   const replace = (updated: GarageRegistration) => list.setData((all) => (all ? all.map((r) => (r.id === updated.id ? updated : r)) : all));
 
@@ -244,7 +253,7 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
   const mayExport = me.role !== "alleen_lezen" && exportable.length > 0;
   const [exportWijk, setExportWijk] = useState("");
 
-  const filtersActive = query || wijk || street || status || visibility;
+  const filtersActive = query || wijk || street || status || visibility || kaart;
 
   return (
     <section className="panel" aria-labelledby="gv-regs">
@@ -334,6 +343,16 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
           </select>
         </label>
         <label className="field">
+          <span>Kaartstatus</span>
+          <select value={kaart} onChange={(e) => setKaart(e.target.value)}>
+            <option value="">Alle</option>
+            <option value="met">Betrouwbare positie</option>
+            <option value="zonder">Zonder betrouwbare positie</option>
+            <option value="niet_gevonden">Adres niet gevonden</option>
+            <option value="dubbel">Zelfde verkoopadres als een andere inschrijving</option>
+          </select>
+        </label>
+        <label className="field">
           <span>Sorteren op</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             {SORTS.map(([value, label]) => (
@@ -353,6 +372,7 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
               setStreet("");
               setStatus("");
               setVisibility("");
+              setKaart("");
             }}
           >
             Filters wissen
@@ -370,86 +390,125 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
           {shown.length === 0 ? (
             <p className="empty">{items.length === 0 ? "Nog geen inschrijvingen." : "Geen inschrijvingen gevonden met deze filters."}</p>
           ) : (
-            <ul className="gv-rows">
-              {shown.map((r) => {
-                const pub = publication(r);
-                const canApprove = (r.status === "nieuw" || r.status === "te_controleren") && r.associationId !== null;
-                return (
-                  <li key={r.id} className={`gv-row gv-reg ${r.status === "te_controleren" ? "is-check" : ""}`}>
-                    <div className="gv-row-main">
-                      <div className="gv-row-head">
-                        <strong>
-                          {r.firstName} {r.lastName}
-                        </strong>
-                        <span className="muted small">{r.reference}</span>
-                        <StatusBadge status={r.status} />
-                        <span className={`badge badge-${pub.tone}`}>{pub.text}</span>
-                        {r.location && <span className="badge badge-ok">Nr. {r.location.label}</span>}
-                      </div>
-                      <span className="gv-row-sub">
-                        {saleAddress(r)}
-                        {r.sale && <span className="muted"> (woont op {addressOf(r.street, r.houseNumber, r.box)})</span>}
-                        {" · "}
-                        {associationName(associations, r.associationId)}
-                      </span>
-                      {r.status === "te_controleren" && (
-                        <span className="gv-row-sub gv-warn">Te controleren{r.associationReason ? `: ${r.associationReason}` : ""}</span>
-                      )}
-                      <span className="gv-row-sub muted small">
-                        {formatDateTime(r.createdAt)} · {r.source === "handmatig" ? "handmatig" : r.source === "qr" ? "via QR-code" : "via de website"}
-                      </span>
-                    </div>
-                    <div className="actions gv-row-actions">
-                      {canApprove && (
-                        <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void change(r, () => garage.saveRegistration(r.id, { status: "goedgekeurd" }))}>
-                          Goedkeuren
-                        </button>
-                      )}
-                      <label className="gv-inline-select">
-                        <span className="sr-only">Status van {r.reference}</span>
-                        <select
-                          value={r.status}
-                          disabled={action.busy}
-                          onChange={(e) => void change(r, () => garage.saveRegistration(r.id, { status: e.target.value as GarageStatus }))}
-                        >
-                          {GARAGE_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {STATUS_LABELS[s]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {r.status !== "geannuleerd" && (
-                        <button
-                          type="button"
-                          className="btn btn-small btn-quiet"
-                          disabled={action.busy}
-                          onClick={() => window.confirm(`Inschrijving ${r.reference} annuleren?`) && void change(r, () => garage.cancelRegistration(r.id))}
-                        >
-                          Annuleren
-                        </button>
-                      )}
-                      {r.publish && !r.publicationWithdrawnAt && r.status !== "geannuleerd" && (
-                        <button
-                          type="button"
-                          className="btn btn-small btn-quiet"
-                          disabled={action.busy}
-                          onClick={() =>
-                            window.confirm("De locatie verdwijnt van de openbare kaart (binnen een minuut) en uit nieuwe flyers. Reeds gedrukte flyers kunnen niet terug. Doorgaan?") &&
-                            void change(r, () => garage.withdrawRegistration(r.id))
-                          }
-                        >
-                          Publicatie intrekken
-                        </button>
-                      )}
-                      <a className="btn btn-small btn-quiet" href={garageHref("deelnemers", r.id)}>
-                        Openen
-                      </a>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="table-wrap">
+              <table className="gv-table gv-regs">
+                <thead>
+                  <tr>
+                    <th scope="col">Nummer</th>
+                    <th scope="col">Naam</th>
+                    <th scope="col">Adres</th>
+                    <th scope="col">Verkoopadres</th>
+                    <th scope="col">Wijk</th>
+                    <th scope="col">Ingeschreven</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Publicatie</th>
+                    <th scope="col">Bevestigingsmail</th>
+                    <th scope="col">Op de kaart</th>
+                    <th scope="col">Acties</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((r) => {
+                    const pub = publication(r);
+                    const geo = geoState(r);
+                    const canApprove = (r.status === "nieuw" || r.status === "te_controleren") && r.associationId !== null;
+                    return (
+                      <tr key={r.id} className={r.status === "te_controleren" ? "is-check" : undefined}>
+                        <th scope="row">
+                          <a href={garageHref("deelnemers", r.id)}>{r.reference}</a>
+                          {r.location && <span className="badge badge-ok gv-nr">Nr. {r.location.label}</span>}
+                        </th>
+                        <td>
+                          <strong>
+                            {r.firstName} {r.lastName}
+                          </strong>
+                          <span className="gv-cell-sub muted small">{sourceText(r)}</span>
+                        </td>
+                        <td>{addressOf(r.street, r.houseNumber, r.box)}</td>
+                        <td>
+                          {r.sale ? saleAddress(r) : <span className="muted">zelfde adres</span>}
+                          {r.duplicates.length > 0 && (
+                            <span className="gv-cell-sub gv-warn small" role="note">
+                              Zelfde verkoopadres als {r.duplicates.join(", ")}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {associationName(associations, r.associationId)}
+                          {r.status === "te_controleren" && (
+                            <span className="gv-cell-sub gv-warn small">Te controleren{r.associationReason ? `: ${r.associationReason}` : ""}</span>
+                          )}
+                        </td>
+                        <td className="gv-nowrap">{formatDateTime(r.createdAt)}</td>
+                        <td>
+                          <StatusBadge status={r.status} />
+                        </td>
+                        <td>
+                          <span className={`badge badge-${pub.tone}`}>{pub.text}</span>
+                        </td>
+                        <td>
+                          <MailBadge mail={r.mail} />
+                        </td>
+                        <td>
+                          <span className={`badge badge-${geo.tone}`} title={r.geo.detail ?? undefined}>
+                            {geo.text}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="actions gv-row-actions">
+                            {canApprove && (
+                              <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void change(r, () => garage.saveRegistration(r.id, { status: "goedgekeurd" }))}>
+                                Goedkeuren
+                              </button>
+                            )}
+                            <label className="gv-inline-select">
+                              <span className="sr-only">Status van {r.reference}</span>
+                              <select
+                                value={r.status}
+                                disabled={action.busy}
+                                onChange={(e) => void change(r, () => garage.saveRegistration(r.id, { status: e.target.value as GarageStatus }))}
+                              >
+                                {GARAGE_STATUSES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {STATUS_LABELS[st]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {r.status !== "geannuleerd" && (
+                              <button
+                                type="button"
+                                className="btn btn-small btn-quiet"
+                                disabled={action.busy}
+                                onClick={() => window.confirm(`Inschrijving ${r.reference} annuleren?`) && void change(r, () => garage.cancelRegistration(r.id))}
+                              >
+                                Annuleren
+                              </button>
+                            )}
+                            {r.publish && !r.publicationWithdrawnAt && r.status !== "geannuleerd" && (
+                              <button
+                                type="button"
+                                className="btn btn-small btn-quiet"
+                                disabled={action.busy}
+                                onClick={() =>
+                                  window.confirm("De locatie verdwijnt van de openbare kaart (binnen een minuut) en uit nieuwe flyers. Reeds gedrukte flyers kunnen niet terug. Doorgaan?") &&
+                                  void change(r, () => garage.withdrawRegistration(r.id))
+                                }
+                              >
+                                Publicatie intrekken
+                              </button>
+                            )}
+                            <a className="btn btn-small btn-quiet" href={garageHref("deelnemers", r.id)}>
+                              Fiche
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </>
       )}
@@ -478,8 +537,12 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
             </button>
           </div>
           <ErrorNote>{download.error}</ErrorNote>
+          <button type="button" className="btn btn-small" aria-expanded={listing} onClick={() => setListing((v) => !v)}>
+            Deelnemerslijst (afdrukbaar)
+          </button>
         </div>
       )}
+      {mayExport && listing && <GarageDeelnemerslijst year={year} wijken={exportable} onClose={() => setListing(false)} />}
     </section>
   );
 }

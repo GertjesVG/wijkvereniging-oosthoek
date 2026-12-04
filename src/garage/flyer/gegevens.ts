@@ -22,6 +22,9 @@ export type FlyerEvent = {
   texts: GarageTexts;
   priceText: string | null;
   associations: FlyerAssociation[];
+  // true = ontwerp: de datum is niet bevestigd of het jaar is niet gepland. De flyer toont "ONTWERP – gegevens nog niet
+  // bevestigd" en geeft geen drukklare download. Ontbreekt = bevestigd (de openbare website kent alleen geplande jaren).
+  draft?: boolean;
 };
 
 // GET /api/beheer/garage/evenementen/<jaar>/publieke-dataset: wat de openbare kaart toont of zou tonen. Dezelfde functie
@@ -133,6 +136,12 @@ export function hoursText(start: string | null, end: string | null): string | nu
 // QR-codes van Sinterklaas: https://wijkvereniging-oosthoek.pages.dev/).
 export const WEBSITE_URL = "https://wijkvereniging-oosthoek.pages.dev/";
 export const MAP_URL = `${WEBSITE_URL}#/garageverkoop/kaart`;
+// De QR-code voor inschrijven (op flyers en affiches): de permanente link die altijd naar de inschrijfpagina van het actuele jaar
+// leidt (garage-links.mjs); er staat geen jaartal in, zodat een gedrukte code ook later nog werkt. De QR van de flyer zelf
+// verwijst naar de kaart (MAP_URL).
+export const REGISTRATION_QR_URL = `${WEBSITE_URL}garageverkoop/qr`;
+// Vermelding op elk ontwerp zolang de datum niet bevestigd of het jaar niet gepland is.
+export const DRAFT_TEXT = "ONTWERP – gegevens nog niet bevestigd";
 export const MAP_ATTRIBUTION = "Kaart © OpenStreetMap-bijdragers (ODbL)";
 
 // Voor de bestandsnamen: "garageverkoop-2027-a4.pdf".

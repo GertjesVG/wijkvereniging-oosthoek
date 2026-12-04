@@ -55,7 +55,10 @@ export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
                   <tr key={e.id}>
                     <th scope="row">{e.year}</th>
                     <td>{e.title}</td>
-                    <td>{eventDateText(e)}</td>
+                    <td>
+                      {eventDateText(e)}
+                      {e.eventDate && <span className={`badge badge-${e.dateConfirmed ? "ok" : "warn"} gv-date-badge`}>{e.dateConfirmed ? "bevestigd" : "voorlopig"}</span>}
+                    </td>
                     <td>
                       <span className={`badge badge-${e.status === "gepland" ? "ok" : e.status === "concept" ? "warn" : "muted"}`}>{EVENT_STATUS_LABELS[e.status]}</span>
                     </td>
@@ -83,7 +86,7 @@ export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
         <h2 id="gj-new">Nieuw jaar voorbereiden</h2>
         <p className="muted small">
           Het nieuwe jaar start als Concept. Het neemt de uren, teksten, voorwaarden, nummering en deelnemende wijken over van{" "}
-          {events.length ? `het jaar ervoor` : "de actieve wijken"}. Datum, inschrijvingsperiode en publicatie vul je zelf in. Inschrijvingen en
+          {events.length ? `het jaar ervoor` : "de actieve wijken"}. Datum, inschrijvingsperiode en publicatie vul je zelf in; de datum blijft voorlopig tot de hoofdbeheerder ze bevestigt (pas dan kan het jaar op Gepland en wordt de flyer drukklaar). Inschrijvingen en
           locaties worden nooit overgenomen: deelnemers schrijven zich elk jaar opnieuw in.
         </p>
         {!main && <p className="note">{readOnlyNote}</p>}

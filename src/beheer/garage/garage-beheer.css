@@ -334,6 +334,28 @@
   box-shadow: 0 0 0 4px #dca34199, 0 2px 6px #0c293d80;
   transform: scale(1.12);
 }
+.gv-marker.is-registration {
+  border-style: dashed;
+}
+.gv-marker.is-check {
+  border: 3px solid #e07b00;
+  box-shadow: 0 0 0 2px #fff, 0 2px 6px #0c293d80;
+}
+.gv-legend-dot.is-check {
+  border-color: #e07b00;
+  background: #fff;
+}
+.gv-legend-dot.is-registration {
+  border-style: dashed;
+  border-color: var(--ink);
+  background: #fff;
+}
+.gv-nopos {
+  margin-top: 18px;
+}
+.gv-nopos h3 {
+  margin: 0 0 6px;
+}
 .gv-legend-dot {
   display: inline-block;
   width: 14px;
@@ -389,6 +411,96 @@
 }
 .gv-invite {
   border-color: var(--accent);
+}
+
+/* Overzicht van de inschrijvingen: tabel met de kolommen van het deelnemersoverzicht */
+.gv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.gv-table th,
+.gv-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.gv-table thead th {
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.gv-regs tr.is-check > * {
+  background: #fff6e8;
+}
+.gv-regs .gv-row-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gv-cell-sub {
+  display: block;
+}
+.gv-nowrap {
+  white-space: nowrap;
+}
+.gv-regs .gv-nr {
+  display: inline-block;
+  margin-left: 6px;
+}
+.gv-date-badge {
+  margin-left: 8px;
+}
+.gv-contacts {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.gv-confirm .check {
+  font-weight: 600;
+}
+.gv-listcard {
+  margin-top: 16px;
+}
+.gv-print header {
+  margin-bottom: 10px;
+}
+.gv-draft-mark {
+  display: inline-block;
+  margin: 4px 0;
+  padding: 4px 10px;
+  border: 2px solid #b3261e;
+  color: #b3261e;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.gv-confidential {
+  font-weight: 600;
+}
+.gv-print .gv-ref {
+  display: block;
+}
+@media print {
+  /* Alleen de deelnemerslijst op papier; de rest van het beheer blijft weg. */
+  body * {
+    visibility: hidden;
+  }
+  .gv-print,
+  .gv-print * {
+    visibility: visible;
+  }
+  .gv-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    background: #fff;
+    color: #000;
+  }
+  .gv-print-table {
+    font-size: 9pt;
+  }
+  .gv-print-table tr {
+    break-inside: avoid;
+  }
 }
 
 @media (max-width: 960px) {

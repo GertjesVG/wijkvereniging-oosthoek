@@ -51,14 +51,20 @@ const result = (street, number, lat, lon) => ({
 const fakeGeo = createServer((req, res) => {
   const q = new URL(req.url, "http://x").searchParams.get("q") ?? "";
   geoCalls.push(q);
-  // Alleen Zandstraat 12 en Stadionlaan 3 zijn exact bekend; Steenovensstraat 47 geeft alleen een buur terug.
-  const list = q.startsWith("Zandstraat 12,")
-    ? [result("Zandstraat", "12", 51.3301, 4.8702)]
-    : q.startsWith("Stadionlaan 3,")
-      ? [result("Stadionlaan", "3", 51.3151, 4.8302)]
-      : q.startsWith("Steenovensstraat 47,")
-        ? [result("Steenovensstraat", "49", 51.33, 4.88)]
-        : [];
+  // Alleen deze adressen zijn exact bekend (de inschrijving controleert het huisnummer bij het register); Steenovensstraat 47
+  // geeft alleen een buur terug, alle andere adressen bestaan niet.
+  const known = {
+    "Zandstraat 12": [51.3301, 4.8702],
+    "Stadionlaan 3": [51.3151, 4.8302],
+    "Opstal 7": [51.3354, 4.8605],
+    "Brugstraat 50": [51.3253, 4.8504],
+  };
+  const hit = Object.keys(known).find((a) => q.startsWith(`${a},`));
+  const list = hit
+    ? [result(hit.slice(0, hit.lastIndexOf(" ")), hit.slice(hit.lastIndexOf(" ") + 1), known[hit][0], known[hit][1])]
+    : q.startsWith("Steenovensstraat 47,")
+      ? [result("Steenovensstraat", "49", 51.33, 4.88)]
+      : [];
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify({ LocationResult: list }));
 });
@@ -206,6 +212,7 @@ try {
     const period = { opensAt: toBrusselsInput(new Date(Date.now() - 86400_000).toISOString()), closesAt: toBrusselsInput(new Date(Date.now() + 30 * 86400_000).toISOString()) };
     const res = await g("main", "PATCH", "/evenementen/2027", {
       eventDate: "2027-05-02",
+      dateConfirmed: true,
       startTime: "09:00",
       endTime: "16:00",
       period,
@@ -270,7 +277,8 @@ try {
     for (const who of ["hemelrijk", "lezer"]) assert.deepEqual({ ...answers[who], generatedAt: 0 }, { ...main, generatedAt: 0 }, `${who} ziet dezelfde dataset`);
     for (const l of main.locations) assert.deepEqual(Object.keys(l).sort(), ALLOWED);
     assert.deepEqual(Object.keys(main).sort(), ["event", "flyerPublished", "generatedAt", "locations", "published"]);
-    assert.deepEqual(Object.keys(main.event).sort(), ["associations", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+    assert.deepEqual(Object.keys(main.event).sort(), ["associations", "draft", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+    assert.equal(main.event.draft, false, "datum bevestigd en jaar gepland: geen ontwerp");
     assert.deepEqual([main.event.year, main.event.eventDate], [2027, "2027-05-02"]);
     // Geen persoonsgegevens, geen inschrijvingsnummers, geen interne id's, ook niet voor de alleen-lezen gebruiker.
     for (const who of ["main", "lezer"]) {
