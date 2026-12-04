@@ -30,6 +30,7 @@ import {
   sampleValues,
 } from "../src/communicatie/garage.ts";
 import { KINDS, approvalProblem, cleanContent, plainText } from "../src/communicatie/inhoud.ts";
+import { toBrusselsInput } from "../src/inschrijving/periode.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -642,6 +643,150 @@ test("testmail van een verbinding: alleen via die wijk; de systeemmail staat in 
   assert.ok((await who("legacy").raw("GET", "communicatie/evenementen")).data.every((e) => !e.id.startsWith("mailverbinding-")));
   assert.equal((await who("legacy").raw("POST", "communicatie/nieuwsbrieven", { eventId: "mailverbinding-hemelrijk", kind: "mededeling" })).status, 400);
   assert.deepEqual((await who("hemelrijk").get(`nieuwsbrieven?evenement=${EVENT}`)).data, []);
+});
+
+test("deelnemer zonder wijk: een bericht aan die ene deelnemer vertrekt nooit via Oosthoek, ook niet als de wijk na het plannen gewist werd (review A2)", async () => {
+  const { sqlite, env, users, reg } = setup();
+  const loose = reg(null, "te_controleren");
+  const h1 = reg("hemelrijk");
+  const who = await as(env, users);
+  assert.equal((await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "annulering", registrationId: loose.id })).status, 403, "alleen de hoofdbeheerder");
+  const single = await who("hoofd").post("nieuwsbrieven", { eventId: EVENT, template: "annulering", registrationId: loose.id });
+  assert.equal(single.status, 201, JSON.stringify(single.data));
+  const seen = (await who("hoofd").get(`nieuwsbrieven/${single.data.id}/ontvangers`)).data;
+  assert.deepEqual([seen.sendable, seen.noWijk], [0, 1]);
+  assert.deepEqual(seen.rows.map((r) => [r.email, r.state, r.sender]), [[loose.email, "geen_wijk", null]], "wacht op controle, geen afzender");
+  const approved = await who("hoofd").post(`nieuwsbrieven/${single.data.id}/goedkeuren`, { version: single.data.version });
+  assert.equal(approved.status, 200, JSON.stringify(approved.data));
+  const sent = await who("hoofd").post(`nieuwsbrieven/${single.data.id}/versturen`, { version: approved.data.version, idempotencyKey: randomUUID() });
+  assert.equal(sent.status, 409, "niets te versturen zolang de wijk niet gekend is");
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "nooit via Oosthoek");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), []);
+
+  // Gepland met een wijk; daarna wordt de wijk leeggemaakt (adres bleek fout). Bij de start: geen afzender, overgeslagen.
+  const planned = (await who("hoofd").post("nieuwsbrieven", { eventId: EVENT, template: "wijziging", registrationId: h1.id })).data;
+  const ok = await who("hoofd").post(`nieuwsbrieven/${planned.id}/goedkeuren`, { version: planned.version });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  const plan = await who("hoofd").post(`nieuwsbrieven/${planned.id}/plannen`, { version: ok.data.version, at: toBrusselsInput(new Date(Date.now() + 3600_000).toISOString()) });
+  assert.equal(plan.status, 200, JSON.stringify(plan.data));
+  sqlite.prepare("UPDATE garage_registrations SET association_id = NULL, status = 'te_controleren' WHERE id = ?").run(h1.id);
+  sqlite.prepare("UPDATE comm_newsletters SET scheduled_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), planned.id);
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "nooit via Oosthoek als vervangende afzender");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "en ook niet meer via de vroegere wijk");
+  // De mail hoort bij de wijk van het moment van aanmaken: zonder die wijk valt de deelnemer buiten de verzending,
+  // en de historiek zegt dat er niemand was.
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_recipients r JOIN comm_sends s ON s.id = r.send_id WHERE s.newsletter_id = ?").get(planned.id).n, 0);
+  assert.ok(sqlite.prepare("SELECT 1 FROM comm_log WHERE newsletter_id = ? AND action = 'geplande verzending gestart' AND detail LIKE '%0 ontvanger(s)'").get(planned.id));
+});
+
+test("historiek per deelnemer: hetzelfde adres in twee wijken toont alleen de mails van de eigen wijk", async () => {
+  const { env, users, reg } = setup();
+  const h1 = reg("hemelrijk");
+  const o1 = reg("oosthoek", "nieuw", undefined, h1.email);
+  const h2 = reg("hemelrijk", "goedgekeurd", undefined, h1.email); // tweede inschrijving, zelfde adres, zelfde wijk
+  const who = await as(env, users);
+  const history = async (user, id) => (await who(user).get(`deelnemers/${id}/historiek`)).data.messages.map((m) => m.newsletterId);
+  const oost = (await who("oosthoek").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "oosthoek" })).data;
+  assert.equal((await approveAndSend(who("oosthoek"), oost.id)).status, 200);
+  assert.deepEqual(await history("hemelrijk", h1.id), [], "geen mails van Oosthoek bij Hemelrijk");
+  assert.deepEqual(await history("oosthoek", o1.id), [oost.id]);
+  const hem = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "hemelrijk" })).data;
+  assert.equal((await approveAndSend(who("hemelrijk"), hem.id)).status, 200);
+  assert.deepEqual(await history("hemelrijk", h1.id), [hem.id]);
+  assert.deepEqual(await history("hemelrijk", h2.id), [hem.id], "één samengevoegde mail per adres en wijk: bij elke inschrijving van die wijk");
+  assert.deepEqual(await history("oosthoek", o1.id), [oost.id]);
+  assert.deepEqual(await history("hoofd", h1.id), [hem.id], "ook voor de hoofdbeheerder: per inschrijving alleen de eigen wijk");
+});
+
+test("groottecontrole bij goedkeuren telt het logo van de afzendende wijk (tot 1 MB), niet alleen het kleine Oosthoek-logo", async () => {
+  const { sqlite, env, users } = setup();
+  let logoSize = 1_000_000;
+  env.MEDIA = { getWithMetadata: async () => ({ value: new Blob([new Uint8Array([1])]).stream(), metadata: { type: "image/png", size: logoSize } }) };
+  sqlite.exec("UPDATE associations SET logo_key = 'garage/logo/hemelrijk/test' WHERE id = 'hemelrijk'");
+  const who = await as(env, users);
+  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "hemelrijk" })).data;
+  // Twee grote foto's (samen 3 MB): met het Oosthoek-logo onder de 5 MB, met een wijklogo van 1 MB erover.
+  const ids = [1, 2].map((n) =>
+    Number(
+      sqlite
+        .prepare(
+          `INSERT INTO comm_images (event_id, year, newsletter_id, original_key, original_type, original_bytes, original_sha256, mail_key, mail_type,
+             mail_bytes, mail_sha256, width, height, created_at)
+           VALUES (?, 2027, ?, ?, 'image/jpeg', 1500000, 'x', ?, 'image/jpeg', 1500000, 'x', 1200, 800, '2027-01-01T00:00:00.000Z')`,
+        )
+        .run(EVENT, mail.id, `origineel-groot-${n}`, `nieuwsbrief-groot-${n}-mail.jpg`).lastInsertRowid,
+    ),
+  );
+  const content = { ...mail.content, images: ids.map((id) => ({ id, caption: "", alt: "Foto van de garageverkoop" })) };
+  sqlite.prepare("UPDATE comm_newsletters SET content = ? WHERE id = ?").run(JSON.stringify(content), mail.id);
+  const tooBig = await who("hemelrijk").post(`nieuwsbrieven/${mail.id}/goedkeuren`, { version: mail.version });
+  assert.equal(tooBig.status, 400, JSON.stringify(tooBig.data));
+  assert.match(tooBig.data.message, /te groot/);
+  logoSize = 20_000;
+  assert.equal((await who("hemelrijk").post(`nieuwsbrieven/${mail.id}/goedkeuren`, { version: mail.version })).status, 200, "klein wijklogo: past");
+});
+
+test("opmaak mislukt (database of logo-opslag hapert): niets verloren, nooit onzeker; volgende ronde vertrekken de berichten (review A4)", async (t) => {
+  const { sqlite, env, users, reg } = setup();
+  const h1 = reg("hemelrijk");
+  const h2 = reg("hemelrijk", "goedgekeurd");
+  const who = await as(env, users);
+  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "hemelrijk" })).data;
+  assert.equal((await approveAndSend(who("hemelrijk"), mail.id)).status, 200);
+  const errors = t.mock.method(console, "error", () => {});
+  // De database hapert alleen tijdens de opmaak (die leest de verzendactie op), dus ná het claimen.
+  const db = env.DB;
+  let broken = true;
+  env.DB = {
+    ...db,
+    prepare: (sql) => {
+      if (!broken || sql !== "SELECT * FROM comm_sends WHERE id = ?1") return db.prepare(sql);
+      const fail = async () => {
+        throw new Error("D1 hapert (test)");
+      };
+      return { bind: () => ({ first: fail, all: fail, run: fail }) };
+    },
+  };
+  const rows = () =>
+    sqlite
+      .prepare("SELECT r.status, r.attempts, r.generation, r.lease_until FROM comm_recipients r JOIN comm_sends s ON s.id = r.send_id WHERE s.newsletter_id = ? ORDER BY r.id")
+      .all(mail.id)
+      .map((r) => [r.status, r.attempts, r.generation, r.lease_until]);
+  const before = rows();
+  assert.deepEqual(before.map((r) => r[0]), ["wachtend", "wachtend"]);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "niets aan het script meegegeven");
+  assert.equal(errors.mock.callCount(), 1, "de fout wordt gelogd");
+  assert.deepEqual(rows(), before, "terug naar wachtend: zelfde poging, geen lease, dus nooit onzeker");
+  broken = false;
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(jobs.map((j) => j.to), [h1.email, h2.email], "volgende ronde: gewoon verstuurd");
+  assert.deepEqual(jobs.map((j) => j.generation), before.map((r) => r[2]), "dezelfde poging (zelfde verzendsleutel)");
+  assert.equal(await reportNewsletters(env, okAll(jobs), HEMELRIJK), 2);
+
+  // Logo van de wijk: met werkende opslag in de mail; hapert de opslag, dan vertrekt de mail zonder logo.
+  sqlite.exec("UPDATE associations SET logo_key = 'garageverkoop-logo-hemelrijk.png' WHERE id = 'hemelrijk'");
+  let storeDown = false;
+  env.MEDIA = {
+    getWithMetadata: async () => {
+      if (storeDown) throw new Error("opslag hapert (test)");
+      return { value: new Blob([new Uint8Array([1, 2, 3])]).stream(), metadata: { type: "image/png", size: 3 } };
+    },
+  };
+  const second = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "herinnering", associationId: "hemelrijk" })).data;
+  const testJob = async () => {
+    assert.equal((await who("hemelrijk").post(`nieuwsbrieven/${second.id}/test`, { version: second.version })).status, 200);
+    const [job, ...rest] = await claimNewsletters(env, 50, HEMELRIJK);
+    assert.equal(rest.length, 0);
+    await reportNewsletters(env, okAll([job]), HEMELRIJK);
+    return job;
+  };
+  const withLogo = await testJob();
+  assert.ok(withLogo.images.some((i) => i.cid === "logo-hemelrijk"), JSON.stringify(withLogo.images));
+  storeDown = true;
+  const withoutLogo = await testJob();
+  assert.equal(withoutLogo.to, users.hemelrijk.email, "de mail vertrekt toch");
+  assert.ok(!withoutLogo.images.some((i) => i.cid === "logo-hemelrijk"), "zonder logo");
+  assert.equal(errors.mock.callCount(), 1, "geen opmaakfout");
 });
 
 test("zonder migratie 0024: alles centraal zoals vroeger, geen automatische bevestigingen, geen wijksleutels", async () => {

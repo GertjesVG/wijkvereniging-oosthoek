@@ -576,6 +576,19 @@ async function associationInfo(db: D1Database): Promise<Map<string, AssociationI
   }
 }
 
+// Grootste logo van de wijken waarmee een Garageverkoopmail vertrekt (een wijklogo mag tot 1 MB zijn, het Oosthoek-logo
+// is klein en zit al in de opmaak). 0 zonder migratie 0024 of zonder wijklogo.
+async function senderLogoBytes(env: CommEnv, db: D1Database, scope: ScopeRow) {
+  if (!(await loadConnections(db))) return 0;
+  const associations = await associationInfo(db);
+  let max = 0;
+  for (const id of await sendersOf(db, scope, true)) {
+    const a = id && id !== CENTRAL ? associations.get(id) : undefined;
+    if (a) max = Math.max(max, (await mailLogo(env, a))?.bytes ?? 0);
+  }
+  return max;
+}
+
 // Het logo van een andere wijk in de mail: alleen PNG of JPEG (WebP toont niet in elk mailprogramma), openbaar via
 // /api/garageverkoop/logo/<wijk> (zonder ?v=, zodat het script het pad aanvaardt). Geen of ander logo: geen logo.
 async function mailLogo(env: CommEnv, a: AssociationInfo): Promise<MailLogo | null> {
@@ -1045,7 +1058,9 @@ async function patchNewsletter(db: D1Database, row: NewsletterRow, body: Record<
   return null;
 }
 
-async function approve(db: D1Database, row: NewsletterRow, body: Record<string, unknown>) {
+// logoBytes = het grootste wijklogo waarmee de mail vertrekt (Garageverkoop, zie senderLogoBytes); de groottecontrole
+// telt dat in plaats van het kleinere Oosthoek-logo.
+async function approve(db: D1Database, row: NewsletterRow, body: Record<string, unknown>, logoBytes = 0) {
   if (body.version !== row.version) return conflict();
   const blocked = locked(row);
   if (blocked) return blocked;
@@ -1060,7 +1075,7 @@ async function approve(db: D1Database, row: NewsletterRow, body: Record<string, 
     eventLabel: await eventTitle(db, row.event_id),
     images: Object.fromEntries(images.map((i) => [i.id, infoOf(i)])),
   });
-  const size = messageBytes(rendered, rendered.inline.map((i) => i.bytes));
+  const size = messageBytes(rendered, rendered.inline.map((i) => (i.kind === "logo" ? Math.max(i.bytes, logoBytes) : i.bytes)));
   if (size > SIZE_LIMIT)
     return fail(400, "VALIDATIE", `De mail is te groot (${(size / 1024 / 1024).toFixed(1)} MB; hoogstens 5 MB). Gebruik minder of kleinere afbeeldingen.`);
   const hash = await contentHash(content);
@@ -2008,6 +2023,9 @@ async function participantHistory(db: D1Database, actor: Actor, id: number): Pro
   if (!reg) return fail(404, "NIET_GEVONDEN", "Onbekende inschrijving.");
   if (!mayUseEvent(actor, reg.event_id) || !(await readerOf(db, actor))(reg.association_id)) return DENIED();
   const email = normalizeEmail(reg.email);
+  // Met migratie 0024: alleen berichten van de eigen wijk of over deze inschrijving. Iemand die met hetzelfde adres ook in
+  // een andere wijk inschreef, toont hier nooit de mails van die andere wijk. Oudere berichten (zonder inschrijving) blijven.
+  const perWijk = (await loadConnections(db)) !== null;
   const rows =
     reg.erased_at || email === "[gewist]" || !email
       ? []
@@ -2019,9 +2037,10 @@ async function participantHistory(db: D1Database, actor: Actor, id: number): Pro
                FROM comm_recipients r JOIN comm_sends s ON s.id = r.send_id JOIN comm_newsletters n ON n.id = s.newsletter_id
                  JOIN comm_garage g ON g.newsletter_id = n.id
                WHERE s.kind = 'definitief' AND g.event_id = ?1 AND r.email = ?2
+                 ${perWijk ? "AND (r.registration_id = ?3 OR r.sender = ?4 OR r.registration_id IS NULL)" : ""}
                ORDER BY s.created_at DESC, r.id DESC LIMIT 100`,
             )
-            .bind(reg.event_id, email)
+            .bind(reg.event_id, email, ...(perWijk ? [reg.id, reg.association_id] : []))
             .all<Record<string, unknown>>()
         ).results;
   return {
@@ -2591,7 +2610,7 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
         }
         case "goedkeuren":
           if (await foreignImage(db, actor, contentOf(row))) return fail(400, "VALIDATIE", "Een afbeelding in deze mail hoort niet bij jouw Garageverkoopmails.");
-          return (await approve(db, row, body)) ?? (await fresh());
+          return (await approve(db, row, body, await senderLogoBytes(env, db, scope))) ?? (await fresh());
         case "test": {
           const to = await garageTestRecipients(db, actor, body.to);
           if (to instanceof Response) return to;
