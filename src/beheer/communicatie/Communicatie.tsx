@@ -62,7 +62,7 @@ export default function Communicatie({ me, view, eventId }: { me: AdminMe; view:
             <p className="muted small">
               {view === "instellingen"
                 ? "Geldt voor alle evenementen: testmails gaan alleen naar deze adressen, afgemelde adressen krijgen geen evenementmails meer."
-                : `Eén plek voor alle mails en nieuwsbrieven. Kies het evenement: dat bepaalt wie de ontvangers zijn. Eerst een testmail, dan goedkeuren en versturen of plannen. Afzender: ${SENDER.address}.`}
+                : `Eén plek voor alle mails en nieuwsbrieven. Kies het evenement: dat bepaalt wie de ontvangers zijn. Eerst een testmail, dan goedkeuren en versturen of plannen. Afzender: ${SENDER.address} (bij de Garageverkoop verstuurt elke wijk vanuit haar eigen adres).`}
             </p>
           </div>
           {view !== "instellingen" && contexts && contexts.length > 0 && selected && (

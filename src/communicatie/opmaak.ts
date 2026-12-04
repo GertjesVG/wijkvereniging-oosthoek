@@ -39,6 +39,38 @@ export const LOGO = {
 export type ImageInfo = { width: number; height: number; type: string; bytes: number };
 export type InlineImage = { cid: string; kind: "logo" | "image"; imageId?: number; name: string; type: string; bytes: number };
 
+// Wie de mail verstuurt (kop, logo, voettekst en handtekening). Zonder brand: VZW Wijkvereniging Oosthoek, zoals altijd.
+// Een andere wijk (Garageverkoop, server/mailverbinding.ts) heeft haar eigen naam, logo (of geen), contact en handtekening;
+// de Facebookknop van Oosthoek staat dan nooit in haar mail.
+export type MailLogo = { cid: string; path: string; name: string; type: string; bytes: number; width?: number; height?: number };
+export type MailBrand = {
+  name: string;
+  tagline: string;
+  logo: MailLogo | null;
+  logoAlt: string;
+  footerName: string;
+  footerLines: string[];
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  signature: string | null;
+  facebook: boolean;
+};
+
+export const OOSTHOEK_BRAND: MailBrand = {
+  name: "Oosthoek",
+  tagline: "VZW WIJKVERENIGING · BEERSE",
+  logo: LOGO,
+  logoAlt: "Logo van VZW Wijkvereniging Oosthoek",
+  footerName: event.organisation.name,
+  footerLines: [`Zetel: ${event.organisation.address}`, `Ondernemingsnummer: ${event.organisation.enterprise} · ${event.organisation.register}`],
+  email: event.organisation.email,
+  phone: null,
+  website: null,
+  signature: null,
+  facebook: true,
+};
+
 export type RenderOptions = {
   mode: "mail" | "voorbeeld";
   // Bv. "Sinterklaas in Oosthoek 2026": kleine kop boven de titel en de reden onderaan.
@@ -47,6 +79,11 @@ export type RenderOptions = {
   // Alleen in de voorvertoning: waar de browser de afbeeldingen en het logo ophaalt.
   imageUrl?: (id: number) => string;
   logoUrl?: string;
+  brand?: MailBrand;
+  // De websiteknop (standaard "Bezoek onze website" naar de wijkwebsite).
+  website?: { label: string; url: string };
+  // Bericht over de eigen inschrijving (geen nieuwsbrief): geen afmeldregel, want het komt ook bij een afmelding.
+  transactional?: boolean;
 };
 
 export type Rendered = {
@@ -98,8 +135,13 @@ export function button(label: string, href: string, color: string) {
 
 export function renderNewsletter(content: NewsletterContent, options: RenderOptions): Rendered {
   const mail = options.mode === "mail";
-  const inline: InlineImage[] = [{ cid: LOGO.cid, kind: "logo", name: LOGO.name, type: LOGO.type, bytes: LOGO.bytes }];
-  const logoSrc = mail ? `cid:${LOGO.cid}` : (options.logoUrl ?? LOGO.path);
+  const brand = options.brand ?? OOSTHOEK_BRAND;
+  const logo = brand.logo;
+  const inline: InlineImage[] = logo ? [{ cid: logo.cid, kind: "logo", name: logo.name, type: logo.type, bytes: logo.bytes }] : [];
+  const logoSrc = logo ? (mail ? `cid:${logo.cid}` : (options.logoUrl ?? logo.path)) : "";
+  const website = options.website ?? { label: "Bezoek onze website", url: WEBSITE_URL };
+  const facebook = content.buttons.facebook && brand.facebook;
+  const signature = (brand.signature ?? "").trim();
   const missing: number[] = [];
   const images = content.images.filter((img) => {
     if (options.images[img.id]) return true;
@@ -134,16 +176,19 @@ export function renderNewsletter(content: NewsletterContent, options: RenderOpti
   const blocks = content.blocks.filter(hasText);
   const outlook = content.outlook.title || content.outlook.blocks.some(hasText);
   const closing = content.closing.filter(hasText);
-  const org = event.organisation;
   const bodyStyle = `font-family:${SANS};font-size:16px;line-height:26px;color:${C.ink};`;
+  // Logo: het Oosthoeklogo met vaste maat; een ander logo 56 px breed met de eigen verhouding (of de breedte alleen).
+  const logoHeight = logo?.width && logo.height ? Math.max(1, Math.round((56 * logo.height) / logo.width)) : logo === LOGO ? 61 : null;
+  const logoCell = logo
+    ? `<td width="56" valign="middle"><img src="${escapeHtml(logoSrc)}" width="56"${logoHeight ? ` height="${logoHeight}"` : ""} alt="${escapeHtml(brand.logoAlt)}" style="display:block;border:0;width:56px;height:${logoHeight ? `${logoHeight}px` : "auto"};"></td>\n<td valign="middle" style="padding-left:12px;font-family:${SANS};color:${C.dark};">`
+    : `<td valign="middle" style="font-family:${SANS};color:${C.dark};">`;
 
   const rows: string[] = [];
   // Kopstrook en logo.
   rows.push(
     `<tr><td><table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"><tr><td width="50%" height="6" bgcolor="${C.green}" style="font-size:0;line-height:0;background-color:${C.green};">&nbsp;</td><td width="50%" height="6" bgcolor="${C.yellow}" style="font-size:0;line-height:0;background-color:${C.yellow};">&nbsp;</td></tr></table></td></tr>`,
     `<tr><td class="pad" style="padding:22px 40px 20px 40px;border-bottom:1px solid ${C.line};">
-<table role="presentation" border="0" cellspacing="0" cellpadding="0"><tr><td width="56" valign="middle"><img src="${escapeHtml(logoSrc)}" width="56" height="61" alt="Logo van VZW Wijkvereniging Oosthoek" style="display:block;border:0;width:56px;height:61px;"></td>
-<td valign="middle" style="padding-left:12px;font-family:${SANS};color:${C.dark};"><span style="font-family:${SERIF};font-size:26px;line-height:30px;font-weight:bold;color:${C.dark};">Oosthoek</span><br><span style="font-size:11px;line-height:16px;letter-spacing:1.4px;color:${C.muted};">VZW WIJKVERENIGING &middot; BEERSE</span></td></tr></table>
+<table role="presentation" border="0" cellspacing="0" cellpadding="0"><tr>${logoCell}<span style="font-family:${SERIF};font-size:26px;line-height:30px;font-weight:bold;color:${C.dark};">${escapeHtml(brand.name)}</span>${brand.tagline ? `<br><span style="font-size:11px;line-height:16px;letter-spacing:1.4px;color:${C.muted};">${escapeHtml(brand.tagline)}</span>` : ""}</td></tr></table>
 </td></tr>`,
   );
   // Titel.
@@ -175,23 +220,36 @@ ${paragraphs(content.outlook.blocks, "")}
 </td></tr></table></td></tr>`,
     );
   // Knoppen.
-  if (content.buttons.facebook) rows.push(button("Volg ons op Facebook", FACEBOOK_URL, C.blue));
-  if (content.buttons.website) rows.push(button("Bezoek onze website", WEBSITE_URL, C.green));
-  // Groet.
-  if (closing.length)
+  if (facebook) rows.push(button("Volg ons op Facebook", FACEBOOK_URL, C.blue));
+  if (content.buttons.website) rows.push(button(website.label, website.url, C.green));
+  // Groet en handtekening van de afzender.
+  if (closing.length || signature)
     rows.push(
-      `<tr><td class="pad" style="padding:20px 40px 32px 40px;font-family:${SANS};font-size:16px;line-height:25px;color:${C.ink};"><p style="margin:0;">${closing
-        .map((line) => richHtml(line, C.green))
-        .join("<br>")}</p></td></tr>`,
+      `<tr><td class="pad" style="padding:20px 40px 32px 40px;font-family:${SANS};font-size:16px;line-height:25px;color:${C.ink};">${
+        closing.length ? `<p style="margin:0;">${closing.map((line) => richHtml(line, C.green)).join("<br>")}</p>` : ""
+      }${signature ? `<p style="margin:${closing.length ? 16 : 0}px 0 0 0;">${textHtml(signature)}</p>` : ""}</td></tr>`,
     );
-  // Voettekst met de verplichte verenigingsgegevens (src/content/event.ts) en de afmeldregel.
+  // Voettekst met de verenigingsgegevens van de afzender (Oosthoek: src/content/event.ts) en, bij een nieuwsbrief, de
+  // afmeldregel.
+  const contact = [
+    ...brand.footerLines.map(escapeHtml),
+    ...(brand.email ? [`<a href="mailto:${escapeHtml(brand.email)}" style="color:#ffffff;text-decoration:underline;">${escapeHtml(brand.email)}</a>`] : []),
+    ...(brand.phone ? [`Telefoon: ${escapeHtml(brand.phone)}`] : []),
+    ...(brand.website && /^https:\/\//.test(brand.website)
+      ? [`<a href="${escapeHtml(brand.website)}" target="_blank" style="color:#ffffff;text-decoration:underline;">${escapeHtml(brand.website)}</a>`]
+      : []),
+  ];
   rows.push(
     spacer(5, C.yellow),
     `<tr><td class="pad" bgcolor="${C.dark}" style="padding:22px 40px 24px 40px;background-color:${C.dark};font-family:${SANS};font-size:13px;line-height:20px;color:#e6ece4;">
-<p style="margin:0 0 6px 0;font-weight:bold;color:#ffffff;">${escapeHtml(org.name)}</p>
-<p style="margin:0 0 10px 0;">Zetel: ${escapeHtml(org.address)}<br>Ondernemingsnummer: ${escapeHtml(org.enterprise)} &middot; ${escapeHtml(org.register)}<br><a href="mailto:${escapeHtml(org.email)}" style="color:#ffffff;text-decoration:underline;">${escapeHtml(org.email)}</a></p>
-<p style="margin:0 0 10px 0;">Je ontvangt dit bericht omdat je ingeschreven was voor ${escapeHtml(options.eventLabel)}.</p>
-<p style="margin:0;">Liever geen berichten meer over onze evenementen? Antwoord op deze mail met &lsquo;afmelden&rsquo;.</p>
+<p style="margin:0 0 6px 0;font-weight:bold;color:#ffffff;">${escapeHtml(brand.footerName)}</p>
+${contact.length ? `<p style="margin:0 0 10px 0;">${contact.join("<br>")}</p>` : ""}
+${
+  options.transactional
+    ? `<p style="margin:0;">Je ontvangt dit bericht over je inschrijving voor ${escapeHtml(options.eventLabel)}.</p>`
+    : `<p style="margin:0 0 10px 0;">Je ontvangt dit bericht omdat je ingeschreven was voor ${escapeHtml(options.eventLabel)}.</p>
+<p style="margin:0;">Liever geen berichten meer over onze evenementen? Antwoord op deze mail met &lsquo;afmelden&rsquo;.</p>`
+}
 </td></tr>`,
   );
 
@@ -233,19 +291,25 @@ ${rows.join("\n")}
     for (const b of content.outlook.blocks.filter(hasText)) lines.push(richText(b));
     lines.push("");
   }
-  if (content.buttons.facebook) lines.push(`Volg ons op Facebook: ${FACEBOOK_URL}`);
-  if (content.buttons.website) lines.push(`Bezoek onze website: ${WEBSITE_URL}`);
-  if (content.buttons.facebook || content.buttons.website) lines.push("");
+  if (facebook) lines.push(`Volg ons op Facebook: ${FACEBOOK_URL}`);
+  if (content.buttons.website) lines.push(`${website.label}: ${website.url}`);
+  if (facebook || content.buttons.website) lines.push("");
   if (closing.length) lines.push(...closing.map(richText), "");
+  if (signature) lines.push(signature, "");
   lines.push(
     "--",
-    org.name,
-    `Zetel: ${org.address}`,
-    `Ondernemingsnummer: ${org.enterprise} · ${org.register}`,
-    org.email,
+    brand.footerName,
+    ...brand.footerLines,
+    ...(brand.email ? [brand.email] : []),
+    ...(brand.phone ? [`Telefoon: ${brand.phone}`] : []),
+    ...(brand.website && /^https:\/\//.test(brand.website) ? [brand.website] : []),
     "",
-    `Je ontvangt dit bericht omdat je ingeschreven was voor ${options.eventLabel}.`,
-    "Liever geen berichten meer over onze evenementen? Antwoord op deze mail met 'afmelden'.",
+    ...(options.transactional
+      ? [`Je ontvangt dit bericht over je inschrijving voor ${options.eventLabel}.`]
+      : [
+          `Je ontvangt dit bericht omdat je ingeschreven was voor ${options.eventLabel}.`,
+          "Liever geen berichten meer over onze evenementen? Antwoord op deze mail met 'afmelden'.",
+        ]),
     "",
   );
 

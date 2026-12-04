@@ -1,6 +1,7 @@
 // Het Apps Script meldt hier per opgehaalde mail of verzenden lukte (zie server/mail.ts).
-import { bearerMatches, fail, json, readJson, type Env } from "../../../server/basis.ts";
+import { fail, json, readJson, type Env } from "../../../server/basis.ts";
 import { MAX_PER_CLAIM, reportMail, type MailResult } from "../../../server/mail.ts";
+import { scriptCaller } from "../../../server/mailverbinding.ts";
 
 function toResult(value: unknown): MailResult | null {
   const v = (value ?? {}) as Record<string, unknown>;
@@ -14,13 +15,14 @@ function toResult(value: unknown): MailResult | null {
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
-  if (!env.DB || !env.MAIL_API_TOKEN || env.MAIL_API_TOKEN.length < 32)
-    return fail(503, "NIET_GECONFIGUREERD", "Mailkoppeling niet ingesteld.");
-  if (!(await bearerMatches(request, env.MAIL_API_TOKEN))) return fail(403, "VERBODEN", "Verzoek geweigerd.");
+  const caller = await scriptCaller(request, env);
+  if (caller instanceof Response) return caller;
   const body = await readJson(request);
   const list = Array.isArray(body?.results) ? body.results : null;
   const results = list?.map(toResult);
   if (!results || results.length > MAX_PER_CLAIM || results.some((r) => r === null))
     return fail(400, "VALIDATIE", "Ongeldige resultaten.");
+  // Alleen de centrale verbinding verstuurt Sinterklaasbevestigingen: een wijksleutel verandert hier niets.
+  if (!caller.central) return json({ updated: 0 });
   return json({ updated: await reportMail(env, results as MailResult[]) });
 };

@@ -1,29 +1,49 @@
 /**
  * Oosthoek — Automatische bevestigingsmails (en evenementmails)
- * Google Apps Script-project van vzwoosthoek@gmail.com. Deze code vervangt de inhoud van Code.gs in het BESTAANDE project;
- * maak geen tweede project. Het script haalt elke 5 minuten de wachtende mails op bij de website
- * (Cloudflare, server/mail.ts en server/communicatie.ts), verstuurt ze met MailApp vanaf het verenigingsaccount en meldt
- * het resultaat terug. Het script heeft geen webapp en neemt zelf geen verzoeken aan: het kan dus niet als open
- * mailrelais misbruikt worden.
+ * Google Apps Script-project. Dezelfde code draait in het BESTAANDE project van vzwoosthoek@gmail.com (de centrale
+ * verbinding) en, als een andere wijk zelf wil versturen, in een eigen project van die wijk (Garageverkoop, december 2026).
+ * Het script haalt elke 5 minuten de wachtende mails op bij de website (Cloudflare, server/mail.ts en
+ * server/communicatie.ts), verstuurt ze met MailApp vanaf het eigen account en meldt het resultaat terug. Elke verbinding
+ * krijgt uitsluitend haar eigen berichten: Oosthoek de Sinterklaasmails en de Garageverkoopmails van Oosthoek, een andere
+ * wijk alleen de Garageverkoopmails van die wijk. Het script heeft geen webapp en neemt zelf geen verzoeken aan: het kan
+ * dus niet als open mailrelais misbruikt worden.
  *
- * WAT GERT DOET BIJ EEN NIEUWE VERSIE VAN DEZE CODE (evenementmails, november 2026):
+ * WAT GERT DOET BIJ EEN NIEUWE VERSIE VAN DEZE CODE (Oosthoek, vzwoosthoek@gmail.com) — niet dringend: de website werkt
+ * ook met de vorige versie; deze versie meldt daarnaast het dagquotum en het account in Garageverkoop › E-mailverbindingen:
  *   1. Open script.google.com met vzwoosthoek@gmail.com en open het bestaande project.
  *   2. Vervang de volledige inhoud van Code.gs door deze code en klik op Opslaan.
- *   3. Kies bovenaan de functie verwerkWachtrij en klik één keer op Uitvoeren. Vraagt Google om toestemming, dan is
- *      het dezelfde toestemming als voordien (mail versturen als jezelf, externe verbinding); bevestig die.
+ *   3. Kies bovenaan de functie verwerkWachtrij en klik één keer op Uitvoeren. Google vraagt mogelijk één extra
+ *      toestemming (het e-mailadres van het account zien, om het in het beheer te tonen); bevestig die. Zonder deze stap
+ *      kan de tijdtrigger blijven haperen.
  *   4. installeerTrigger alleen uitvoeren als er nog geen tijdtrigger is (Triggers, klokpictogram links). Er moet
  *      precies één trigger zijn: verwerkWachtrij, elke 5 minuten.
  * De scripteigenschappen blijven ongewijzigd.
  *
+ * EEN ANDERE WIJK KOPPELEN (bv. Hemelrijk; de wijk doet dit zelf, met haar eigen Gmail-account):
+ *   1. In het beheer: Garageverkoop › E-mailverbindingen › de wijk › "Koppelsleutel maken". De sleutel verschijnt één
+ *      keer: kopieer hem meteen (hij wordt nergens bewaard; kwijt = een nieuwe maken).
+ *   2. Ga met het Gmail-account van de wijk naar script.google.com en maak een nieuw project.
+ *   3. Plak deze volledige code in Code.gs en klik op Opslaan.
+ *   4. Projectinstellingen (tandwiel) → Scripteigenschappen → toevoegen:
+ *        BACKEND_BASE_URL: https://wijkvereniging-oosthoek.pages.dev
+ *        MAIL_API_TOKEN: de koppelsleutel uit stap 1
+ *   5. Kies bovenaan verwerkWachtrij en klik één keer op Uitvoeren; geef de gevraagde toestemming (mail versturen als
+ *      jezelf, externe verbinding, je e-mailadres zien).
+ *   6. Kies installeerTrigger en klik één keer op Uitvoeren.
+ *   Binnen 5 minuten staat de verbinding in het beheer op "Verbonden". Stuur dan een testmail vanuit het beheer.
+ *   Zolang de wijk niet verbonden is, wachten haar mails veilig; ze vertrekken nooit via Oosthoek.
+ *
  * Scripteigenschappen (Projectinstellingen → Scripteigenschappen), nooit in deze code:
  *   BACKEND_BASE_URL: https://wijkvereniging-oosthoek.pages.dev
- *   MAIL_API_TOKEN: hetzelfde geheim als MAIL_API_TOKEN in Cloudflare (minstens 32 tekens)
+ *   MAIL_API_TOKEN: Oosthoek: hetzelfde geheim als MAIL_API_TOKEN in Cloudflare (minstens 32 tekens);
+ *                   een andere wijk: de koppelsleutel uit het beheer.
  * Eenmalig: functie installeerTrigger uitvoeren. Die verwijdert eerst alle bestaande triggers van dit project,
  * zodat er altijd precies één tijdtrigger is.
  *
  * Gratis Gmail-account: MailApp mag ongeveer 100 ontvangers per dag; wat niet past, blijft wachten tot de volgende dag.
  * Per uitvoering hoogstens MAX_PER_RUN mails samen: eerst de bevestigingsmails, dan met wat overblijft (ook van het
- * dagquotum) de evenementmails. Elk bericht gaat naar één ontvanger (nooit cc of bcc).
+ * dagquotum) de evenementmails. Elk bericht gaat naar één ontvanger (nooit cc of bcc). Is het dagquotum op, dan meldt het
+ * script alleen dat (de website toont "quotum bereikt") en haalt het niets op.
  * MailApp geeft geen bericht-ID terug: de website bewaart de eigen verzendsleutel en het tijdstip, en toont "Door Gmail
  * aanvaard" (niet "afgeleverd").
  * (Bestandsextensie .js zoals bij clasp; in de Apps Script-editor heet het bestand Code.gs.)
@@ -43,7 +63,11 @@ function verwerkWachtrij() {
     if (!/^https:\/\/[^/]+$/.test(base) || sleutel.length < 32)
       throw new Error('Scripteigenschap BACKEND_BASE_URL of MAIL_API_TOKEN ontbreekt of is ongeldig.');
     var quota = MailApp.getRemainingDailyQuota();
-    if (quota < 1) return;
+    if (quota < 1) {
+      // Dagquotum op: alleen melden (max 0), niets ophalen.
+      call_(base, sleutel, '/api/mail/nieuwsbrief/wachtrij', { max: 0, quota: 0, account: account_() }, [400, 404, 503]);
+      return;
+    }
     // 1. Bevestigingsmails van inschrijvingen (zoals voordien).
     var reply = call_(base, sleutel, '/api/mail/wachtrij', { max: Math.min(MAX_PER_RUN, quota) });
     var jobs = reply && reply.jobs ? reply.jobs : [];
@@ -80,13 +104,23 @@ function send_(props, job) {
 function verwerkEvenementmails_(props, base, sleutel, max) {
   // 404 of 503: de website heeft de evenementmails nog niet (oudere publicatie of migratie 0017 ontbreekt). Dan stil
   // overslaan, zodat de bevestigingsmails gewoon blijven werken en er geen foutmelding per 5 minuten komt.
-  var reply = call_(base, sleutel, '/api/mail/nieuwsbrief/wachtrij', { max: max }, [404, 503]);
+  // quota en account: alleen om te tonen in Garageverkoop › E-mailverbindingen.
+  var reply = call_(base, sleutel, '/api/mail/nieuwsbrief/wachtrij', { max: max, quota: MailApp.getRemainingDailyQuota(), account: account_() }, [404, 503]);
   var jobs = reply && reply.jobs ? reply.jobs : [];
   if (!jobs.length) return;
   var cache = {}; // afbeeldingen één keer per uitvoering ophalen
   var results = [];
   for (var i = 0; i < jobs.length; i++) results.push(sendNewsletter_(props, base, sleutel, jobs[i], cache));
-  call_(base, sleutel, '/api/mail/nieuwsbrief/resultaat', { results: results });
+  call_(base, sleutel, '/api/mail/nieuwsbrief/resultaat', { results: results, quota: MailApp.getRemainingDailyQuota() });
+}
+
+// Het Gmail-account van dit project (alleen om te tonen in het beheer). Lukt het niet, dan gewoon niets.
+function account_() {
+  try {
+    return Session.getEffectiveUser().getEmail() || null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function sendNewsletter_(props, base, sleutel, job, cache) {

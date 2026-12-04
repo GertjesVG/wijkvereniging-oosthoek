@@ -64,8 +64,8 @@ test("Sinterklaas: alle bestaande onderdelen blijven bestaan, in drie groepen", 
   assert.equal(NAV.flatMap((g) => g.items).find((i) => i.view === "teksten").label, "Sinterklaasteksten");
 });
 
-test("Garageverkoop: elf onderdelen; garagebeheerder ziet ze allemaal, alleen lezen vier", () => {
-  assert.deepEqual(garageViews("hoofdbeheerder"), ["dashboard", "instellingen", "planning", "historiek", "wijken", "straten", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer"]);
+test("Garageverkoop: twaalf onderdelen (met E-mailverbindingen); garagebeheerder ziet ze allemaal, alleen lezen vier", () => {
+  assert.deepEqual(garageViews("hoofdbeheerder"), ["dashboard", "instellingen", "planning", "historiek", "wijken", "straten", "mail", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer"]);
   assert.deepEqual([...garageViews("garage_beheerder")].sort(), [...garageViews("hoofdbeheerder")].sort());
   assert.deepEqual(garageViews("alleen_lezen"), ["dashboard", "historiek", "verkoopkaart", "flyer"]);
   assert.ok(garageNavFor("alleen_lezen").every((g) => g.items.length > 0));

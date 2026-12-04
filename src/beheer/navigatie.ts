@@ -98,6 +98,7 @@ export type GarageView =
   | "planning"
   | "wijken"
   | "straten"
+  | "mail"
   | "inschrijvingen"
   | "deelnemers"
   | "kaart"
@@ -122,6 +123,7 @@ export const GARAGE_NAV: { title: string; items: GarageItem[] }[] = [
     items: [
       { view: "wijken", label: "Deelnemende wijken", hint: "Wijkverenigingen, logo's en kleuren", roles: MANAGERS },
       { view: "straten", label: "Stratenbeheer", hint: "Welke straat bij welke wijk hoort", roles: MANAGERS },
+      { view: "mail", label: "E-mailverbindingen", hint: "Elke wijk verstuurt vanuit haar eigen Gmail-account", roles: MANAGERS },
     ],
   },
   {

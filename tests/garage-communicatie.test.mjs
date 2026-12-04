@@ -1,14 +1,19 @@
 // Evenementencommunicatie voor de Garageverkoop (B4): sjablonen, rechten per rol en wijk, ontvangers, testmail,
 // dubbelzendbeveiliging, de automatische inschrijvingsbevestiging (confirm_mail) en de scheiding met Sinterklaas.
+// Mail per wijk (C5, migratie 0024): elke wijk alleen via de eigen verbinding (koppelsleutel), nooit via Oosthoek;
+// wachten zonder verbinding, pauze, onzeker ≠ mislukt, beelden per verbinding, persoonlijke velden, automatische
+// ontvangst- en deelnamebevestiging, en alles zonder migratie 0024 zoals vroeger.
 // Alleen fictieve gegevens; SQLite in het geheugen met alle migraties, de echte beheer-API (handleAdmin) en de echte
 // wachtrij van het Apps Script (claimNewsletters). Er wordt niets verstuurd.
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { onRequestPost as sinterklaasQueue } from "../functions/api/mail/wachtrij.ts";
 import { handleAdmin } from "../server/beheer.ts";
-import { claimNewsletters, reportNewsletters } from "../server/communicatie.ts";
+import { claimNewsletters, reportNewsletters, serveScriptImage } from "../server/communicatie.ts";
+import { scriptCaller } from "../server/mailverbinding.ts";
 import { createSession, createUserSession } from "../server/toegang.ts";
 import {
   GARAGE_TEMPLATES,
@@ -18,11 +23,19 @@ import {
   defaultStatuses,
   formatEventDate,
   garageDefaultContent,
+  garageValues,
+  hasPersonalFields,
+  perRegistration,
+  personalize,
+  sampleValues,
 } from "../src/communicatie/garage.ts";
 import { KINDS, approvalProblem, cleanContent, plainText } from "../src/communicatie/inhoud.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+// De verbindingen: centraal (Oosthoek, MAIL_API_TOKEN) en de koppelsleutel van Hemelrijk.
+const CENTRAL = { sender: "oosthoek", central: true };
+const HEMELRIJK = { sender: "hemelrijk", central: false };
 
 // D1 genoeg nagebootst: batch = één transactie, met results en meta.changes per statement (zoals D1).
 function d1(sqlite) {
@@ -57,10 +70,10 @@ function d1(sqlite) {
 
 const EVENT = "garageverkoop-2027";
 
-function setup() {
+function setup({ without0024 = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
-  for (const f of files) sqlite.exec(readFileSync(new URL(f, dir), "utf8"));
+  for (const f of files) if (!(without0024 && f.startsWith("0024_"))) sqlite.exec(readFileSync(new URL(f, dir), "utf8"));
   const env = { DB: d1(sqlite), ADMIN_PASSWORD: randomBytes(24).toString("hex") };
   sqlite
     .prepare("INSERT INTO garage_events (id, year, title, status) VALUES (?, 2027, 'Garageverkoop 2027', 'gepland')")
@@ -153,8 +166,23 @@ test("sjablonen: alle zeven geldig en goed te keuren, met de soort uit migratie 
   assert.equal(dateLine(info), "**Datum:** datum volgt.");
   assert.equal(dateLine({ ...info, date: "2027-05-02", startTime: "09:00", endTime: "16:00" }), "**Datum:** zondag 2 mei 2027, van 09:00 tot 16:00.");
   assert.equal(formatEventDate("2027-02-30"), null);
-  const dated = garageDefaultContent("herinnering", { ...info, date: "2027-05-02", startTime: "09:00", endTime: null });
-  assert.ok(dated.blocks.some((b) => plainText(b) === "Datum: zondag 2 mei 2027, vanaf 09:00."));
+  // Datum en uren zijn velden: pas ingevuld bij het versturen, en alleen als de datum bevestigd is (date_confirmed).
+  const reminder = garageDefaultContent("herinnering", info);
+  assert.ok(reminder.blocks.some((b) => plainText(b) === "Datum: {datum}\nUren: {uren}"));
+  const dated = { ...info, date: "2027-05-02", startTime: "09:00", endTime: null };
+  const confirmed = personalize(reminder, garageValues({ ...dated, confirmed: true }, null));
+  assert.ok(confirmed.blocks.some((b) => plainText(b) === "Datum: zondag 2 mei 2027\nUren: vanaf 09:00"));
+  const unconfirmed = personalize(reminder, garageValues(dated, null));
+  assert.ok(unconfirmed.blocks.some((b) => plainText(b) === "Datum: volgt nog\nUren: volgen nog"), "niet bevestigd = geen datum");
+  assert.equal(JSON.stringify(unconfirmed).includes("mei"), false);
+  // Ontvangstbevestiging: alles wat de opdracht vraagt, en duidelijk geen goedkeuring.
+  const receipt = JSON.stringify(garageDefaultContent("inschrijvingsbevestiging", info));
+  for (const field of ["{voornaam}", "{inschrijvingsnummer}", "{familienaam}", "{verkoopadres}", "{wijk}", "{status}", "{datum}", "{uren}"])
+    assert.ok(receipt.includes(field), field);
+  assert.match(receipt, /nog geen goedkeuring/);
+  const approval = JSON.stringify(garageDefaultContent("deelnamebevestiging", info));
+  for (const field of ["{locatienummer}", "{datum}", "{uren}"]) assert.ok(approval.includes(field), field);
+  assert.match(approval, /kaart en de flyer/);
   assert.deepEqual(defaultStatuses(false), ["nieuw", "te_controleren", "goedgekeurd", "bevestigd"]);
   assert.deepEqual(defaultStatuses(true), ["nieuw", "te_controleren", "goedgekeurd", "bevestigd", "geannuleerd"]);
   assert.deepEqual(cleanStatuses(["bevestigd", "nieuw", "nieuw"]), ["nieuw", "bevestigd"]);
@@ -219,7 +247,16 @@ test("Hemelrijk ziet en mailt alleen Hemelrijk; gezamenlijk alleen met het recht
   assert.equal(joint.status, 201);
   assert.equal((await who("hemelrijk").get(`nieuwsbrieven/${joint.data.id}`)).status, 403, "gezamenlijk zonder recht");
   const seen = (await who("samen").get(`nieuwsbrieven/${joint.data.id}/ontvangers`)).data;
-  assert.equal(seen.sendable, 5, "alle wijken samen, zonder geannuleerde");
+  assert.equal(seen.sendable, 4, "alle wijken samen, zonder geannuleerde; zonder wijk wacht op controle");
+  assert.equal(seen.noWijk, 1);
+  assert.equal(seen.audience.label, "Beide wijken");
+  assert.deepEqual(
+    seen.audience.groups.map((g) => [g.associationId, g.messages, g.waiting]),
+    [
+      ["oosthoek", 2, "Wacht op verbinding Oosthoek"],
+      ["hemelrijk", 2, "Wacht op verbinding Hemelrijk"],
+    ],
+  );
   assert.deepEqual(seen.rows.map((r) => r.email).sort(), [h1.email, h2.email].sort(), "alleen de eigen adressen zichtbaar");
   assert.equal(seen.hidden, 3);
   assert.ok(![o1, o2, unassigned].some((r) => JSON.stringify(seen).includes(r.email)));
@@ -288,7 +325,7 @@ test("dubbele verzending geweigerd; het script krijgt elk adres één keer, alle
   const h2 = reg("hemelrijk", "bevestigd");
   reg("oosthoek");
   const who = await as(env, users);
-  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "deelnamebevestiging", associationId: "hemelrijk" })).data;
+  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "hemelrijk" })).data;
   const key = randomUUID();
   const first = await approveAndSend(who("hemelrijk"), mail.id, key);
   assert.deepEqual(first.data, { sendId: first.data.sendId, created: true });
@@ -296,12 +333,16 @@ test("dubbele verzending geweigerd; het script krijgt elk adres één keer, alle
   assert.deepEqual(again.data, { sendId: first.data.sendId, created: false }, "dezelfde klik opnieuw");
   const other = await who("hemelrijk").post(`nieuwsbrieven/${mail.id}/versturen`, { version: mail.version, idempotencyKey: randomUUID() });
   assert.equal(other.status, 409, "een tweede verzending van dezelfde versie");
-  const jobs = await claimNewsletters(env, 50);
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "nooit via Oosthoek");
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
   assert.deepEqual(jobs.map((j) => j.to).sort(), [h1.email, h2.email].sort(), "samengevoegd, alleen Hemelrijk");
-  assert.ok(jobs.every((j) => j.subject === "Je deelname aan Garageverkoop 2027 is bevestigd"));
+  assert.ok(jobs.every((j) => j.subject === "Praktische informatie over Garageverkoop 2027"));
+  assert.ok(jobs.every((j) => j.fromName === "Wijk Hemelrijk"), "afzendernaam van de wijk");
   assert.ok(jobs[0].html.includes("GARAGEVERKOOP 2027"), "evenementlabel uit garage_events");
-  assert.deepEqual(await claimNewsletters(env, 50), [], "nooit twee keer opgehaald");
-  assert.equal(await reportNewsletters(env, jobs.map((j) => ({ recipientId: j.recipientId, generation: j.generation, ok: true }))), 2);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "nooit twee keer opgehaald");
+  const results = jobs.map((j) => ({ recipientId: j.recipientId, generation: j.generation, ok: true }));
+  assert.equal(await reportNewsletters(env, results, CENTRAL), 0, "Oosthoek kan geen bericht van Hemelrijk melden");
+  assert.equal(await reportNewsletters(env, results, HEMELRIJK), 2);
   assert.equal((await who("hemelrijk").get(`nieuwsbrieven/${mail.id}`)).data.status, "verzonden");
 });
 
@@ -318,29 +359,312 @@ test("inschrijvingsbevestiging: confirm_mail uit = geen bericht; aan = één kee
   reg("hemelrijk", "geannuleerd", later());
 
   assert.equal(sqlite.prepare("SELECT confirm_mail FROM garage_events WHERE id = ?").get(EVENT).confirm_mail, 0, "standaard uit");
-  assert.deepEqual(await claimNewsletters(env, 50), [], "confirm_mail uit: niets");
+  // De schakelaar van de wijk (E-mailverbindingen) staat standaard ook uit.
+  assert.equal(sqlite.prepare("SELECT auto_receipt FROM mail_connections WHERE association_id = 'hemelrijk'").get().auto_receipt, 0);
+  sqlite.exec("UPDATE mail_connections SET auto_receipt = 1 WHERE association_id = 'hemelrijk'");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "confirm_mail uit: niets");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE send_id IS NOT NULL").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_sends WHERE newsletter_id = ?").get(mail.id).n, 0);
 
   // Aanzetten stuurt niets achteraf naar wie inschreef terwijl het uit stond.
   sqlite.prepare("UPDATE garage_events SET confirm_mail = 1 WHERE id = ?").run(EVENT);
-  assert.deepEqual(await claimNewsletters(env, 50), [], "geen bevestiging achteraf");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "geen bevestiging achteraf");
   const fresh2 = reg("hemelrijk", "nieuw", later());
-  const jobs = await claimNewsletters(env, 50);
+  const noWijk = reg(null, "te_controleren", later());
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "nooit via Oosthoek");
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
   assert.deepEqual(jobs.map((j) => j.to), [fresh2.email], "alleen de nieuwe Hemelrijkinschrijving van ná het aanzetten");
   assert.ok(jobs[0].id.startsWith("nb:"));
+  assert.ok(jobs[0].subject.includes("GV27-0005"), "eigen inschrijvingsnummer in het onderwerp");
+  assert.ok(jobs[0].html.includes("Beste Testverkoper,") && jobs[0].html.includes("nog geen goedkeuring"));
   assert.ok(![before.email, fresh.email].some((e) => JSON.stringify(jobs).includes(e)));
-  assert.deepEqual(await claimNewsletters(env, 50), [], "niet opnieuw");
-  // Dezelfde persoon schrijft nog eens in: geen tweede mail in dezelfde verzending.
-  reg("hemelrijk", "nieuw", later(), fresh2.email);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "niet opnieuw");
+  // Zonder wijk: wacht. Krijgt ze later Hemelrijk, dan volgt haar bevestiging (van na de goedkeuring) alsnog.
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE registration_id = ?").get(noWijk.id).n, 0);
+  sqlite.prepare("UPDATE garage_registrations SET association_id = 'hemelrijk' WHERE id = ?").run(noWijk.id);
+  assert.deepEqual((await claimNewsletters(env, 50, HEMELRIJK)).map((j) => j.to), [noWijk.email]);
+  // Dezelfde persoon schrijft nog eens in: een eigen bevestiging met het eigen nummer (nooit twee van dezelfde inschrijving).
+  const dup = reg("hemelrijk", "nieuw", later(), fresh2.email);
   const third = reg("hemelrijk", "nieuw", later());
-  assert.deepEqual((await claimNewsletters(env, 50)).map((j) => j.to), [third.email]);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE send_id IS NOT NULL").get().n, 3);
+  const more = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(more.map((j) => j.to).sort(), [fresh2.email, third.email].sort());
+  assert.deepEqual(more.map((j) => /GV27-\d{4}/.exec(j.subject)[0]).sort(), ["GV27-0007", "GV27-0008"], `inschrijving ${dup.id} met haar eigen nummer`);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE send_id IS NOT NULL").get().n, 4);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_sends WHERE newsletter_id = ? AND kind = 'definitief'").get(mail.id).n, 1, "één verzendactie");
   const history = (await who("hemelrijk").get(`nieuwsbrieven/${mail.id}/historiek`)).data;
   assert.equal(history[0].confirmation, true);
   // Gestopt = geen automatische bevestigingen meer.
   assert.equal((await who("hemelrijk").post(`nieuwsbrieven/${mail.id}/stoppen`, { confirm: "STOPPEN" })).status, 200);
   reg("hemelrijk", "nieuw", later());
-  assert.deepEqual(await claimNewsletters(env, 50), []);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), []);
+});
+
+// ---------- Mail per wijk (migratie 0024): eigen verbinding per wijk ----------
+
+const okAll = (jobs) => jobs.map((j) => ({ recipientId: j.recipientId, generation: j.generation, ok: true }));
+const bearer = (key) =>
+  new Request("https://site.example/api/mail/nieuwsbrief/wachtrij", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: "{}",
+  });
+async function connectHemelrijk(who) {
+  const made = await who("hemelrijk").raw("POST", "garage/mailverbindingen/hemelrijk/koppelsleutel", { confirm: true });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  return made.data.key;
+}
+
+test("E-mailverbindingen: koppelsleutel één keer getoond, alleen de hash bewaard; rechten per wijk; Oosthoek zonder sleutel", async () => {
+  const { sqlite, env, users } = setup();
+  env.MAIL_API_TOKEN = randomBytes(24).toString("hex");
+  const who = await as(env, users);
+  const list = await who("hemelrijk").raw("GET", "garage/mailverbindingen");
+  assert.equal(list.status, 200);
+  const byId = (answer) => Object.fromEntries(answer.connections.map((c) => [c.associationId, c]));
+  const seen = byId(list.data);
+  assert.deepEqual([seen.oosthoek.central, seen.oosthoek.canManage, seen.oosthoek.state], [true, false, "niet_verbonden"]);
+  assert.deepEqual([seen.hemelrijk.central, seen.hemelrijk.canManage, seen.hemelrijk.keySet, seen.hemelrijk.state], [false, true, false, "niet_verbonden"]);
+  assert.ok(list.data.connections.every((c) => c.technical === undefined), "technische details alleen voor de hoofdbeheerder");
+  assert.equal((await who("lezer").raw("GET", "garage/mailverbindingen")).status, 403);
+  assert.equal((await who("hemelrijk").raw("PATCH", "garage/mailverbindingen/oosthoek", { sending: false })).status, 403);
+  assert.equal((await who("hemelrijk").raw("POST", "garage/mailverbindingen/oosthoek/testmail", {})).status, 403);
+  const central = await who("hoofd").raw("POST", "garage/mailverbindingen/oosthoek/koppelsleutel", { confirm: true });
+  assert.equal(central.status, 400);
+  assert.match(central.data.message, /MAIL_API_TOKEN/);
+  assert.equal((await who("hemelrijk").raw("POST", "garage/mailverbindingen/hemelrijk/koppelsleutel", {})).status, 400, "eerst bevestigen");
+
+  const key = await connectHemelrijk(who);
+  assert.match(key, /^[A-Za-z0-9_-]{40}$/);
+  assert.equal(sqlite.prepare("SELECT token_hash FROM mail_connections WHERE association_id = 'hemelrijk'").get().token_hash, createHash("sha256").update(key).digest("hex"));
+  const stored = JSON.stringify(sqlite.prepare("SELECT * FROM admin_audit").all()) + JSON.stringify(sqlite.prepare("SELECT * FROM mail_connections").all());
+  assert.equal(stored.includes(key), false, "de sleutel zelf staat nergens");
+  assert.ok(sqlite.prepare("SELECT 1 FROM admin_audit WHERE action = 'koppelsleutel e-mailverbinding aangemaakt' AND target = 'wijk hemelrijk'").get());
+
+  // Wie roept aan? De koppelsleutel = Hemelrijk, het Cloudflare-geheim = Oosthoek, al de rest: 403.
+  assert.deepEqual(await scriptCaller(bearer(key), env), HEMELRIJK);
+  assert.deepEqual(await scriptCaller(bearer(env.MAIL_API_TOKEN), env), CENTRAL);
+  assert.equal((await scriptCaller(bearer(randomBytes(30).toString("base64url")), env)).status, 403);
+  // De Sinterklaasbevestigingen blijven centraal: een wijksleutel krijgt daar niets.
+  const res = await sinterklaasQueue({ request: bearer(key), env });
+  assert.deepEqual([res.status, await res.json()], [200, { jobs: [] }]);
+  // Een nieuwe sleutel: de vorige werkt meteen niet meer.
+  const second = await connectHemelrijk(who);
+  assert.notEqual(second, key);
+  assert.equal((await scriptCaller(bearer(key), env)).status, 403);
+  assert.deepEqual(await scriptCaller(bearer(second), env), HEMELRIJK);
+
+  // Instellingen van de eigen wijk; de handtekening mag regeleinden hebben.
+  const patched = await who("hemelrijk").raw("PATCH", "garage/mailverbindingen/hemelrijk", { autoReceipt: true, signature: "Het bestuur\nWijk Hemelrijk" });
+  assert.equal(patched.status, 200, JSON.stringify(patched.data));
+  assert.deepEqual([patched.data.autoReceipt, patched.data.autoApproval, patched.data.signature], [true, false, "Het bestuur\nWijk Hemelrijk"]);
+  assert.equal((await who("hemelrijk").raw("PATCH", "garage/mailverbindingen/hemelrijk", { signature: "x".repeat(501) })).status, 400);
+  assert.equal((await who("hemelrijk").raw("PATCH", "garage/mailverbindingen/hemelrijk", { sending: "nee" })).status, 400);
+  const main = byId((await who("hoofd").raw("GET", "garage/mailverbindingen")).data).hemelrijk;
+  assert.ok(main.technical.keyCreatedAt);
+  assert.equal(main.technical.keyCreatedBy, "Fictief hemelrijk");
+});
+
+test("gezamenlijke mail: elke wijk alleen via de eigen verbinding; niet verbonden of gepauzeerd = wachten, nooit via Oosthoek", async () => {
+  const { sqlite, env, users, reg } = setup();
+  env.MAIL_API_TOKEN = randomBytes(24).toString("hex");
+  const h1 = reg("hemelrijk");
+  const o1 = reg("oosthoek");
+  reg("oosthoek", "nieuw", undefined, h1.email); // hetzelfde adres ook bij Oosthoek: één bericht per wijk
+  reg(null, "te_controleren");
+  const who = await as(env, users);
+  const joint = (await who("hoofd").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: null })).data;
+  assert.deepEqual(joint.mail.senders.map((s) => [s.associationId, s.values.voornaam]).sort(), [["hemelrijk", "Sam"], ["oosthoek", "Sam"]]);
+  // Testmail van een gezamenlijke mail: één per wijk, elk via de eigen verbinding.
+  const t = await who("hoofd").post(`nieuwsbrieven/${joint.id}/test`, { version: joint.version, to: "test@example.org" });
+  assert.equal(t.data.recipients, 2);
+  const tests = await claimNewsletters(env, 50, CENTRAL);
+  assert.deepEqual(tests.map((j) => [j.to, j.fromName, j.subject.startsWith("TEST – ")]), [["test@example.org", "VZW Wijkvereniging Oosthoek", true]]);
+  assert.ok(tests[0].html.includes("Beste Sam,"), "fictieve voorbeeldwaarden, geen echte deelnemer");
+  await reportNewsletters(env, okAll(tests), CENTRAL);
+
+  assert.equal((await approveAndSend(who("hoofd"), joint.id)).status, 200);
+  const central = await claimNewsletters(env, 50, CENTRAL);
+  assert.deepEqual(central.map((j) => j.to).sort(), [h1.email, o1.email].sort(), "Oosthoek: alleen de Oosthoekinschrijvingen");
+  assert.ok(central.every((j) => j.fromName === "VZW Wijkvereniging Oosthoek"));
+  // Hemelrijk is nog niet verbonden: die berichten wachten, met de reden in de historiek.
+  let history = (await who("hoofd").get(`nieuwsbrieven/${joint.id}/historiek`)).data;
+  let final = history.find((s) => s.kind === "definitief");
+  assert.deepEqual(
+    final.recipients.filter((r) => r.status === "wachtend").map((r) => [r.email, r.sender, r.senderName, r.waiting]),
+    [[h1.email, "hemelrijk", "Wijk Hemelrijk", "Wacht op verbinding Hemelrijk"]],
+  );
+  assert.equal(final.recipients.find((r) => r.status === "overgeslagen").reason, "Wijk nog niet gekend");
+  await reportNewsletters(env, okAll(central), CENTRAL);
+
+  // Hemelrijk koppelt, maar pauzeert: dan alleen de testmail.
+  await connectHemelrijk(who);
+  sqlite.exec("UPDATE mail_connections SET sending = 0 WHERE association_id = 'hemelrijk'");
+  const paused = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(paused.map((j) => [j.to, j.fromName, j.subject.startsWith("TEST – ")]), [["test@example.org", "Wijk Hemelrijk", true]]);
+  history = (await who("hoofd").get(`nieuwsbrieven/${joint.id}/historiek`)).data;
+  final = history.find((s) => s.kind === "definitief");
+  assert.equal(final.recipients.find((r) => r.status === "wachtend").waiting, "Wacht: verzending Hemelrijk staat op pauze");
+  sqlite.exec("UPDATE mail_connections SET sending = 1 WHERE association_id = 'hemelrijk'");
+  const own = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(own.map((j) => [j.to, j.fromName]), [[h1.email, "Wijk Hemelrijk"]]);
+  assert.ok(!own[0].images.some((i) => i.cid === "oosthoek-logo"), "geen logo van Oosthoek");
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "Oosthoek neemt niets van Hemelrijk over");
+
+  // Onzeker ≠ mislukt: een verlopen lease wordt onzeker en gaat nooit vanzelf opnieuw; "opnieuw" raakt alleen mislukte.
+  sqlite.exec("UPDATE comm_recipients SET lease_until = '2000-01-01T00:00:00.000Z' WHERE status = 'in_verwerking'");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), []);
+  assert.equal(sqlite.prepare("SELECT status FROM comm_recipients WHERE id = ?").get(own[0].recipientId).status, "onzeker");
+  assert.equal((await who("hoofd").post(`verzendingen/${final.id}/opnieuw`, { confirm: "OPNIEUW" })).data.requeued, 0);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "onzeker wordt nooit opnieuw verstuurd");
+  assert.equal(await reportNewsletters(env, okAll(own), CENTRAL), 0, "een late melding van een andere verbinding telt niet");
+
+  const connections = (await who("hoofd").raw("GET", "garage/mailverbindingen")).data.connections;
+  const hem = connections.find((c) => c.associationId === "hemelrijk");
+  assert.deepEqual([hem.state, hem.counts.onzeker, hem.counts.wachtend], ["verbonden", 2, 0]);
+  const oost = connections.find((c) => c.associationId === "oosthoek");
+  assert.deepEqual([oost.state, oost.counts.aanvaard], ["verbonden", 3]);
+});
+
+test("beelden voor het script: een verbinding alleen die van de eigen mails; Sinterklaasbeelden alleen centraal", async () => {
+  const { sqlite, env, users } = setup();
+  const files = new Map();
+  env.MEDIA = {
+    getWithMetadata: async (k) =>
+      files.has(k) ? { value: new Blob([files.get(k)]).stream(), metadata: { type: "image/jpeg", size: 3 } } : { value: null, metadata: null },
+  };
+  const who = await as(env, users);
+  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "praktisch", associationId: "hemelrijk" })).data;
+  const image = (eventId, newsletterId) => {
+    const key = `nieuwsbrief-${randomUUID()}-mail.jpg`;
+    files.set(key, new Uint8Array([1, 2, 3]));
+    sqlite
+      .prepare(
+        `INSERT INTO comm_images (event_id, year, newsletter_id, original_key, original_type, original_bytes, original_sha256, mail_key, mail_type,
+           mail_bytes, mail_sha256, width, height, created_at)
+         VALUES (?, 2027, ?, ?, 'image/jpeg', 3, 'x', ?, 'image/jpeg', 3, 'x', 1, 1, '2027-01-01T00:00:00.000Z')`,
+      )
+      .run(eventId, newsletterId, `origineel-${key}`, key);
+    return key;
+  };
+  const garageKey = image(EVENT, mail.id);
+  const sinterklaasKey = image("sinterklaas-2026", 1);
+  assert.equal((await serveScriptImage(env, garageKey, HEMELRIJK)).status, 200);
+  assert.equal((await serveScriptImage(env, garageKey, CENTRAL)).status, 403, "Oosthoek: geen beeld van een Hemelrijkmail");
+  assert.equal((await serveScriptImage(env, sinterklaasKey, CENTRAL)).status, 200);
+  assert.equal((await serveScriptImage(env, sinterklaasKey, HEMELRIJK)).status, 403);
+  assert.equal((await serveScriptImage(env, "nieuwsbrief-onbekend-mail.jpg", HEMELRIJK)).status, 404);
+});
+
+test("persoonlijke velden per inschrijving; transactioneel negeert de afmeldlijst (bedankmail niet); datum alleen als bevestigd", async () => {
+  const { sqlite, env, users, reg } = setup();
+  const a1 = reg("hemelrijk", "goedgekeurd");
+  const a2 = reg("hemelrijk", "goedgekeurd", undefined, a1.email);
+  sqlite.prepare("INSERT INTO comm_unsubscribes (email, created_at) VALUES (?, ?)").run(a1.email, "2026-01-01T00:00:00.000Z");
+  sqlite.prepare("UPDATE garage_events SET event_date = '2027-05-02', start_time = '09:00', end_time = '16:00' WHERE id = ?").run(EVENT);
+  const who = await as(env, users);
+  const thanks = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "bedankmail", associationId: "hemelrijk" })).data;
+  assert.deepEqual((await who("hemelrijk").get(`nieuwsbrieven/${thanks.id}/ontvangers`)).data.rows.map((r) => r.state), ["afgemeld"]);
+  assert.equal(thanks.mail.transactional, false);
+
+  const approval = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "deelnamebevestiging", associationId: "hemelrijk" })).data;
+  assert.ok(hasPersonalFields(approval.content) && perRegistration(approval.content));
+  const rows = (await who("hemelrijk").get(`nieuwsbrieven/${approval.id}/ontvangers`)).data.rows;
+  assert.deepEqual(rows.map((r) => [r.state, r.registrationId, r.sender]), [["ok", a1.id, "hemelrijk"], ["ok", a2.id, "hemelrijk"]], "een eigen bericht per inschrijving");
+  const sender = approval.mail.senders[0];
+  assert.deepEqual([approval.mail.senders.length, sender.associationId, sender.name, approval.mail.transactional], [1, "hemelrijk", "Wijk Hemelrijk", true]);
+  assert.deepEqual([sender.values.voornaam, sender.values.datum, sender.values.locatienummer], ["Sam", "volgt nog", "H-001"]);
+  assert.equal((await approveAndSend(who("hemelrijk"), approval.id)).status, 200);
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(jobs.map((j) => j.to), [a1.email, a1.email]);
+  assert.ok(jobs[0].html.includes("GV27-0001") && jobs[1].html.includes("GV27-0002"), "elk het eigen nummer");
+  assert.ok(jobs.every((j) => j.text.includes("Datum: volgt nog") && !j.text.includes("2 mei")), "datum niet bevestigd: niet in de mail");
+  assert.ok(jobs.every((j) => !j.text.includes("afmelden")), "transactioneel: geen afmeldregel");
+  assert.ok(jobs.every((j) => j.text.includes("Verkooplocatie: volgt na goedkeuring")));
+
+  // Migratie 0025 (andere stroom) voegt date_confirmed toe: pas dan staan datum en uren erin.
+  if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('garage_events') WHERE name = 'date_confirmed'").get())
+    sqlite.exec("ALTER TABLE garage_events ADD COLUMN date_confirmed INTEGER NOT NULL DEFAULT 0");
+  sqlite.prepare("UPDATE garage_events SET date_confirmed = 1 WHERE id = ?").run(EVENT);
+  const values = (await who("hemelrijk").get(`nieuwsbrieven/${approval.id}`)).data.mail.senders[0].values;
+  assert.deepEqual([values.datum, values.uren], ["zondag 2 mei 2027", "van 09:00 tot 16:00"]);
+  assert.deepEqual(
+    [garageValues({ title: "x", year: 2027, date: null, startTime: null, endTime: null, confirmed: true }, null).datum, sampleValues({ title: "x", year: 2027, date: null, startTime: null, endTime: null }, null).inschrijvingsnummer],
+    ["volgt nog", "GV27-0001"],
+  );
+});
+
+test("automatische deelnamebevestiging: één keer per goedgekeurde inschrijving, via de eigen wijk, alleen met alles aan", async () => {
+  const { sqlite, env, users, reg } = setup();
+  const already = reg("hemelrijk", "goedgekeurd");
+  const who = await as(env, users);
+  const mail = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "deelnamebevestiging", associationId: "hemelrijk" })).data;
+  assert.equal((await who("hemelrijk").post(`nieuwsbrieven/${mail.id}/goedkeuren`, { version: mail.version })).status, 200);
+  sqlite.prepare("UPDATE garage_events SET confirm_mail = 1 WHERE id = ?").run(EVENT);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "schakelaar van de wijk uit: niets");
+  sqlite.exec("UPDATE mail_connections SET auto_approval = 1");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "geen mail achteraf voor wie al goedgekeurd was");
+  const next = reg("hemelrijk");
+  const oost = reg("oosthoek");
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "nog niet goedgekeurd");
+  sqlite.prepare("UPDATE garage_registrations SET status = 'goedgekeurd' WHERE id IN (?, ?)").run(next.id, oost.id);
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "Oosthoek: geen goedgekeurde deelnamebevestiging, en nooit die van Hemelrijk");
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(jobs.map((j) => [j.to, j.subject]), [[next.email, "Je deelname aan Garageverkoop 2027 is bevestigd"]]);
+  sqlite.prepare("UPDATE garage_registrations SET status = 'bevestigd' WHERE id = ?").run(next.id);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "van goedgekeurd naar bevestigd: niet nog eens");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_approvals WHERE send_id IS NOT NULL").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT newsletter_id FROM comm_garage_approvals WHERE registration_id = ?").get(already.id).newsletter_id, null);
+  assert.equal(sqlite.prepare("SELECT newsletter_id FROM comm_garage_approvals WHERE registration_id = ?").get(oost.id).newsletter_id, null);
+  const history = (await who("hemelrijk").get(`nieuwsbrieven/${mail.id}/historiek`)).data;
+  assert.deepEqual([history[0].confirmation, history[0].mode], [true, "automatisch"]);
+});
+
+test("testmail van een verbinding: alleen via die wijk; de systeemmail staat in geen enkele lijst", async () => {
+  const { env, users } = setup();
+  const who = await as(env, users);
+  const first = await who("hemelrijk").raw("POST", "garage/mailverbindingen/hemelrijk/testmail", {});
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.recipients, 1);
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), [], "nooit via Oosthoek");
+  const jobs = await claimNewsletters(env, 50, HEMELRIJK);
+  assert.deepEqual(jobs.map((j) => [j.to, j.fromName]), [[users.hemelrijk.email, "Wijk Hemelrijk"]]);
+  assert.match(jobs[0].subject, /^TEST – Testmail van de e-mailverbinding van Wijk Hemelrijk$/);
+  assert.equal((await who("hemelrijk").raw("POST", "garage/mailverbindingen/hemelrijk/testmail", {})).status, 409, "er loopt er al een");
+  await reportNewsletters(env, okAll(jobs), HEMELRIJK);
+  assert.equal((await who("hemelrijk").raw("POST", "garage/mailverbindingen/hemelrijk/testmail", { to: "ander@example.org" })).status, 200);
+  assert.ok((await who("legacy").raw("GET", "communicatie/nieuwsbrieven")).data.every((n) => !n.eventId.startsWith("mailverbinding-")));
+  assert.ok((await who("legacy").raw("GET", "communicatie/evenementen")).data.every((e) => !e.id.startsWith("mailverbinding-")));
+  assert.equal((await who("legacy").raw("POST", "communicatie/nieuwsbrieven", { eventId: "mailverbinding-hemelrijk", kind: "mededeling" })).status, 400);
+  assert.deepEqual((await who("hemelrijk").get(`nieuwsbrieven?evenement=${EVENT}`)).data, []);
+});
+
+test("zonder migratie 0024: alles centraal zoals vroeger, geen automatische bevestigingen, geen wijksleutels", async () => {
+  const { sqlite, env, users, reg } = setup({ without0024: true });
+  env.MAIL_API_TOKEN = randomBytes(24).toString("hex");
+  const h1 = reg("hemelrijk");
+  reg("hemelrijk", "goedgekeurd", undefined, h1.email);
+  const o1 = reg("oosthoek");
+  reg(null);
+  const who = await as(env, users);
+  const joint = (await who("hoofd").post("nieuwsbrieven", { eventId: EVENT, template: "deelnamebevestiging", associationId: null })).data;
+  assert.deepEqual(joint.mail.senders.map((s) => s.associationId), [null]);
+  const seen = (await who("hoofd").get(`nieuwsbrieven/${joint.id}/ontvangers`)).data;
+  assert.deepEqual([seen.sendable, seen.noWijk, seen.audience], [2, 1, undefined], "één bericht per adres; zonder wijk overgeslagen");
+  assert.equal((await approveAndSend(who("hoofd"), joint.id)).status, 200);
+  const jobs = await claimNewsletters(env, 50, CENTRAL);
+  assert.deepEqual(jobs.map((j) => j.to).sort(), [h1.email, o1.email].sort());
+  assert.ok(jobs.every((j) => j.fromName === "VZW Wijkvereniging Oosthoek"));
+  assert.equal(await reportNewsletters(env, okAll(jobs), CENTRAL), 2);
+  const history = (await who("hoofd").get(`nieuwsbrieven/${joint.id}/historiek`)).data;
+  assert.ok(history[0].recipients.every((r) => r.sender === undefined && r.waiting === undefined));
+  assert.equal((await scriptCaller(bearer(randomBytes(30).toString("base64url")), env)).status, 403);
+  const list = (await who("hoofd").raw("GET", "garage/mailverbindingen")).data;
+  assert.deepEqual([list.available, list.connections], [false, []]);
+  assert.equal((await who("hoofd").raw("POST", "garage/mailverbindingen/hemelrijk/koppelsleutel", { confirm: true })).status, 503);
+  // Automatische bevestigingen: uit (ze zouden via Oosthoek vertrekken).
+  const receipt = (await who("hemelrijk").post("nieuwsbrieven", { eventId: EVENT, template: "inschrijvingsbevestiging", associationId: "hemelrijk" })).data;
+  assert.equal((await who("hemelrijk").post(`nieuwsbrieven/${receipt.id}/goedkeuren`, { version: receipt.version })).status, 200);
+  sqlite.prepare("UPDATE garage_events SET confirm_mail = 1 WHERE id = ?").run(EVENT);
+  reg("hemelrijk", "nieuw", new Date(Date.now() + 1000).toISOString());
+  assert.deepEqual(await claimNewsletters(env, 50, CENTRAL), []);
 });

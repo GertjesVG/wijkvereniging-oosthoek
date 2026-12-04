@@ -13,6 +13,8 @@ import {
   type NewsletterContent,
   type Rich,
 } from "../../communicatie/inhoud";
+import { PERSONAL_FIELDS, PERSONAL_FIELD_LABELS, personalize } from "../../communicatie/garage";
+import { shortName } from "../../communicatie/verbinding";
 import { LOGO, messageBytes, renderNewsletter } from "../../communicatie/opmaak";
 import { AdminError, describeError } from "../client";
 import { decode, encode, ImageError, sha256 } from "../media/beeld";
@@ -126,6 +128,8 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
   const [bigPreview, setBigPreview] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [library, setLibrary] = useState<CommImage[] | null>(null);
+  // Garageverkoop: als welke afzenderwijk de voorvertoning toont (een gezamenlijke mail heeft er een per wijk).
+  const [senderIndex, setSenderIndex] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<number | null>(null);
   const version = useRef(0);
@@ -202,15 +206,21 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
     if (saveState !== "conflict") setSaveState("wijzigingen");
   };
 
+  // Garageverkoop: opmaak van de afzenderwijk (naam, logo, contact, handtekening) en fictieve voorbeeldwaarden voor de
+  // persoonlijke velden; bij het versturen vult de server de echte waarden per ontvanger in.
+  const sender = detail?.mail ? (detail.mail.senders[senderIndex] ?? detail.mail.senders[0] ?? null) : null;
   const preview = useMemo(() => {
     if (!content || !detail) return null;
-    return renderNewsletter(content, {
+    return renderNewsletter(sender ? personalize(content, sender.values) : content, {
       mode: "voorbeeld",
       eventLabel: detail.eventTitle,
       images: Object.fromEntries(Object.values(images).map((i) => [i.id, { width: i.width, height: i.height, type: i.type, bytes: i.bytes }])),
       imageUrl: (imageId) => images[imageId]?.src ?? "",
+      ...(sender && detail.mail
+        ? { brand: sender.brand, logoUrl: sender.logoUrl ?? undefined, website: detail.mail.website, transactional: detail.mail.transactional }
+        : {}),
     });
-  }, [content, detail, images]);
+  }, [content, detail, images, sender]);
 
   if (error && !detail)
     return (
@@ -226,7 +236,8 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
   const locked = detail.status === "bezig" || detail.status === "verzonden";
   const disabled = locked || saveState === "conflict";
   // Zelfde schatting als de server bij het goedkeuren (logo + e-mailversies van de foto's + HTML en tekst).
-  const size = messageBytes(preview, [LOGO.bytes, ...content.images.map((i) => images[i.id]?.bytes ?? 0)]);
+  const logoBytes = sender ? (sender.brand.logo?.bytes ?? 0) : LOGO.bytes;
+  const size = messageBytes(preview, [logoBytes, ...content.images.map((i) => images[i.id]?.bytes ?? 0)]);
 
   async function addFiles(list: FileList | null) {
     const files = [...(list ?? [])];
@@ -342,6 +353,18 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
         <div className="comm-fields">
           <section className="panel">
             <h3>Onderwerp en titel</h3>
+            {detail.mail && (
+              <p className="muted small">
+                Persoonlijke velden (overal te gebruiken, ook in het onderwerp):{" "}
+                {PERSONAL_FIELDS.map((f, n) => (
+                  <span key={f}>
+                    {n > 0 && ", "}
+                    <code>{`{${f}}`}</code> = {PERSONAL_FIELD_LABELS[f]}
+                  </span>
+                ))}
+                . Datum en uren staan er alleen in als de datum bevestigd is; anders "volgt nog".
+              </p>
+            )}
             <div className="form-grid">
               <Field label="Onderwerp" hint="Wat de ontvanger in de inbox ziet.">
                 <input type="text" value={content.subject} maxLength={150} disabled={disabled} onChange={(e) => update({ subject: e.target.value })} />
@@ -565,6 +588,21 @@ export function NewsletterEditor({ id, onClose, onChanged }: { id: number; onClo
             Grootte: {megabytes(size)}
             {size > SIZE_LIMIT ? " — te groot om goed te keuren (hoogstens 5 MB)" : size > SIZE_TARGET ? " — groter dan aangeraden (1,5 MB)" : ""}
           </p>
+          {detail.mail && detail.mail.senders.length > 1 && (
+            <div className="segmented" role="group" aria-label="Voorbeeld als afzender">
+              {detail.mail.senders.map((s, n) => (
+                <button key={s.associationId ?? "centraal"} type="button" aria-pressed={sender === s} onClick={() => setSenderIndex(n)}>
+                  {shortName(s.name)}
+                </button>
+              ))}
+            </div>
+          )}
+          {sender && (
+            <p className="muted small">
+              Afzender: <strong>{sender.name}</strong> (eigen e-mailverbinding). Voorbeeld met fictieve gegevens; elke ontvanger krijgt
+              zijn eigen gegevens.
+            </p>
+          )}
           <Preview html={preview.html} width={width} />
         </aside>
       </div>
