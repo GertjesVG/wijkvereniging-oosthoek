@@ -15,6 +15,9 @@ ALTER TABLE garage_events ADD COLUMN flyer_publish_at TEXT;
 -- Herkomst in detail naast garage_registrations.source (website, qr, handmatig): bv. 'link' voor de permanente
 -- garageverkooplink. NULL = niet gekend.
 ALTER TABLE garage_registrations ADD COLUMN source_detail TEXT;
+-- Moment waarop de deelnemer op het openbare formulier aanvinkte dat hij de privacyverklaring las (verplicht, zoals de
+-- voorwaarden en de adrespublicatie). NULL = handmatig toegevoegd of van vóór deze migratie.
+ALTER TABLE garage_registrations ADD COLUMN privacy_ack_at TEXT;
 
 -- Positie van het VERKOOPadres van de inschrijving (zodat ook nieuwe, nog niet goedgekeurde inschrijvingen op de interne
 -- kaart staan). geo_status NULL = nog niet gecontroleerd; gevonden = exacte treffer in het Adressenregister;

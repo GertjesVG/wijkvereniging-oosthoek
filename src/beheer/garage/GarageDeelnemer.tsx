@@ -308,6 +308,10 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
             <dd>{reg.conditionsAck ? `Bevestigd (versie ${reg.conditionsAck.version}) op ${formatDateTime(reg.conditionsAck.at)}` : "Niet bevestigd"}</dd>
           </div>
           <div>
+            <dt>Privacyverklaring</dt>
+            <dd>{reg.privacyAckAt ? `Gelezen (aangevinkt) op ${formatDateTime(reg.privacyAckAt)}` : "Niet geregistreerd (bv. handmatig toegevoegd)"}</dd>
+          </div>
+          <div>
             <dt>Adrespublicatie</dt>
             <dd>
               {reg.addressNoticeAck ? (

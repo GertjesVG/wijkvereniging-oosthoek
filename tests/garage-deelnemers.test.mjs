@@ -154,7 +154,7 @@ test("migratie 0025: alleen toevoegingen; een nieuw jaar start onbevestigd; geen
   const sqlite = database();
   const columns = (table) => sqlite.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   for (const c of ["date_confirmed", "flyer_publish_at"]) assert.ok(columns("garage_events").includes(c), c);
-  for (const c of ["source_detail", "lat", "lon", "geo_status", "geo_detail", "geo_checked_at"]) assert.ok(columns("garage_registrations").includes(c), c);
+  for (const c of ["source_detail", "privacy_ack_at", "lat", "lon", "geo_status", "geo_detail", "geo_checked_at"]) assert.ok(columns("garage_registrations").includes(c), c);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM garage_events").get().n, 0, "geen jaar aangemaakt");
   assert.ok(files.includes("0025_garageverkoop_2027.sql"), "0025 bestaat");
   assert.equal(new Set(files.map((f) => f.slice(0, 4))).size, files.length, "elk migratienummer één keer (0024 = mail per wijk)");
@@ -364,6 +364,8 @@ test("inschrijven: dienst onbereikbaar of een onzekere positie: de wijk uit de r
   assert.equal(down.status, 201);
   const a = row(sqlite, down.data.reference);
   assert.deepEqual([a.association_id, a.status, a.geo_status, a.lat, a.source, a.source_detail], ["oosthoek", "nieuw", null, null, "qr", null]);
+  // De verplichte kennisname van de privacyverklaring wordt met het moment bewaard (ook als de adresdienst onbereikbaar is).
+  assert.ok(a.privacy_ack_at && Math.abs(Date.parse(a.privacy_ack_at) - Date.now()) < 60_000, String(a.privacy_ack_at));
   mock.restoreAll();
   // Een geïnterpoleerde (geschatte) positie is geen exacte treffer: geen positie, wel de wijk (het adres bestaat).
   fakeServices({ "Zandstraat 14": [51.33, 4.87, "crab_huisnummer_geïnterpoleerd"] });

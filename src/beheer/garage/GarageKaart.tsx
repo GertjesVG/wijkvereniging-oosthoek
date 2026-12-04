@@ -51,6 +51,8 @@ function markerIcon(item: Item, selected: boolean) {
 
 function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
   const person = (r: GarageRegistration) => `${r.firstName} ${r.lastName}`;
+  // De kaart toont het verkoopadres; woont de deelnemer elders, dan staat dat woonadres erbij.
+  const home = (r: GarageRegistration) => (r.sale ? `woont ${addressText({ street: r.street, number: r.houseNumber, box: r.box })}` : null);
   const root = document.createElement("div");
   root.className = "kid-popup";
   const add = (tag: string, text: string, className?: string) => {
@@ -67,6 +69,7 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
     const r = item.registration;
     add("p", `${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek gewenst" : "niet publiek"} · nog geen verkooplocatie`, "kid-popup-count");
     add("p", `${person(r)} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`, "kid-popup-muted");
+    if (home(r)) add("p", home(r)!, "kid-popup-muted");
     if (r.geo.detail) add("p", r.geo.detail, "kid-popup-status");
   } else if (item.location) {
     add("p", `${item.location.approved} goedgekeurde ${item.location.approved === 1 ? "inschrijving" : "inschrijvingen"} · ${item.location.public ? "openbaar op de kaart" : "nog niet openbaar"}`, "kid-popup-count");
@@ -79,7 +82,7 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
       const link = document.createElement("a");
       link.href = garageHref("deelnemers", r.id);
       link.textContent = person(r);
-      li.append(link, ` · ${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek" : "niet publiek"} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`);
+      li.append(link, ` · ${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek" : "niet publiek"} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}${home(r) ? ` · ${home(r)}` : ""}`);
       list.append(li);
     }
     root.append(list);

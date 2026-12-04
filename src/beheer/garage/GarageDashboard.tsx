@@ -3,7 +3,7 @@
 import { Mail, RefreshCw } from "lucide-react";
 import type { MailConnection } from "../../communicatie/api";
 import { CONNECTION_LABELS, shortName } from "../../communicatie/verbinding";
-import type { GarageDashboard as DashboardData, GarageEvent, GarageStatus } from "../../garage/api";
+import type { AdminMe, GarageDashboard as DashboardData, GarageEvent, GarageStatus } from "../../garage/api";
 import { GARAGE_STATUSES } from "../../garage/regels";
 import { garage } from "../../garage/client";
 import { mailConnections } from "../communicatie/api";
@@ -44,13 +44,15 @@ function periodText(event: GarageEvent, now = Date.now()): string {
 
 type Alert = { tone: "warn" | "info"; text: string; href?: string; link?: string };
 
-// Actiegerichte meldingen: alleen wat deze rol kan oplossen, met een link naar dat scherm.
-function alertsFor(event: GarageEvent, d: DashboardData, connections: MailConnection[], role: string, now = Date.now()): Alert[] {
-  const main = role === "hoofdbeheerder";
-  const manager = main || role === "garage_beheerder";
+// Actiegerichte meldingen: alleen wat deze rol kan oplossen, met een link naar dat scherm. Een wijkbeheerder telt alleen
+// de eigen wijk mee; inschrijvingen zonder wijk corrigeert de hoofdbeheerder (de tellingen hierboven tonen wel alles).
+function alertsFor(event: GarageEvent, d: DashboardData, connections: MailConnection[], me: Pick<AdminMe, "role" | "associationId">, now = Date.now()): Alert[] {
+  const main = me.role === "hoofdbeheerder";
+  const manager = main || me.role === "garage_beheerder";
   const list: Alert[] = [];
-  const sum = (pick: (a: DashboardData["associations"][number]) => number) => d.associations.reduce((n, a) => n + pick(a), 0);
-  const toCheck = d.unassigned + sum((a) => a.byStatus.te_controleren);
+  const own = main ? d.associations : d.associations.filter((a) => a.id === me.associationId);
+  const sum = (pick: (a: DashboardData["associations"][number]) => number) => own.reduce((n, a) => n + pick(a), 0);
+  const toCheck = (main ? d.unassigned : 0) + sum((a) => a.byStatus.te_controleren);
   const fresh = sum((a) => a.byStatus.nieuw);
   const failed = sum((a) => a.mail.failed);
   const uncertain = sum((a) => a.mail.uncertain);
@@ -132,7 +134,7 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
     failed: 0,
     uncertain: 0,
   });
-  const alerts = d ? alertsFor(event!, d, connections, me.role) : [];
+  const alerts = d ? alertsFor(event!, d, connections, me) : [];
 
   return (
     <>

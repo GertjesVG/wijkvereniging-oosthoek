@@ -163,6 +163,7 @@ export type RegistrationRow = VisibilityRow & {
   loc_geo_detail?: string | null;
   // Migratie 0025: ontbreken ze, dan bestaan de kolommen nog niet (ongedefinieerd).
   source_detail?: string | null;
+  privacy_ack_at?: string | null;
   lat?: number | null;
   lon?: number | null;
   geo_status?: GeoStatus | null;
@@ -605,6 +606,7 @@ function toRegistration(
     publicationWithdrawnAt: r.publication_withdrawn_at,
     source: r.source,
     sourceDetail: r.source_detail ?? null,
+    privacyAckAt: r.privacy_ack_at ?? null,
     location: r.location_id && r.location_label ? { id: r.location_id, label: r.location_label } : null,
     // Een onbekend huisnummer (het adressenregister kent het niet) gaat voor op de uitleg uit de wijkindeling.
     associationReason: r.association_id ? null : geo.detail === GEO_NOT_FOUND ? GEO_NOT_FOUND : assignAssociation(rules, sale.street, sale.houseNumber, active).reason,
@@ -1429,13 +1431,15 @@ export async function locateRegistration(env: GarageEnv, row: Pick<RegistrationR
   return geoOutcome(found);
 }
 
-export async function saveRegistrationGeo(db: D1Database, id: number, outcome: ReturnType<typeof geoOutcome>, sourceDetail: string | null) {
+// privacyAckAt = moment van het aanvinken van de privacyverklaring op het openbare formulier (ook een kolom van 0025).
+export async function saveRegistrationGeo(db: D1Database, id: number, outcome: ReturnType<typeof geoOutcome>, sourceDetail: string | null, privacyAckAt: string | null = null) {
   try {
     await db
       .prepare(
-        `UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, geo_checked_at = ?6, source_detail = ?7 WHERE id = ?1`,
+        `UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, geo_checked_at = ?6, source_detail = ?7,
+           privacy_ack_at = COALESCE(privacy_ack_at, ?8) WHERE id = ?1`,
       )
-      .bind(id, outcome.lat, outcome.lon, outcome.geoStatus, outcome.detail, outcome.geoStatus ? nowIso() : null, sourceDetail)
+      .bind(id, outcome.lat, outcome.lon, outcome.geoStatus, outcome.detail, outcome.geoStatus ? nowIso() : null, sourceDetail, privacyAckAt)
       .run();
   } catch (error) {
     if (!noColumn(error)) throw error;

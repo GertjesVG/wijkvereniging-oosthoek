@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText, Image as ImageIcon, Map as MapIcon, QrCode, RefreshCw } from "lucide-react";
 import { allowedDownloads, compose, download, downloadRegistrationQr, renderPage, type Composition, type Download as DownloadKind } from "./maak";
-import { DRAFT_TEXT, REGISTRATION_QR_URL, type PublicDataset } from "./gegevens";
+import { DRAFT_TEXT, REGISTRATION_QR_URL, REGISTRATION_URL, type PublicDataset } from "./gegevens";
 import "./flyer.css";
 
 const PREVIEW_PX_PER_PT = 1.15;
@@ -188,6 +188,9 @@ export default function FlyerStudio({
                 <p className="flyer-hint">
                   Verwijst naar <code>{REGISTRATION_QR_URL}</code>: die link leidt altijd naar de inschrijfpagina van het actuele jaar, ook voor een code die nu al gedrukt wordt.
                   Gebruik de SVG voor drukwerk en de PNG voor mail of een tekstverwerker.
+                </p>
+                <p className="flyer-hint">
+                  Link om te delen (website, mail of Facebook van je wijk): <code>{REGISTRATION_URL}</code>. Ook die blijft altijd geldig.
                 </p>
                 <div className="flyer-grid">
                   <button type="button" className="flyer-btn" onClick={() => void qr("svg")}>

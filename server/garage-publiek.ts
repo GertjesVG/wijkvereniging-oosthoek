@@ -9,7 +9,8 @@
 //   POST /api/garageverkoop/<jaar>/inschrijven  Turnstile, misbruikgrens, periode open, verplichte bevestigingen
 //   POST /api/garageverkoop/<jaar>/intrekken    referentie + e-mail ⇒ publicatie ingetrokken; antwoord altijd gelijk
 //   GET  /api/garageverkoop/logo/<wijk>         het logo van een wijk
-// Bevestigingsmail: bewust niet (confirm_mail staat standaard uit tot Gert toestemming geeft).
+// Bevestigingsmail: niet hier. De automatische ontvangstbevestiging zet de mailwachtrij klaar (server/communicatie.ts,
+// queueGarageConfirmations), alleen met confirm_mail van het jaar én de schakelaar van de wijk aan (standaard uit).
 import type { GarageRegistrationResponse, PublicGarage, WithdrawResponse } from "../src/garage/api.ts";
 import { assignAssociation, officialStreet } from "../src/garage/wijk.ts";
 import { STRATEN_BEERSE } from "../src/garage/straten-beerse.ts";
@@ -267,7 +268,8 @@ async function register(request: Request, env: Env, year: number) {
     }
     throw error;
   }
-  await saveRegistrationGeo(db, row!.id, geo, sourceDetail);
+  // De privacyverklaring is hierboven verplicht aangevinkt: het moment wordt bewaard (migratie 0025).
+  await saveRegistrationGeo(db, row!.id, geo, sourceDetail, nowIso());
   return json(await response(db, row!.id), 201);
 }
 

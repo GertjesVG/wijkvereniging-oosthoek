@@ -47,11 +47,11 @@ export function geoState(r: Pick<GarageRegistration, "geo" | "location">): { tex
 
 export const MAIL_LABELS: Record<GarageMailState, string> = {
   geen: "Geen gepland",
-  wachtend: "Wacht om te versturen",
+  wachtend: "Wacht op verzending",
   in_verwerking: "Wordt verstuurd",
-  aanvaard: "Verstuurd",
+  aanvaard: "Verzonden",
   mislukt: "Mislukt",
-  onzeker: "Onzeker",
+  onzeker: "Verzending onzeker",
   overgeslagen: "Overgeslagen",
 };
 const MAIL_TONES: Record<GarageMailState, string> = { geen: "muted", wachtend: "warn", in_verwerking: "warn", aanvaard: "ok", mislukt: "bad", onzeker: "warn", overgeslagen: "muted" };

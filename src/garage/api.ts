@@ -214,6 +214,8 @@ export type GarageRegistration = {
   publicationWithdrawnAt: string | null;
   source: GarageSource;
   sourceDetail: string | null;
+  // Moment van het aanvinken van de privacyverklaring (openbaar formulier); null = handmatig of van vóór migratie 0025.
+  privacyAckAt?: string | null;
   location: { id: number; label: string } | null;
   // Waarom de wijk niet zeker is (opnieuw berekend uit het verkoopadres); null = zeker of al gekozen.
   associationReason: string | null;

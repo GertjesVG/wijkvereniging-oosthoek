@@ -140,6 +140,8 @@ export const MAP_URL = `${WEBSITE_URL}#/garageverkoop/kaart`;
 // leidt (garage-links.mjs); er staat geen jaartal in, zodat een gedrukte code ook later nog werkt. De QR van de flyer zelf
 // verwijst naar de kaart (MAP_URL).
 export const REGISTRATION_QR_URL = `${WEBSITE_URL}garageverkoop/qr`;
+// De permanente link om te delen (website, mail of Facebook van een wijk, bv. Hemelrijk): zelfde inschrijfpagina, herkomst "link".
+export const REGISTRATION_URL = `${WEBSITE_URL}garageverkoop/inschrijven`;
 // Vermelding op elk ontwerp zolang de datum niet bevestigd of het jaar niet gepland is.
 export const DRAFT_TEXT = "ONTWERP – gegevens nog niet bevestigd";
 export const MAP_ATTRIBUTION = "Kaart © OpenStreetMap-bijdragers (ODbL)";
