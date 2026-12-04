@@ -273,7 +273,7 @@ try {
       ["lezer", "Fictieve Lezer Oosthoek", "alleen_lezen", "oosthoek"],
       ["laat", "Fictieve Laatkomer", "garage_beheerder", "oosthoek"],
     ]) {
-      const res = await call("POST", "/api/beheer/gebruikers", { name, email: `${key}@example.org`, role, associationId }, "main");
+      const res = await call("POST", "/api/beheer/gebruikers", { name, email: `${key}@example.org`, role, associationId, rights: { alle_jaren: true } }, "main");
       assert.equal(res.status, 201, JSON.stringify(res.data));
       users[key] = { id: res.data.user.id, code: res.data.code, email: `${key}@example.org` };
     }

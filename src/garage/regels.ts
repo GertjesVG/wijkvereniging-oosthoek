@@ -58,11 +58,12 @@ export type Actor = {
 
 export const isMain = (actor: Actor) => actor.role === "hoofdbeheerder";
 
-// Toegekende evenementen: leeg of geen lijst = alle Garageverkoopjaren.
+// Toegekende evenementen: alleen de jaren in de lijst, of alle jaren met het uitdrukkelijke recht alle_jaren.
+// Een lege lijst geeft GEEN toegang (anders kreeg iemand ongemerkt ook toekomstige edities).
 export function canSeeEvent(actor: Actor, eventId: string) {
   if (isMain(actor)) return true;
-  const events = actor.rights.events ?? [];
-  return events.length === 0 || events.includes(eventId);
+  if (actor.rights.alle_jaren === true) return true;
+  return (actor.rights.events ?? []).includes(eventId);
 }
 
 // Van welke wijken mag deze gebruiker namen, e-mail, telefoon en opmerkingen zien? alleen_lezen nooit.
@@ -73,20 +74,21 @@ export function personalScope(actor: Actor, all: string[]): string[] {
   return all.filter((id) => id === actor.associationId);
 }
 
-// Inschrijvingen waarvan de wijk nog niet vaststaat: alleen wie alle wijken mag zien (zo lekt geen adres naar een
-// wijk waar het misschien niet bij hoort).
-export const seesUnassigned = (actor: Actor) =>
-  isMain(actor) || (actor.role === "garage_beheerder" && Boolean(actor.associationId) && actor.rights.alle_wijken_lezen === true);
+// Inschrijvingen waarvan de wijk nog niet vaststaat ("Te controleren" zonder wijk): alleen de hoofdbeheerder. Zo lekt
+// geen adres naar een wijk waar het misschien niet bij hoort; de hoofdbeheerder kiest de wijk.
+export const seesUnassigned = (actor: Actor) => isMain(actor);
 
-// Wijzigen (inschrijvingen, locaties, straten): hoofdbeheerder overal, garage_beheerder alleen in de eigen wijk.
+// Wijzigen (inschrijvingen, locaties): hoofdbeheerder overal, garage_beheerder alleen in de eigen wijk.
 export const canEditIn = (actor: Actor, associationId: string | null) =>
   isMain(actor) || (actor.role === "garage_beheerder" && associationId !== null && actor.associationId === associationId);
 
-// Export: nooit voor alleen_lezen; anders de wijken van personalScope, eventueel beperkt tot één gevraagde wijk.
-// null = niet toegelaten.
+// Export: nooit voor alleen_lezen. Een garage_beheerder exporteert de eigen wijk; de andere wijk alleen met BEIDE
+// rechten alle_wijken_lezen en alle_wijken_exporteren (lezen alleen geeft geen export). Eventueel beperkt tot één
+// gevraagde wijk. null = niet toegelaten.
 export function exportScope(actor: Actor, all: string[], wanted?: string | null): string[] | null {
   if (actor.role === "alleen_lezen") return null;
-  const scope = personalScope(actor, all);
+  let scope = personalScope(actor, all);
+  if (!isMain(actor) && actor.rights.alle_wijken_exporteren !== true) scope = scope.filter((id) => id === actor.associationId);
   if (!scope.length) return null;
   if (!wanted) return scope;
   return scope.includes(wanted) ? [wanted] : null;
@@ -216,20 +218,26 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
 export type AccessLine = { event: string; text: string; level: "volledig" | "beperkt" | "geen" };
 export function accessOf(u: { role: AdminRole; rights: AdminRights }): AccessLine[] {
   if (u.role === "hoofdbeheerder") return [{ event: "Alle evenementen", text: "en alle onderdelen van de vereniging", level: "volledig" }];
-  const years = u.rights.events?.length ? `jaren ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}` : "alle jaren";
+  const years = u.rights.alle_jaren
+    ? "alle jaren, ook toekomstige"
+    : u.rights.events?.length
+      ? `jaren ${u.rights.events.map((y) => y.replace("garageverkoop-", "")).join(", ")}`
+      : "nog geen jaar toegekend";
   const garageText =
     u.role === "alleen_lezen"
       ? `· alleen lezen · ${years}`
       : [
           "· beheren",
           years,
-          u.rights.alle_wijken_lezen ? "gegevens van alle wijken" : "gegevens van de eigen wijk",
+          u.rights.alle_wijken_lezen ? "gegevens van alle wijken lezen" : "gegevens van de eigen wijk",
+          u.rights.alle_wijken_lezen && u.rights.alle_wijken_exporteren ? "ook exporteren" : "",
           u.rights.gezamenlijke_communicatie ? "ook gezamenlijke mails" : "",
         ]
           .filter(Boolean)
           .join(" · ");
+  const noYear = !u.rights.alle_jaren && !u.rights.events?.length;
   return [
-    { event: "Garageverkoop", text: garageText, level: "beperkt" },
+    { event: "Garageverkoop", text: garageText, level: noYear ? "geen" : "beperkt" },
     { event: "Andere evenementen en verenigingsbeheer", text: "· geen toegang", level: "geen" },
   ];
 }

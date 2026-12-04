@@ -237,7 +237,10 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
   }
 
   // Wijken waarvan de gebruiker de persoonsgegevens mag exporteren.
-  const exportable = associations.filter((a) => isMainRole(me) || a.id === me.associationId || me.rights.alle_wijken_lezen);
+  // Lezen van de andere wijk geeft op zichzelf geen export (server: exportScope in src/garage/regels.ts).
+  const exportable = associations.filter(
+    (a) => isMainRole(me) || a.id === me.associationId || (me.rights.alle_wijken_lezen === true && me.rights.alle_wijken_exporteren === true),
+  );
   const mayExport = me.role !== "alleen_lezen" && exportable.length > 0;
   const [exportWijk, setExportWijk] = useState("");
 

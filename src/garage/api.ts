@@ -8,12 +8,16 @@ import type { Parity } from "./wijk.ts";
 export type AdminRole = "hoofdbeheerder" | "garage_beheerder" | "alleen_lezen";
 
 export type AdminRights = {
-  // Persoonsgegevens van de andere wijk(en) zien (nooit voor alleen_lezen).
+  // Persoonsgegevens van de andere wijk(en) zien (nooit voor alleen_lezen). Geeft op zichzelf geen export.
   alle_wijken_lezen?: boolean;
-  // Alle deelnemers samen mailen (communicatie, later).
+  // Persoonsgegevens van de andere wijk(en) exporteren; werkt alleen samen met alle_wijken_lezen.
+  alle_wijken_exporteren?: boolean;
+  // Alle deelnemers samen mailen (gezamenlijke communicatie).
   gezamenlijke_communicatie?: boolean;
-  // Toegekende Garageverkoopjaren ("garageverkoop-2027"); leeg of weg = alle jaren.
+  // Toegekende Garageverkoopjaren ("garageverkoop-2027"). Leeg of weg = GEEN jaar (sinds 04-12-2026).
   events?: string[];
+  // Uitdrukkelijk alle jaren, ook toekomstige edities. Nooit standaard.
+  alle_jaren?: boolean;
 };
 
 // GET /api/beheer/ik: wie is aangemeld (bepaalt het menu; de server controleert elke aanvraag zelf).

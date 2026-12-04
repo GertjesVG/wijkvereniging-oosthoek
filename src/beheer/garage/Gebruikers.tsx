@@ -12,8 +12,18 @@ import { CopyButton, PanelHead, ROLE_HINTS, ROLE_LABELS, associationName, useLoa
 
 const ROLES: AdminRole[] = ["hoofdbeheerder", "garage_beheerder", "alleen_lezen"];
 
-type Draft = { name: string; email: string; role: AdminRole; associationId: string; years: string[]; allWijken: boolean; joint: boolean };
-const emptyDraft: Draft = { name: "", email: "", role: "garage_beheerder", associationId: "", years: [], allWijken: false, joint: false };
+type Draft = {
+  name: string;
+  email: string;
+  role: AdminRole;
+  associationId: string;
+  years: string[];
+  allYears: boolean;
+  allWijken: boolean;
+  allExport: boolean;
+  joint: boolean;
+};
+const emptyDraft: Draft = { name: "", email: "", role: "garage_beheerder", associationId: "", years: [], allYears: false, allWijken: false, allExport: false, joint: false };
 
 const draftOf = (u: AdminUser): Draft => ({
   name: u.name,
@@ -21,7 +31,9 @@ const draftOf = (u: AdminUser): Draft => ({
   role: u.role,
   associationId: u.associationId ?? "",
   years: u.rights.events ?? [],
+  allYears: u.rights.alle_jaren === true,
   allWijken: u.rights.alle_wijken_lezen === true,
+  allExport: u.rights.alle_wijken_exporteren === true,
   joint: u.rights.gezamenlijke_communicatie === true,
 });
 
@@ -29,7 +41,9 @@ function inputOf(d: Draft): UserInput {
   const rights: AdminRights = {};
   if (d.role !== "hoofdbeheerder") {
     if (d.years.length) rights.events = d.years;
+    if (d.allYears) rights.alle_jaren = true;
     if (d.allWijken && d.role === "garage_beheerder") rights.alle_wijken_lezen = true;
+    if (d.allWijken && d.allExport && d.role === "garage_beheerder") rights.alle_wijken_exporteren = true;
     if (d.joint && d.role === "garage_beheerder") rights.gezamenlijke_communicatie = true;
   }
   return { name: d.name.trim(), email: d.email.trim(), role: d.role, associationId: d.role === "hoofdbeheerder" ? null : d.associationId || null, rights };
@@ -122,17 +136,23 @@ function UserForm({ initial, associations, events, onSave, onCancel, busy, error
         <fieldset className="gv-rights">
           <legend>Toegang tot Garageverkoop</legend>
           <p className="muted small">
-            Toegekende jaren: {d.years.length === 0 ? "geen vinkje = alle Garageverkoopjaren." : "alleen de aangevinkte jaren."}
+            Toegekende jaren:{" "}
+            {d.allYears ? "alle jaren, ook toekomstige." : d.years.length === 0 ? "nog geen jaar aangevinkt = geen toegang." : "alleen de aangevinkte jaren."}
           </p>
           <div className="gv-checks">
             {events.map((e) => (
               <label className="check" key={e.id}>
-                <input type="checkbox" checked={d.years.includes(e.id)} onChange={() => toggleYear(e.id)} />
+                <input type="checkbox" checked={d.allYears || d.years.includes(e.id)} disabled={d.allYears} onChange={() => toggleYear(e.id)} />
                 <span>{e.year}</span>
               </label>
             ))}
             {events.length === 0 && <span className="muted small">Er zijn nog geen jaren.</span>}
           </div>
+          <label className="check">
+            <input type="checkbox" checked={d.allYears} onChange={(e) => set("allYears", e.target.checked)} />
+            <span>Alle jaren, ook toekomstige edities</span>
+          </label>
+          <p className="muted small">Alleen aanzetten als deze persoon elk jaar opnieuw mee beheert. Anders vink je elk jaar apart aan.</p>
           {d.role === "garage_beheerder" && (
             <>
               <label className="check">
@@ -140,6 +160,15 @@ function UserForm({ initial, associations, events, onSave, onCancel, busy, error
                 <span>Persoonsgegevens van alle wijken zien</span>
               </label>
               <p className="muted small">Standaard ziet iemand alleen de deelnemers van de eigen wijk. Zet dit alleen aan als de privacyafspraken tussen de wijken het toelaten.</p>
+              {d.allWijken && (
+                <>
+                  <label className="check">
+                    <input type="checkbox" checked={d.allExport} onChange={(e) => set("allExport", e.target.checked)} />
+                    <span>Gegevens van alle wijken ook exporteren</span>
+                  </label>
+                  <p className="muted small">Zonder dit vinkje exporteert deze persoon alleen de eigen wijk, ook al ziet hij de andere wijk.</p>
+                </>
+              )}
               <label className="check">
                 <input type="checkbox" checked={d.joint} onChange={(e) => set("joint", e.target.checked)} />
                 <span>Gezamenlijke communicatie naar alle wijken</span>

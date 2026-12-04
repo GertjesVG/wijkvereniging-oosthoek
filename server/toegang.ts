@@ -133,13 +133,14 @@ export function parseRights(text: string | null | undefined): AdminRights {
   }
 }
 
-// Alleen de gekende rechten; events = lijst "garageverkoop-<jaar>". null = ongeldig.
+// Alleen de gekende rechten; events = lijst "garageverkoop-<jaar>" (leeg = geen jaar; alle jaren alleen met alle_jaren).
+// null = ongeldig.
 export function cleanRights(value: unknown): AdminRights | null {
   if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const rights: AdminRights = {};
-  for (const flag of ["alle_wijken_lezen", "gezamenlijke_communicatie"] as const) {
+  for (const flag of ["alle_wijken_lezen", "alle_wijken_exporteren", "gezamenlijke_communicatie", "alle_jaren"] as const) {
     if (v[flag] === undefined) continue;
     if (typeof v[flag] !== "boolean") return null;
     if (v[flag]) rights[flag] = true;

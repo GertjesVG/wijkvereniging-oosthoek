@@ -67,7 +67,7 @@ function setup() {
     .run(EVENT);
   sqlite.exec(`INSERT INTO garage_event_associations (event_id, association_id) VALUES ('${EVENT}', 'oosthoek'), ('${EVENT}', 'hemelrijk')`);
   const users = {};
-  const add = (key, role, association, rights = {}) => {
+  const add = (key, role, association, rights = { alle_jaren: true }) => {
     const email = `${key}.${randomUUID().slice(0, 8)}@example.org`;
     const id = Number(
       sqlite
@@ -78,7 +78,7 @@ function setup() {
   };
   add("hoofd", "hoofdbeheerder", null);
   add("hemelrijk", "garage_beheerder", "hemelrijk");
-  add("samen", "garage_beheerder", "hemelrijk", { gezamenlijke_communicatie: true });
+  add("samen", "garage_beheerder", "hemelrijk", { gezamenlijke_communicatie: true, alle_jaren: true });
   add("oosthoek", "garage_beheerder", "oosthoek");
   add("lezer", "alleen_lezen", "hemelrijk");
   add("ander_jaar", "garage_beheerder", "hemelrijk", { events: ["garageverkoop-2028"] });

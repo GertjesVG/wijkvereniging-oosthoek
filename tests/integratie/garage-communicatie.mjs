@@ -197,9 +197,9 @@ try {
     event = res.data;
     assert.equal(event.confirmMail, false, "confirm_mail standaard uit");
     for (const [key, role, associationId, rights] of [
-      ["hemelrijk", "garage_beheerder", "hemelrijk", {}],
-      ["samen", "garage_beheerder", "hemelrijk", { gezamenlijke_communicatie: true }],
-      ["lezer", "alleen_lezen", "hemelrijk", {}],
+      ["hemelrijk", "garage_beheerder", "hemelrijk", { alle_jaren: true }],
+      ["samen", "garage_beheerder", "hemelrijk", { gezamenlijke_communicatie: true, alle_jaren: true }],
+      ["lezer", "alleen_lezen", "hemelrijk", { alle_jaren: true }],
     ]) {
       const email = `${key}.${randomUUID().slice(0, 6)}@example.org`;
       const made = await call("POST", "/api/beheer/gebruikers", { name: `Fictief ${key}`, email, role, associationId, rights }, "main");

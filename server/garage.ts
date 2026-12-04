@@ -930,10 +930,21 @@ async function addRegistration(request: Request, db: D1Database, actor: Actor, e
   const sale = value.sale ?? { street: value.street, houseNumber: value.houseNumber };
   const auto = assignAssociation(await loadRules(db), sale.street, sale.houseNumber, active);
   let associationId: string | null = auto.associationId;
+  // Een wijkbeheerder die een adres buiten de wijkindeling toevoegt, kiest daarmee zelf de eigen wijk; de inschrijving
+  // blijft dan "Te controleren" tot de hoofdbeheerder het adres nakijkt (het systeem gokt geen wijk).
+  let review = false;
   if (body.associationId !== undefined && body.associationId !== null) {
     if (typeof body.associationId !== "string" || !active.includes(body.associationId)) fields.associationId = "Deze wijk doet dit jaar niet mee.";
-    else associationId = body.associationId;
-  } else if (!associationId && !isMain(actor)) associationId = actor.associationId;
+    else {
+      if (!isMain(actor) && auto.associationId === null) review = true;
+      associationId = body.associationId;
+    }
+  } else if (!associationId && !isMain(actor)) {
+    associationId = actor.associationId;
+    review = true;
+  }
+  if (!isMain(actor) && auto.associationId && auto.associationId !== actor.associationId)
+    return fail(403, "VERBODEN", "Dit verkoopadres hoort volgens de wijkindeling bij een andere wijk. Vraag de hoofdbeheerder om het toe te voegen.");
   if (!canEditIn(actor, associationId) && !(associationId === null && isMain(actor))) return DENIED();
   if (body.addressNoticeAck !== undefined && typeof body.addressNoticeAck !== "boolean") fields.addressNoticeAck = "Ongeldige waarde.";
   if (body.addressNoticeAck === true && !event.address_notice_version) fields.addressNoticeAck = "Er is nog geen adresmelding ingesteld.";
@@ -944,7 +955,7 @@ async function addRegistration(request: Request, db: D1Database, actor: Actor, e
   const row = await insertRegistration(db, event, value, {
     submissionId: null,
     associationId,
-    status: associationId ? "nieuw" : "te_controleren",
+    status: associationId && !review ? "nieuw" : "te_controleren",
     // Handmatig: de beheerder bevestigt dat de deelnemer de voorwaarden kent; de adresmelding alleen als aangevinkt.
     conditionsVersion: event.conditions_version,
     addressNoticeVersion: body.addressNoticeAck === true ? event.address_notice_version : null,
@@ -1295,8 +1306,14 @@ async function associationsList(db: D1Database) {
 const slugPattern = /^[a-z][a-z0-9-]{1,30}$/;
 const colorPattern = /^#[0-9a-f]{6}$/i;
 
+// Wat de garagebeheerder van een wijk zelf mag aanpassen aan de eigen wijk (contact en huisstijl); naam, voorvoegsel,
+// rechtsvorm, actief en volgorde blijven bij de hoofdbeheerder.
+const OWN_ASSOCIATION_KEYS = ["color", "contactEmail", "contactPhone", "website", "address"];
+
 async function saveAssociation(request: Request, db: D1Database, actor: Actor, current: AssociationRow | null) {
   const body = (await readJson(request)) ?? {};
+  if (!isMain(actor) && (!current || !canEditIn(actor, current.id) || Object.keys(body).some((k) => !OWN_ASSOCIATION_KEYS.includes(k))))
+    return DENIED();
   const fields: Record<string, string> = {};
   const next: AssociationRow = current
     ? { ...current }
@@ -1405,7 +1422,8 @@ async function saveStreet(request: Request, db: D1Database, actor: Actor, curren
       next.association_id = body.associationId;
     else fields.associationId = "Kies een wijk.";
   }
-  if (!canEditIn(actor, next.association_id) || (current && !canEditIn(actor, current.association_id))) return DENIED();
+  // De wijkindeling is één centrale bron: alleen de hoofdbeheerder past ze aan (een wijk kan zo geen straat naar zich toe trekken).
+  if (!isMain(actor)) return DENIED();
   if (body.street !== undefined || !current) {
     const value = cleanText(body.street, 2, 100);
     if (value) next.street = value;
@@ -1502,7 +1520,7 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       if (!key && method === "POST") return isMain(actor) ? saveAssociation(request, db, actor, null) : DENIED();
       const current = key ? await db.prepare("SELECT * FROM associations WHERE id = ?1").bind(key).first<AssociationRow>() : null;
       if (!current) return NOT_FOUND("Onbekende wijk.");
-      if (!action && method === "PATCH") return isMain(actor) ? saveAssociation(request, db, actor, current) : DENIED();
+      if (!action && method === "PATCH") return saveAssociation(request, db, actor, current);
       if (action === "logo" && !extra && method === "POST") return canEditIn(actor, current.id) ? uploadLogo(request, env, db, actor, current) : DENIED();
       if (action === "logo" && !extra && method === "GET") return serveLogo(env, current.id);
       return NOT_FOUND();
@@ -1532,7 +1550,7 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       if (!current) return NOT_FOUND("Onbekende straatregel.");
       if (!action && method === "PATCH") return saveStreet(request, db, actor, current);
       if (!action && method === "DELETE") {
-        if (!canEditIn(actor, current.association_id)) return DENIED();
+        if (!isMain(actor)) return DENIED();
         await db.batch([
           db.prepare("DELETE FROM association_streets WHERE id = ?1").bind(current.id),
           auditStatement(db, actor, "straat verwijderd", `straat ${current.id}`, null, current.association_id),

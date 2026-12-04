@@ -234,8 +234,8 @@ try {
 
   await step("gebruikers: Hemelrijk-beheerder, alleen-lezen en een beheerder die alleen 2028 mag zien", async () => {
     for (const [key, name, role, associationId, rights] of [
-      ["hemelrijk", "Fictieve Beheerder Hemelrijk", "garage_beheerder", "hemelrijk", {}],
-      ["lezer", "Fictieve Lezer Oosthoek", "alleen_lezen", "oosthoek", {}],
+      ["hemelrijk", "Fictieve Beheerder Hemelrijk", "garage_beheerder", "hemelrijk", { alle_jaren: true }],
+      ["lezer", "Fictieve Lezer Oosthoek", "alleen_lezen", "oosthoek", { alle_jaren: true }],
       ["jaar28", "Fictieve Beheerder 2028", "garage_beheerder", "oosthoek", { events: ["garageverkoop-2028"] }],
     ]) {
       const made = await call("POST", "/api/beheer/gebruikers", { name, email: `${key}@example.org`, role, associationId, rights }, "main");

@@ -261,15 +261,24 @@ test("rechten per rol: persoonsgegevens, wijzigen, export, jaren", () => {
   assert.deepEqual(personalScope(hemelrijk, ALL), ["hemelrijk"]);
   assert.deepEqual(personalScope(allSeeing, ALL), ALL);
   assert.deepEqual(personalScope(reader, ALL), [], "alleen_lezen nooit persoonsgegevens, ook niet met alle_wijken_lezen");
-  assert.deepEqual([seesUnassigned(main), seesUnassigned(hemelrijk), seesUnassigned(allSeeing), seesUnassigned(reader)], [true, false, true, false]);
+  // Inschrijvingen zonder wijk: alleen de hoofdbeheerder, ook niet met alle_wijken_lezen (opdracht 04-12-2026).
+  assert.deepEqual([seesUnassigned(main), seesUnassigned(hemelrijk), seesUnassigned(allSeeing), seesUnassigned(reader)], [true, false, false, false]);
   assert.deepEqual([canEditIn(hemelrijk, "hemelrijk"), canEditIn(hemelrijk, "oosthoek"), canEditIn(hemelrijk, null), canEditIn(allSeeing, "oosthoek"), canEditIn(reader, "oosthoek")], [true, false, false, false, false]);
   assert.deepEqual(exportScope(main, ALL), ALL);
   assert.deepEqual(exportScope(hemelrijk, ALL), ["hemelrijk"]);
   assert.equal(exportScope(hemelrijk, ALL, "oosthoek"), null);
-  assert.deepEqual(exportScope(allSeeing, ALL, "oosthoek"), ["oosthoek"]);
+  // Lezen van de andere wijk geeft op zichzelf geen export; pas met alle_wijken_exporteren erbij.
+  assert.deepEqual(exportScope(allSeeing, ALL), ["hemelrijk"]);
+  assert.equal(exportScope(allSeeing, ALL, "oosthoek"), null);
+  const allExport = actor("garage_beheerder", "hemelrijk", { alle_wijken_lezen: true, alle_wijken_exporteren: true });
+  assert.deepEqual(exportScope(allExport, ALL, "oosthoek"), ["oosthoek"]);
+  assert.deepEqual(exportScope(actor("garage_beheerder", "hemelrijk", { alle_wijken_exporteren: true }), ALL), ["hemelrijk"], "export zonder leesrecht: alleen eigen wijk");
   assert.equal(exportScope(reader, ALL), null);
+  // Jaren: een lege lijst geeft GEEN toegang (ook niet tot toekomstige edities); alle jaren alleen uitdrukkelijk.
   const limited = actor("garage_beheerder", "hemelrijk", { events: ["garageverkoop-2027"] });
-  assert.deepEqual([canSeeEvent(limited, "garageverkoop-2027"), canSeeEvent(limited, "garageverkoop-2028"), canSeeEvent(hemelrijk, "garageverkoop-2028")], [true, false, true]);
+  const everyYear = actor("garage_beheerder", "hemelrijk", { alle_jaren: true });
+  assert.deepEqual([canSeeEvent(limited, "garageverkoop-2027"), canSeeEvent(limited, "garageverkoop-2028"), canSeeEvent(hemelrijk, "garageverkoop-2027")], [true, false, false]);
+  assert.deepEqual([canSeeEvent(everyYear, "garageverkoop-2031"), canSeeEvent(main, "garageverkoop-2031")], [true, true]);
 });
 
 // ---------- Wachtwoorden, codes en sessies ----------
