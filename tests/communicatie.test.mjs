@@ -294,7 +294,15 @@ const newsletterJob = (n, to = `ouder${n}@example.org`) => ({
   ],
 });
 
-function runScript({ store = { BACKEND_BASE_URL: BASE, MAIL_API_TOKEN: randomBytes(24).toString("hex") }, quota = 100, confirmations = [], newsletters = [], newsletterHttp = 200, badAddress = null }) {
+function runScript({
+  store = { BACKEND_BASE_URL: BASE, MAIL_API_TOKEN: randomBytes(24).toString("hex") },
+  quota = 100,
+  confirmations = [],
+  newsletters = [],
+  newsletterHttp = 200,
+  badAddress = null,
+  account = null,
+}) {
   const seen = { posts: [], gets: [], sent: [] };
   let left = quota;
   const blob = (url) => {
@@ -337,6 +345,8 @@ function runScript({ store = { BACKEND_BASE_URL: BASE, MAIL_API_TOKEN: randomByt
       },
     },
     ScriptApp: { getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => ({}) },
+    // Het eigen Gmail-account (alleen om te tonen in het beheer); zonder: Session ontbreekt en het script meldt null.
+    ...(account ? { Session: { getEffectiveUser: () => ({ getEmail: () => account }) } } : {}),
   };
   vm.createContext(context);
   vm.runInContext(scriptSource, context);
@@ -355,8 +365,10 @@ test("Apps Script: evenementmails na de bevestigingsmails, met ingebedde afbeeld
   assert.equal(run.error, null);
   const urls = run.seen.posts.map((p) => p.url.replace(BASE, ""));
   assert.deepEqual(urls, ["/api/mail/wachtrij", "/api/mail/resultaat", "/api/mail/nieuwsbrief/wachtrij", "/api/mail/nieuwsbrief/resultaat"]);
-  // Rest van deze uitvoering (20 - 1) en van vandaag (10 - 1): 9.
-  assert.deepEqual(run.seen.posts[2].body, { max: 9 });
+  // Rest van deze uitvoering (20 - 1) en van vandaag (10 - 1): 9. Daarbij het dagquotum en het account (alleen om te
+  // tonen in Garageverkoop › E-mailverbindingen; zonder Session in deze nabootsing: null).
+  assert.deepEqual(run.seen.posts[2].body, { max: 9, quota: 9, account: null });
+  assert.equal(run.seen.posts[3].body.quota, 8, "quotum na de verzending mee in de terugmelding");
   assert.equal(run.seen.sent.length, 2);
   const mail = run.seen.sent[1];
   assert.equal(mail.to, "ouder1@example.org");
@@ -404,4 +416,24 @@ test("Apps Script: geen quotum over = geen evenementmails; een website zonder ev
   const bad = runScript({ newsletters: [job] });
   assert.equal(bad.seen.sent.length, 0);
   assert.equal(bad.seen.posts.at(-1).body.results[0].ok, false);
+});
+
+test("Apps Script van een andere wijk: dezelfde code; meldt account en dagquotum; quotum op = alleen een statusmelding", () => {
+  // Een wijk krijgt bij /api/mail/wachtrij een lege lijst (geen Sinterklaasbevestigingen) en haalt dan haar eigen mails op.
+  const run = runScript({ quota: 50, newsletters: [newsletterJob(1)], account: "wijk.test@example.org" });
+  assert.equal(run.error, null);
+  const urls = run.seen.posts.map((p) => p.url.replace(BASE, ""));
+  assert.deepEqual(urls, ["/api/mail/wachtrij", "/api/mail/nieuwsbrief/wachtrij", "/api/mail/nieuwsbrief/resultaat"]);
+  assert.deepEqual(run.seen.posts[1].body, { max: 20, quota: 50, account: "wijk.test@example.org" });
+  assert.equal(run.seen.posts[2].body.quota, 49);
+  assert.equal(run.seen.sent.length, 1);
+  const empty = runScript({ quota: 0, newsletters: [newsletterJob(1)], account: "wijk.test@example.org" });
+  assert.equal(empty.error, null);
+  assert.equal(empty.seen.sent.length, 0);
+  assert.deepEqual(
+    empty.seen.posts.map((p) => [p.url.replace(BASE, ""), p.body]),
+    [["/api/mail/nieuwsbrief/wachtrij", { max: 0, quota: 0, account: "wijk.test@example.org" }]],
+  );
+  // Een oudere website kent max 0 niet (400): geen fout.
+  assert.equal(runScript({ quota: 0, newsletterHttp: 400 }).error, null);
 });

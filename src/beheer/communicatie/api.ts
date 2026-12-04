@@ -11,6 +11,9 @@ import type {
   CommSettings,
   GarageCommOptions,
   GarageParticipantHistory,
+  MailConnection,
+  MailConnectionsAnswer,
+  MailKeyAnswer,
   NewsletterDetail,
   NewsletterSummary,
   RecipientsAnswer,
@@ -136,6 +139,18 @@ export const garageComm = {
     garageBase.request<NewsletterDetail>("PATCH", `/nieuwsbrieven/${id}`, scope),
   options: (eventId: string) => garageBase.request<GarageCommOptions>("GET", `/opties?evenement=${encodeURIComponent(eventId)}`),
   participant: (registrationId: number) => garageBase.request<GarageParticipantHistory>("GET", `/deelnemers/${registrationId}/historiek`),
+};
+
+// Garageverkoop › E-mailverbindingen (/api/beheer/garage/mailverbindingen, server/communicatie.ts).
+const connectionsBase = client("/api/beheer/garage/mailverbindingen");
+export type MailConnectionPatch = { sending?: boolean; autoReceipt?: boolean; autoApproval?: boolean; signature?: string | null };
+export const mailConnections = {
+  list: () => connectionsBase.request<MailConnectionsAnswer>("GET", ""),
+  update: (id: string, patch: MailConnectionPatch) => connectionsBase.request<MailConnection>("PATCH", `/${encodeURIComponent(id)}`, patch),
+  // De sleutel staat alleen in dit antwoord; de server bewaart alleen de hash.
+  newKey: (id: string) => connectionsBase.request<MailKeyAnswer>("POST", `/${encodeURIComponent(id)}/koppelsleutel`, { confirm: true }),
+  test: (id: string, to?: string) =>
+    connectionsBase.request<{ sendId: number; recipients: number }>("POST", `/${encodeURIComponent(id)}/testmail`, to ? { to } : {}),
 };
 
 // Welke ingang gebruiken de schermen? Standaard de Sinterklaasingang.

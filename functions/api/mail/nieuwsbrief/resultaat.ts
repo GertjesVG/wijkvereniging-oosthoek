@@ -1,6 +1,8 @@
-// Het Apps Script meldt hier per opgehaalde evenementmail of Gmail ze aanvaardde (zie server/communicatie.ts).
+// Het Apps Script meldt hier per opgehaalde evenementmail of Gmail ze aanvaardde (zie server/communicatie.ts). Een
+// verbinding kan alleen de status van haar eigen berichten wijzigen (server/mailverbinding.ts).
 import { fail, json, readJson } from "../../../../server/basis.ts";
-import { MAX_PER_CLAIM, reportNewsletters, scriptAccess, scriptCall, type CommEnv, type NewsletterResult } from "../../../../server/communicatie.ts";
+import { MAX_PER_CLAIM, reportNewsletters, scriptCall, type CommEnv, type NewsletterResult } from "../../../../server/communicatie.ts";
+import { scriptCaller, scriptInfo } from "../../../../server/mailverbinding.ts";
 
 function toResult(value: unknown): NewsletterResult | null {
   const v = (value ?? {}) as Record<string, unknown>;
@@ -15,11 +17,11 @@ function toResult(value: unknown): NewsletterResult | null {
 }
 
 export const onRequestPost: PagesFunction<CommEnv> = async ({ request, env }) => {
-  const denied = await scriptAccess(request, env);
-  if (denied) return denied;
+  const caller = await scriptCaller(request, env);
+  if (caller instanceof Response) return caller;
   const body = await readJson(request);
   const list = Array.isArray(body?.results) ? body.results : null;
   const results = list?.map(toResult);
   if (!results || results.length > MAX_PER_CLAIM || results.some((r) => r === null)) return fail(400, "VALIDATIE", "Ongeldige resultaten.");
-  return scriptCall(async () => json({ updated: await reportNewsletters(env, results as NewsletterResult[]) }));
+  return scriptCall(async () => json({ updated: await reportNewsletters(env, results as NewsletterResult[], caller, scriptInfo(body)) }));
 };

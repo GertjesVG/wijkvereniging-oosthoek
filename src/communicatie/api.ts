@@ -1,7 +1,9 @@
 // Antwoorden van de beheer-API /api/beheer/communicatie/* (server/communicatie.ts), gedeeld met het beheer.
 import type { GarageStatus } from "../garage/api.ts";
-import type { GarageTemplate } from "./garage.ts";
+import type { GarageTemplate, PersonalValues } from "./garage.ts";
 import type { Kind, NewsletterContent, NewsletterStatus, RecipientOverview, RecipientStatus } from "./inhoud.ts";
+import type { MailBrand } from "./opmaak.ts";
+import type { ConnectionState } from "./verbinding.ts";
 
 export type CommEvent = {
   id: string;
@@ -86,6 +88,11 @@ export type SendRecipient = {
   providerMessageId: string | null;
   error: string | null;
   updatedAt: string;
+  // Alleen bij de Garageverkoop: de wijk waarvan de verbinding dit bericht verstuurt (null = centraal) en, als het wacht
+  // omdat die verbinding er (nog) niet is of gepauzeerd staat, de uitleg in mensentaal ("Wacht op verbinding Hemelrijk").
+  sender?: string | null;
+  senderName?: string | null;
+  waiting?: string | null;
 };
 
 export type NewsletterDetail = NewsletterSummary & {
@@ -102,11 +109,58 @@ export type NewsletterDetail = NewsletterSummary & {
   sends: SendSummary[];
   log: { at: string; action: string; detail: string | null }[];
   storage: boolean;
+  // Alleen bij de Garageverkoop: afzender(s) en voorbeeldwaarden voor de voorvertoning.
+  mail?: MailPreview;
+};
+
+// Voorvertoning van een Garageverkoopmail: per afzenderwijk de opmaak (naam, logo, contact, handtekening) en fictieve
+// voorbeeldwaarden voor de persoonlijke velden. Een gezamenlijke mail heeft er één per wijk.
+export type MailPreview = {
+  senders: { associationId: string | null; name: string; brand: MailBrand; logoUrl: string | null; values: PersonalValues }[];
+  website: { label: string; url: string };
+  transactional: boolean;
+};
+
+// Voor wie een mail is, in mensentaal ("Alleen Oosthoek", "Alleen Hemelrijk", "Beide wijken") met het aantal berichten
+// per afzenderwijk en, als die verbinding er niet is of gepauzeerd staat, waarom ze wachten.
+export type Audience = {
+  label: string;
+  groups: { associationId: string | null; name: string; messages: number; connection: ConnectionState | null; waiting: string | null }[];
 };
 
 // hidden: adressen van een andere wijk die deze beheerder niet mag zien (ze tellen wel mee in de aantallen).
 // description: uitleg bij de ontvangers (Garageverkoop); zonder = de Sinterklaasuitleg.
-export type RecipientsAnswer = RecipientOverview & { erased: boolean; hidden?: number; description?: string };
+export type RecipientsAnswer = RecipientOverview & { erased: boolean; hidden?: number; description?: string; audience?: Audience };
+
+// ---------- E-mailverbindingen per wijk (/api/beheer/garage/mailverbindingen, server/mailverbinding.ts) ----------
+
+export type MailCounts = { wachtend: number; in_verwerking: number; aanvaard: number; mislukt: number; onzeker: number };
+
+export type MailConnection = {
+  associationId: string;
+  name: string;
+  // true = de centrale verbinding (Oosthoek: het bestaande Apps Script met het Cloudflare-geheim, geen koppelsleutel).
+  central: boolean;
+  // Is er een sleutel (Oosthoek: het geheim is ingesteld)?
+  keySet: boolean;
+  state: ConnectionState;
+  account: string | null;
+  lastContactAt: string | null;
+  lastSuccessAt: string | null;
+  sending: boolean;
+  autoReceipt: boolean;
+  autoApproval: boolean;
+  signature: string | null;
+  quota: { remaining: number | null; at: string | null; reached: boolean };
+  counts: MailCounts;
+  // Mag de aangemelde gebruiker deze verbinding wijzigen (sleutel, testmail, instellingen)?
+  canManage: boolean;
+  // Alleen voor de hoofdbeheerder.
+  technical?: { keyCreatedAt: string | null; keyCreatedBy: string | null; lastError: string | null };
+};
+
+export type MailConnectionsAnswer = { available: boolean; message?: string; connections: MailConnection[] };
+export type MailKeyAnswer = { key: string; connection: MailConnection };
 
 export type SendHistory = (SendSummary & { recipients: SendRecipient[] })[];
 

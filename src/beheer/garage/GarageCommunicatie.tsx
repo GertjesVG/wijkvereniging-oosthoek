@@ -181,8 +181,11 @@ function Overview({ eventId, mode }: { eventId: string; mode: "overzicht" | "edi
       {/* Titel en evenementkeuze staan in de centrale module (Communicatie.tsx). */}
       {mode !== "historiek" && (
         <p className="muted small comm-context-note">
-          De mails vertrekken vanaf {SENDER.address}, één per adres. Je ziet en mailt alleen de deelnemers waarvoor je bevoegd bent. Een
-          inschrijvingsbevestiging gaat alleen automatisch als de bevestigingsmail in de evenementinstellingen aan staat (standaard uit).
+          Elke wijk verstuurt vanuit haar eigen Gmail-account (<a href="#garage/mail">E-mailverbindingen</a>): Oosthoek vanaf{" "}
+          {SENDER.address}, een andere wijk vanaf haar eigen adres. Een gezamenlijke mail gaat per wijk via de eigen verbinding; is een
+          wijk niet verbonden, dan wachten haar mails veilig en vertrekken ze nooit via een andere wijk. Je ziet en mailt alleen de
+          deelnemers waarvoor je bevoegd bent. Automatische ontvangst- en deelnamebevestigingen gaan alleen als de bevestigingsmail in
+          de evenementinstellingen aan staat (standaard uit) én de wijk ze aanzette bij E-mailverbindingen.
         </p>
       )}
       <ErrorNote>{action.error}</ErrorNote>
@@ -366,7 +369,7 @@ function Participant({ eventId, registrationId }: { eventId: string; registratio
                   {history.messages.map((m) => (
                     <tr key={m.recipientId}>
                       <td>{m.name}</td>
-                      <td>{m.confirmation ? "Automatische inschrijvingsbevestiging" : m.templateLabel}</td>
+                      <td>{m.confirmation ? `${m.templateLabel} (automatisch)` : m.templateLabel}</td>
                       <td>{formatDateTime(m.createdAt)}</td>
                       <td>{RECIPIENT_LABELS[m.status]}</td>
                       <td>

@@ -19,23 +19,53 @@
 // Garageverkoop (migratie 0021, onderaan dit bestand): dezelfde tabellen, wachtrij en script, met een eigen ingang
 // /api/beheer/garage/communicatie/... die rol, wijk en rechten van de aangemelde gebruiker controleert. De ingang
 // /api/beheer/communicatie/... blijft voor de hoofdbeheerder en toont of opent nooit een Garageverkoopmail.
-import { bearerMatches, errorMessage, fail, json, nowIso, type Env } from "./basis.ts";
+//
+// Mail per wijk (migratie 0024, server/mailverbinding.ts): elk bericht krijgt bij het klaarzetten een afzender
+// (comm_recipients.sender). Een garagemail vertrekt via de verbinding van de wijk van de inschrijving (een gezamenlijke
+// mail dus per wijk); al de rest (Sinterklaas, uitnodigingen) via de centrale Oosthoek-verbinding (sender NULL). Elke
+// verbinding haalt, meldt en downloadt uitsluitend haar eigen berichten en beelden; een bericht van een wijk zonder
+// (werkende of actieve) verbinding blijft veilig wachten en vertrekt NOOIT via een andere wijk. Zonder migratie 0024 gaat
+// alles zoals vroeger via de centrale verbinding.
+import { errorMessage, fail, json, nowIso, sha256Hex, type Env } from "./basis.ts";
 import { trustedMutation, validSession } from "./beheer.ts";
-import { activeOf, eventAssociations } from "./garage.ts";
+import { activeOf, eventAssociations, logoPath, saleAddress } from "./garage.ts";
+import { auditStatement } from "./toegang.ts";
+import {
+  CENTRAL,
+  keySetOf,
+  loadConnections,
+  newKey,
+  recordContact,
+  recordResults,
+  stateOf,
+  type ConnectionRow,
+  type Connections,
+  type ScriptCaller,
+  type ScriptInfo,
+} from "./mailverbinding.ts";
 import { canEditIn, canSeeEvent, isMain, personalScope, seesUnassigned, type Actor } from "../src/garage/regels.ts";
 import type { GarageStatus } from "../src/garage/api.ts";
 import {
   GARAGE_EVENT_KEY,
   GARAGE_TEMPLATE_KIND,
   GARAGE_TEMPLATE_LABELS,
+  GARAGE_WEBSITE_URL,
   cleanStatuses,
   defaultStatuses,
   garageDefaultContent,
+  garageValues,
+  hasPersonalFields,
   isGarageEvent,
   isGarageTemplate,
+  isTransactional,
+  perRegistration,
+  personalize,
+  sampleValues,
   type GarageEventInfo,
   type GarageTemplate,
+  type PersonalValues,
 } from "../src/communicatie/garage.ts";
+import { shortName, waitingText } from "../src/communicatie/verbinding.ts";
 import { registerEventYears } from "./evenement.ts";
 import { claimInviteMails, reportInviteMails } from "./uitnodiging.ts";
 import { fileResponse, fileStore, type StoreEnv } from "./opslag.ts";
@@ -55,27 +85,37 @@ import {
   approvalValid,
   cleanContent,
   cleanTestRecipients,
+  collectMessages,
   collectRecipients,
   contentHash,
   defaultContent,
   eventParts,
   normalizeEmail,
+  rich,
   sniffImage,
   validEmail,
   validEventId,
   type Kind,
   type NewsletterContent,
+  type RecipientEntry,
+  type RecipientOverview,
   type RecipientState,
   type RecipientStatus,
 } from "../src/communicatie/inhoud.ts";
-import { LOGO, messageBytes, renderNewsletter, type ImageInfo } from "../src/communicatie/opmaak.ts";
+import { OOSTHOEK_BRAND, messageBytes, renderNewsletter, type ImageInfo, type MailBrand, type MailLogo } from "../src/communicatie/opmaak.ts";
 import type {
+  Audience,
   CommEvent,
   CommImage,
   CommSettings,
   GarageCommOptions,
   GarageParticipantHistory,
   GarageScope,
+  MailConnection,
+  MailConnectionsAnswer,
+  MailCounts,
+  MailKeyAnswer,
+  MailPreview,
   NewsletterDetail,
   NewsletterSummary,
   RecipientsAnswer,
@@ -101,7 +141,10 @@ const SKIP_REASON: Record<Exclude<RecipientState, "ok">, string> = {
   uitgesloten: "Uitgesloten door het bestuur",
   afgemeld: "Staat op de afmeldlijst",
   ontvangen: "Al verstuurd in een eerdere verzending van deze mail",
+  geen_wijk: "Wijk nog niet gekend",
 };
+// Testmail van een e-mailverbinding (Garageverkoop › E-mailverbindingen): een vaste systeemmail per wijk, nooit in een lijst.
+const CONNECTION_TEST_KEY = "mailverbinding";
 
 const missingTable = (error: unknown) => /no such table: comm_/.test(errorMessage(error));
 
@@ -241,6 +284,7 @@ function describeEvent(id: string, years: Map<number, YearRow>) {
 }
 
 async function eventTitle(db: D1Database, id: string) {
+  if (id.startsWith(`${CONNECTION_TEST_KEY}-`)) return "E-mailverbinding";
   if (isGarageEvent(id)) return (await garageEventInfo(db, id))?.title ?? id;
   return describeEvent(id, await eventYears(db)).title;
 }
@@ -248,9 +292,9 @@ async function eventTitle(db: D1Database, id: string) {
 // Alle evenementen uit de tabel events (plus de evenementen uit de code en die waarvoor al een mail bestaat).
 async function listEvents(db: D1Database): Promise<CommEvent[]> {
   const [{ results: ids }, { results: counts }] = await db.batch([
-    // Garageverkoopmails staan in Garageverkoop › Evenementencommunicatie, niet hier.
-    db.prepare("SELECT id FROM events UNION SELECT event_id AS id FROM comm_newsletters WHERE event_key <> 'garageverkoop'"),
-    db.prepare("SELECT event_id, COUNT(*) AS n FROM comm_newsletters WHERE event_key <> 'garageverkoop' GROUP BY event_id"),
+    // Garageverkoopmails staan in Garageverkoop › Evenementencommunicatie, niet hier (net als de verbindingstests).
+    db.prepare("SELECT id FROM events UNION SELECT event_id AS id FROM comm_newsletters WHERE event_key NOT IN ('garageverkoop', 'mailverbinding')"),
+    db.prepare("SELECT event_id, COUNT(*) AS n FROM comm_newsletters WHERE event_key NOT IN ('garageverkoop', 'mailverbinding') GROUP BY event_id"),
   ]);
   const all = new Set([...(ids as { id: string }[]).map((r) => r.id), ...Object.keys(registrationEvents)]);
   const count = new Map((counts as { event_id: string; n: number }[]).map((r) => [r.event_id, r.n]));
@@ -273,10 +317,15 @@ async function autoMoment(db: D1Database, row: NewsletterRow): Promise<Newslette
 // ---------- Ontvangers ----------
 
 async function recipientsFor(db: D1Database, row: NewsletterRow) {
+  return (await messagesFor(db, row)).overview;
+}
+
+// De berichten van een mail op dit moment: wie, via welke wijk (sender) en voor welke inschrijving. perWijk = migratie
+// 0024 is er (anders alles centraal, één bericht per adres, zoals vroeger).
+async function messagesFor(db: D1Database, row: NewsletterRow): Promise<{ overview: RecipientOverview; perWijk: boolean }> {
+  if (row.event_key === GARAGE_EVENT_KEY) return garageMessages(db, row);
   const [registrations, excluded, unsubscribed, received] = await db.batch([
-    row.event_key === GARAGE_EVENT_KEY
-      ? await garageRecipientsStatement(db, row)
-      : db.prepare("SELECT email FROM registrations WHERE event_id = ?1 AND status = 'active' AND email <> '[gewist]' ORDER BY id").bind(row.event_id),
+    db.prepare("SELECT email FROM registrations WHERE event_id = ?1 AND status = 'active' AND email <> '[gewist]' ORDER BY id").bind(row.event_id),
     db.prepare("SELECT email FROM comm_exclusions WHERE newsletter_id = ?1").bind(row.id),
     db.prepare("SELECT email FROM comm_unsubscribes"),
     db
@@ -287,7 +336,54 @@ async function recipientsFor(db: D1Database, row: NewsletterRow) {
       .bind(row.id),
   ]);
   const emails = (r: D1Result) => (r.results as { email: string }[]).map((x) => x.email);
-  return collectRecipients(emails(registrations), emails(excluded), emails(unsubscribed), emails(received));
+  return { overview: collectRecipients(emails(registrations), emails(excluded), emails(unsubscribed), emails(received)), perWijk: false };
+}
+
+// Garageverkoop: de afzender is de wijk van de inschrijving (nooit de herkomst of een keuze van de bezoeker). Een
+// inschrijving zonder wijk wacht op controle ("Wijk nog niet gekend"), behalve in een bericht aan die ene deelnemer (dat
+// kan alleen de hoofdbeheerder maken; het vertrekt centraal). Bevat de mail gegevens die per inschrijving verschillen
+// (nummer, verkoopadres, status, locatie), dan krijgt elke inschrijving een eigen bericht; anders één per adres en wijk.
+// Transactionele sjablonen negeren de afmeldlijst van de nieuwsbrieven; de bedankmail niet.
+async function garageMessages(db: D1Database, row: NewsletterRow) {
+  const scope = await scopeOf(db, row.id);
+  const perWijk = (await loadConnections(db)) !== null;
+  const [registrations, excluded, unsubscribed, received] = await db.batch([
+    scope
+      ? db
+          .prepare(
+            `SELECT id, email, association_id FROM garage_registrations
+             WHERE event_id = ?1 AND erased_at IS NULL AND email <> '[gewist]'
+               AND (?2 IS NULL OR association_id = ?2) AND (?3 IS NULL OR id = ?3)
+               AND status IN (SELECT value FROM json_each(?4))
+             ORDER BY id`,
+          )
+          .bind(row.event_id, scope.association_id, scope.registration_id, JSON.stringify(statusesOf(scope)))
+      : db.prepare("SELECT id, email, association_id FROM garage_registrations WHERE 0"),
+    db.prepare("SELECT email FROM comm_exclusions WHERE newsletter_id = ?1").bind(row.id),
+    db.prepare("SELECT email FROM comm_unsubscribes"),
+    db
+      .prepare(
+        `SELECT DISTINCT r.email${perWijk ? ", r.registration_id, r.sender" : ""} FROM comm_recipients r JOIN comm_sends s ON s.id = r.send_id
+         WHERE s.newsletter_id = ?1 AND s.kind = 'definitief' AND r.status IN ('in_verwerking', 'aanvaard', 'onzeker')`,
+      )
+      .bind(row.id),
+  ]);
+  const single = scope?.registration_id !== null && scope?.registration_id !== undefined;
+  const byRegistration = perWijk && perRegistration(contentOf(row));
+  const keyOf = (email: string, registrationId: number | null, sender: string | null) =>
+    !perWijk ? email : byRegistration ? `${email}|r${registrationId ?? ""}` : `${email}|w${sender ?? ""}`;
+  const entries: RecipientEntry[] = (registrations.results as { id: number; email: string; association_id: string | null }[]).map((r) => {
+    const email = normalizeEmail(r.email);
+    if (r.association_id === null && !single) return { email, key: `${email}|geen`, noWijk: true, ...(perWijk ? { registrationId: r.id, sender: null } : {}) };
+    const sender = perWijk ? r.association_id : null;
+    return { email, key: keyOf(email, r.id, sender), ...(perWijk ? { registrationId: r.id, sender } : { noWijk: false }) };
+  });
+  const done = (received.results as { email: string; registration_id?: number | null; sender?: string | null }[]).map((r) =>
+    keyOf(normalizeEmail(r.email), r.registration_id ?? null, r.sender ?? null),
+  );
+  const emails = (r: D1Result) => (r.results as { email: string }[]).map((x) => x.email);
+  const transactional = scope ? isTransactional(scope.template) : false;
+  return { overview: collectMessages(entries, emails(excluded), transactional ? [] : emails(unsubscribed), done), perWijk };
 }
 
 // ---------- Verzendacties ----------
@@ -320,7 +416,7 @@ async function sendSummaries(db: D1Database, sends: SendRow[]): Promise<SendSumm
       createdAt: s.created_at,
       finishedAt: s.finished_at,
       counts,
-      ...(s.idempotency_key.startsWith("bevestiging:") ? { confirmation: true } : {}),
+      ...(isAutomatic(s.idempotency_key) ? { confirmation: true } : {}),
     };
   });
 }
@@ -350,10 +446,15 @@ type Mode = "nu" | "gepland" | "automatisch";
 // (= één transactie). Bestaat er al een definitieve actie voor deze versie, dan verandert er niets en komt die terug.
 async function createFinalSend(db: D1Database, row: NewsletterRow, mode: Mode, key: string) {
   const snapshotId = row.approved_snapshot_id!;
-  const overview = await recipientsFor(db, row);
-  const list = overview.rows.map((r) =>
-    r.state === "ok" ? { e: r.email, s: "wachtend", r: null } : { e: r.email, s: "overgeslagen", r: SKIP_REASON[r.state] },
-  );
+  const { overview, perWijk } = await messagesFor(db, row);
+  // w = afzenderwijk (NULL = centraal), g = inschrijving; vastgelegd op dit moment, nooit later herberekend.
+  const list = overview.rows.map((r) => ({
+    e: r.email,
+    s: r.state === "ok" ? "wachtend" : "overgeslagen",
+    r: r.state === "ok" ? null : SKIP_REASON[r.state],
+    w: r.sender ?? null,
+    g: r.registrationId ?? null,
+  }));
   const now = nowIso();
   await db.batch([
     // Alleen zolang de goedgekeurde versie de huidige is (een latere wijziging verhoogt het versienummer).
@@ -368,11 +469,18 @@ async function createFinalSend(db: D1Database, row: NewsletterRow, mode: Mode, k
       .bind(row.id, snapshotId, mode, now, key),
     db
       .prepare(
-        `INSERT INTO comm_recipients (send_id, email, status, reason, updated_at)
-         SELECT s.id, json_extract(j.value, '$.e'), json_extract(j.value, '$.s'), json_extract(j.value, '$.r'), ?3
-         FROM comm_sends s, json_each(?2) j
-         WHERE s.idempotency_key = ?1 AND NOT EXISTS (SELECT 1 FROM comm_recipients x WHERE x.send_id = s.id)
-         ON CONFLICT DO NOTHING`,
+        perWijk
+          ? `INSERT INTO comm_recipients (send_id, email, status, reason, sender, registration_id, updated_at)
+             SELECT s.id, json_extract(j.value, '$.e'), json_extract(j.value, '$.s'), json_extract(j.value, '$.r'),
+               json_extract(j.value, '$.w'), json_extract(j.value, '$.g'), ?3
+             FROM comm_sends s, json_each(?2) j
+             WHERE s.idempotency_key = ?1 AND NOT EXISTS (SELECT 1 FROM comm_recipients x WHERE x.send_id = s.id)
+             ON CONFLICT DO NOTHING`
+          : `INSERT INTO comm_recipients (send_id, email, status, reason, updated_at)
+             SELECT s.id, json_extract(j.value, '$.e'), json_extract(j.value, '$.s'), json_extract(j.value, '$.r'), ?3
+             FROM comm_sends s, json_each(?2) j
+             WHERE s.idempotency_key = ?1 AND NOT EXISTS (SELECT 1 FROM comm_recipients x WHERE x.send_id = s.id)
+             ON CONFLICT DO NOTHING`,
       )
       .bind(key, JSON.stringify(list), now),
     db
@@ -431,20 +539,240 @@ export type NewsletterJob = {
   fromName: string;
   html: string;
   text: string;
-  // path = pad op de website; bearer = alleen met het gedeelde geheim op te halen (nooit openbaar).
+  // path = pad op de website; bearer = alleen met de eigen sleutel van de verbinding op te halen (nooit openbaar).
   images: { cid: string; path: string; name: string; type: string; bearer: boolean }[];
 };
 
 export const imagePath = (key: string) => `/api/mail/nieuwsbrief/afbeelding/${encodeURIComponent(key)}`;
 
-export async function claimNewsletters(env: CommEnv, max: number): Promise<NewsletterJob[]> {
+const CENTRAL_CALLER: ScriptCaller = { sender: CENTRAL, central: true };
+const NO_INFO: ScriptInfo = { quota: null, account: null };
+
+// ---------- Afzender: naam, logo, contact en handtekening per wijk ----------
+
+type AssociationInfo = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  enterprise_number: string | null;
+  prefix: string;
+  logo_key: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  website: string | null;
+  address: string | null;
+};
+
+async function associationInfo(db: D1Database): Promise<Map<string, AssociationInfo>> {
+  try {
+    const { results } = await db
+      .prepare("SELECT id, name, legal_name, enterprise_number, prefix, logo_key, contact_email, contact_phone, website, address FROM associations")
+      .all<AssociationInfo>();
+    return new Map(results.map((a) => [a.id, a]));
+  } catch (error) {
+    if (errorMessage(error).includes("no such table")) return new Map();
+    throw error;
+  }
+}
+
+// Het logo van een andere wijk in de mail: alleen PNG of JPEG (WebP toont niet in elk mailprogramma), openbaar via
+// /api/garageverkoop/logo/<wijk> (zonder ?v=, zodat het script het pad aanvaardt). Geen of ander logo: geen logo.
+async function mailLogo(env: CommEnv, a: AssociationInfo): Promise<MailLogo | null> {
+  const store = a.logo_key ? fileStore(env) : null;
+  const head = store && a.logo_key ? await store.head(a.logo_key) : null;
+  if (!head || (head.contentType !== "image/png" && head.contentType !== "image/jpeg")) return null;
+  return {
+    cid: `logo-${a.id}`,
+    path: `/api/garageverkoop/logo/${encodeURIComponent(a.id)}`,
+    name: `logo-${a.id}.${head.contentType === "image/png" ? "png" : "jpg"}`,
+    type: head.contentType,
+    bytes: head.size,
+  };
+}
+
+type Sender = { id: string | null; name: string; prefix: string; brand: MailBrand; fromName: string; logoUrl: string | null };
+
+// Oosthoek (en centraal): de bekende opmaak, met de handtekening uit de Oosthoek-verbinding. Een andere wijk: haar eigen
+// naam, logo, contact en handtekening; nooit de Facebookknop of het logo van Oosthoek.
+async function senderOf(env: CommEnv, id: string | null, associations: Map<string, AssociationInfo>, connections: Connections | null): Promise<Sender> {
+  const own = id ?? CENTRAL;
+  const a = associations.get(own);
+  const signature = connections?.get(own)?.signature ?? null;
+  if (own === CENTRAL || !a)
+    return {
+      id,
+      name: a?.name ?? SENDER.name,
+      prefix: a?.prefix ?? "O",
+      brand: { ...OOSTHOEK_BRAND, signature: own === CENTRAL ? signature : null },
+      fromName: SENDER.name,
+      logoUrl: null,
+    };
+  const logo = await mailLogo(env, a);
+  const legal = a.legal_name?.trim() || null;
+  return {
+    id,
+    name: a.name,
+    prefix: a.prefix,
+    brand: {
+      name: a.name,
+      tagline: legal && legal.toLowerCase() !== a.name.toLowerCase() ? legal.toUpperCase() : "",
+      logo,
+      logoAlt: `Logo van ${legal ?? a.name}`,
+      footerName: legal ?? a.name,
+      footerLines: [...(a.address ? [`Adres: ${a.address}`] : []), ...(a.enterprise_number ? [`Ondernemingsnummer: ${a.enterprise_number}`] : [])],
+      email: a.contact_email,
+      phone: a.contact_phone,
+      website: a.website,
+      signature,
+      facebook: false,
+    },
+    fromName: a.name,
+    logoUrl: logo ? logoPath({ ...a, color: null, active: 1, sort: 0 }) : null,
+  };
+}
+
+// Persoonlijke gegevens van de inschrijvingen van deze ophaalronde, in één query.
+type RegistrationValuesRow = {
+  id: number;
+  first_name: string;
+  last_name: string;
+  reference: string;
+  street: string;
+  house_number: string;
+  box: string | null;
+  sale_street: string | null;
+  sale_number: string | null;
+  sale_box: string | null;
+  status: GarageStatus;
+  erased_at: string | null;
+  association_name: string | null;
+  location_label: string | null;
+};
+
+const formatAddress = (a: { street: string; houseNumber: string; box: string | null }) => `${a.street} ${a.houseNumber}${a.box ? ` bus ${a.box}` : ""}`;
+
+async function registrationValues(db: D1Database, ids: number[]) {
+  const out = new Map<number, RegistrationValuesRow>();
+  if (!ids.length) return out;
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.first_name, r.last_name, r.reference, r.street, r.house_number, r.box, r.sale_street, r.sale_number, r.sale_box,
+         r.status, r.erased_at, a.name AS association_name, l.label AS location_label
+       FROM garage_registrations r LEFT JOIN associations a ON a.id = r.association_id LEFT JOIN garage_locations l ON l.id = r.location_id
+       WHERE r.id IN (SELECT value FROM json_each(?1))`,
+    )
+    .bind(JSON.stringify([...new Set(ids)]))
+    .all<RegistrationValuesRow>();
+  for (const r of results) out.set(r.id, r);
+  return out;
+}
+
+function valuesOf(info: GarageEventInfo, r: RegistrationValuesRow | undefined): PersonalValues {
+  if (!r || r.erased_at) return garageValues(info, null);
+  return garageValues(info, {
+    firstName: r.first_name,
+    lastName: r.last_name,
+    reference: r.reference,
+    saleAddress: formatAddress(saleAddress(r)),
+    associationName: r.association_name,
+    status: r.status,
+    locationLabel: r.location_label,
+  });
+}
+
+type Claimed = { id: number; send_id: number; email: string; generation: number; send_key: string; sender?: string | null; registration_id?: number | null };
+type Rendered = Omit<NewsletterJob, "id" | "recipientId" | "generation" | "to">;
+
+// Opmaak van de berichten van één ophaalronde. Eén keer per verzendactie en afzender; per inschrijving alleen als de
+// mail persoonlijke velden bevat. Een testmail toont de fictieve voorbeeldwaarden.
+function renderer(env: CommEnv, db: D1Database, connections: Connections | null) {
+  const sends = new Map<number, SendRow>();
+  const newsletters = new Map<number, NewsletterRow>();
+  const scopes = new Map<number, ScopeRow | null>();
+  const events = new Map<string, GarageEventInfo | null>();
+  const labels = new Map<string, string>();
+  const senders = new Map<string, Sender>();
+  const done = new Map<string, Rendered>();
+  let associations: Map<string, AssociationInfo> | null = null;
+  let registrations = new Map<number, RegistrationValuesRow>();
+
+  const cached = async <K, V>(map: Map<K, V>, key: K, load: () => Promise<V>) => {
+    if (!map.has(key)) map.set(key, await load());
+    return map.get(key)!;
+  };
+  const senderFor = async (id: string | null) =>
+    cached(senders, id ?? "", async () => senderOf(env, id, (associations ??= await associationInfo(db)), connections));
+
+  return {
+    async prepare(claimed: Claimed[]) {
+      registrations = await registrationValues(db, claimed.map((c) => c.registration_id).filter((id): id is number => typeof id === "number"));
+    },
+    async render(claim: Claimed): Promise<Rendered> {
+      const send = await cached(sends, claim.send_id, async () => (await db.prepare("SELECT * FROM comm_sends WHERE id = ?1").bind(claim.send_id).first<SendRow>())!);
+      const row = await cached(newsletters, send.newsletter_id, async () => (await newsletter(db, send.newsletter_id))!);
+      const content = contentOf(send);
+      const garage = row.event_key === GARAGE_EVENT_KEY;
+      const branded = garage || row.event_key === CONNECTION_TEST_KEY;
+      const personal = garage && hasPersonalFields(content);
+      const key = `${send.id}|${claim.sender ?? ""}|${personal && send.kind !== "test" ? (claim.registration_id ?? "") : ""}`;
+      const ready = done.get(key);
+      if (ready) return ready;
+      const images = await imagesFor(db, content);
+      const eventLabel = await cached(labels, row.event_id, () => eventTitle(db, row.event_id));
+      const sender = branded ? await senderFor(claim.sender ?? null) : null;
+      let body = content;
+      let transactional = false;
+      if (garage) {
+        const scope = await cached(scopes, row.id, () => scopeOf(db, row.id));
+        transactional = scope ? isTransactional(scope.template) : false;
+        const info = (await cached(events, row.event_id, () => garageEventInfo(db, row.event_id))) ?? { title: eventLabel, year: row.year, date: null, startTime: null, endTime: null };
+        if (personal)
+          body = personalize(
+            content,
+            send.kind === "test" ? sampleValues(info, { name: sender!.name, prefix: sender!.prefix }) : valuesOf(info, registrations.get(claim.registration_id ?? 0)),
+          );
+      }
+      const mail = renderNewsletter(body, {
+        mode: "mail",
+        eventLabel,
+        images: Object.fromEntries(images.map((i) => [i.id, infoOf(i)])),
+        ...(sender ? { brand: sender.brand } : {}),
+        // Een verbindingstest is geen nieuwsbrief: geen afmeldregel.
+        ...(garage ? { website: GARAGE_WEBSITE, transactional } : branded ? { transactional: true } : {}),
+      });
+      const byId = new Map(images.map((i) => [i.id, i]));
+      const logo = (sender?.brand ?? OOSTHOEK_BRAND).logo;
+      const out: Rendered = {
+        subject: send.kind === "test" ? `TEST – ${mail.subject}` : mail.subject,
+        fromName: sender?.fromName ?? SENDER.name,
+        html: mail.html,
+        text: mail.text,
+        images: mail.inline.map((i) =>
+          i.kind === "logo"
+            ? { cid: i.cid, path: logo!.path, name: i.name, type: i.type, bearer: false }
+            : { cid: i.cid, path: imagePath(byId.get(i.imageId!)!.mail_key), name: i.name, type: i.type, bearer: true },
+        ),
+      };
+      done.set(key, out);
+      return out;
+    },
+  };
+}
+
+const GARAGE_WEBSITE = { label: "Naar de garageverkoop", url: GARAGE_WEBSITE_URL };
+
+// Haalt de berichten op die deze verbinding nu mag versturen (hoogstens max), ALLEEN van de eigen afzender:
+// - centraal (MAIL_API_TOKEN): alle berichten zonder afzender (Sinterklaas, oude berichten) en die van Oosthoek, plus de
+//   uitnodigingsmails;
+// - een wijksleutel: alleen de berichten met die wijk als afzender.
+// Een gepauzeerde verbinding (sending = 0) krijgt geen garagemails van die wijk (een testmail wel). Zonder migratie 0024
+// is er alleen de centrale verbinding en gaat alles zoals vroeger.
+export async function claimNewsletters(env: CommEnv, max: number, caller: ScriptCaller = CENTRAL_CALLER, info: ScriptInfo = NO_INFO): Promise<NewsletterJob[]> {
   const db = env.DB!;
   const now = nowIso();
-  // Laatste contact van het mailscript, voor Beheer › Technische verbindingsstatus (server/status.ts).
-  await db
-    .prepare("INSERT INTO comm_settings (key, value, updated_at) VALUES ('script_contact', ?1, ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-    .bind(now)
-    .run();
+  const connections = await loadConnections(db);
+  // Laatste contact van het mailscript (Instellingen › Opslag en verbindingen, Garageverkoop › E-mailverbindingen).
+  await recordContact(db, caller, info, connections);
   // Verlopen lease zonder terugmelding: onzeker, nooit automatisch opnieuw.
   await db
     .prepare(
@@ -453,55 +781,38 @@ export async function claimNewsletters(env: CommEnv, max: number): Promise<Newsl
     )
     .bind(now, UNCERTAIN)
     .run();
-  // Uitnodigingsmails van het gebruikersbeheer eerst (server/uitnodiging.ts): weinig en dringend.
-  const invites = await claimInviteMails(env, max);
+  // Uitnodigingsmails van het gebruikersbeheer eerst (server/uitnodiging.ts): weinig en dringend. Alleen centraal.
+  const invites = caller.central ? await claimInviteMails(env, max) : [];
   max -= invites.length;
-  // Garageverkoop: automatische inschrijvingsbevestigingen (alleen met confirm_mail aan en een goedgekeurde mail).
-  await queueGarageConfirmations(db);
+  // Garageverkoop: automatische ontvangst- en deelnamebevestigingen (alleen met de schakelaars aan en een goedgekeurde mail).
+  await queueGarageConfirmations(db, connections);
+  await queueGarageApprovals(db, connections);
   await startDueSends(db);
   await finishSends(db);
   // Nieuwe tijd ná startDueSends: een geplande verzending die net startte, gaat in dezelfde ronde mee.
   const claimAt = nowIso();
+  const paused = connections?.get(caller.sender)?.sending === 0 ? 1 : 0;
+  const own = !connections
+    ? ""
+    : caller.central
+      ? "AND (r.sender IS NULL OR (r.sender = ?4 AND (?5 = 0 OR s.kind = 'test')))"
+      : "AND r.sender = ?4 AND (?5 = 0 OR s.kind = 'test')";
   const { results: claimed } = await db
     .prepare(
       `UPDATE comm_recipients SET status = 'in_verwerking', attempts = attempts + 1, lease_until = ?1,
          send_key = 'nb:' || id || ':' || generation, updated_at = ?2
        WHERE id IN (SELECT r.id FROM comm_recipients r JOIN comm_sends s ON s.id = r.send_id
-         WHERE r.status = 'wachtend' AND s.status = 'bezig' AND s.send_after <= ?2 AND r.email <> '[gewist]'
+         WHERE r.status = 'wachtend' AND s.status = 'bezig' AND s.send_after <= ?2 AND r.email <> '[gewist]' ${own}
          ORDER BY s.kind = 'test' DESC, r.id LIMIT ?3)
-       RETURNING id, send_id, email, generation, send_key`,
+       RETURNING id, send_id, email, generation, send_key${connections ? ", sender, registration_id" : ""}`,
     )
-    .bind(nowIso(LEASE_MS), claimAt, Math.max(0, Math.min(max, MAX_PER_CLAIM)))
-    .all<{ id: number; send_id: number; email: string; generation: number; send_key: string }>();
-  // Eén keer opmaken per verzendactie: elke ontvanger krijgt hetzelfde bericht.
-  const rendered = new Map<number, Omit<NewsletterJob, "id" | "recipientId" | "generation" | "to">>();
+    .bind(nowIso(LEASE_MS), claimAt, Math.max(0, Math.min(max, MAX_PER_CLAIM)), ...(connections ? [caller.sender, paused] : []))
+    .all<Claimed>();
+  const render = renderer(env, db, connections);
+  await render.prepare(claimed);
   const jobs: NewsletterJob[] = [...invites];
-  for (const claim of claimed.sort((a, b) => a.id - b.id)) {
-    if (!rendered.has(claim.send_id)) {
-      const send = await db.prepare("SELECT * FROM comm_sends WHERE id = ?1").bind(claim.send_id).first<SendRow>();
-      const row = send && (await newsletter(db, send.newsletter_id));
-      const content = contentOf(send!);
-      const images = await imagesFor(db, content);
-      const mail = renderNewsletter(content, {
-        mode: "mail",
-        eventLabel: await eventTitle(db, row!.event_id),
-        images: Object.fromEntries(images.map((i) => [i.id, infoOf(i)])),
-      });
-      const byId = new Map(images.map((i) => [i.id, i]));
-      rendered.set(claim.send_id, {
-        subject: send!.kind === "test" ? `TEST – ${mail.subject}` : mail.subject,
-        fromName: SENDER.name,
-        html: mail.html,
-        text: mail.text,
-        images: mail.inline.map((i) =>
-          i.kind === "logo"
-            ? { cid: i.cid, path: LOGO.path, name: i.name, type: i.type, bearer: false }
-            : { cid: i.cid, path: imagePath(byId.get(i.imageId!)!.mail_key), name: i.name, type: i.type, bearer: true },
-        ),
-      });
-    }
-    jobs.push({ id: claim.send_key, recipientId: claim.id, generation: claim.generation, to: claim.email, ...rendered.get(claim.send_id)! });
-  }
+  for (const claim of claimed.sort((a, b) => a.id - b.id))
+    jobs.push({ id: claim.send_key, recipientId: claim.id, generation: claim.generation, to: claim.email, ...(await render.render(claim)) });
   if (claimed.length) {
     const sendIds = [...new Set(claimed.map((c) => c.send_id))];
     await db
@@ -517,41 +828,69 @@ export async function claimNewsletters(env: CommEnv, max: number): Promise<Newsl
 
 export type NewsletterResult = { recipientId: number; generation: number; ok: boolean; error?: string; at?: string };
 
-// Terugmelding van het script. Alleen een geclaimde (of intussen "onzeker" geworden) ontvanger van dezelfde poging
-// verandert; een tweede terugmelding van dezelfde poging verandert niets meer.
-export async function reportNewsletters(env: CommEnv, results: NewsletterResult[]) {
+// Terugmelding van het script. Alleen een geclaimde (of intussen "onzeker" geworden) ontvanger van dezelfde poging én
+// van dezelfde afzender verandert; een tweede terugmelding van dezelfde poging verandert niets meer. Een wijksleutel
+// kan dus nooit de status van een bericht van een andere wijk (of een uitnodiging) wijzigen.
+export async function reportNewsletters(env: CommEnv, results: NewsletterResult[], caller: ScriptCaller = CENTRAL_CALLER, info: ScriptInfo = NO_INFO) {
   const db = env.DB!;
-  // Negatief id = uitnodigingsmail (server/uitnodiging.ts).
-  let updated = await reportInviteMails(env, results.filter((r) => r.recipientId < 0));
+  const perWijk = (await loadConnections(db)) !== null;
+  // Negatief id = uitnodigingsmail (server/uitnodiging.ts): alleen centraal.
+  let updated = caller.central ? await reportInviteMails(env, results.filter((r) => r.recipientId < 0)) : 0;
+  let ok = 0;
+  let failed = 0;
+  let lastError: string | null = null;
+  const own = !perWijk ? "" : caller.central ? "AND (sender IS NULL OR sender = ?7)" : "AND sender = ?7";
   for (const r of results.filter((x) => x.recipientId > 0)) {
     const at = r.at && !Number.isNaN(Date.parse(r.at)) ? new Date(r.at).toISOString() : nowIso();
+    const error = r.ok ? null : (r.error || "Onbekende mailfout.").slice(0, 300);
     const res = await db
       .prepare(
         `UPDATE comm_recipients SET status = ?3, accepted_at = ?4, error = ?5, lease_until = NULL, updated_at = ?6
-         WHERE id = ?1 AND generation = ?2 AND status IN ('in_verwerking', 'onzeker')`,
+         WHERE id = ?1 AND generation = ?2 AND status IN ('in_verwerking', 'onzeker') ${own}`,
       )
-      .bind(r.recipientId, r.generation, r.ok ? "aanvaard" : "mislukt", r.ok ? at : null, r.ok ? null : (r.error || "Onbekende mailfout.").slice(0, 300), nowIso())
+      .bind(r.recipientId, r.generation, r.ok ? "aanvaard" : "mislukt", r.ok ? at : null, error, nowIso(), ...(perWijk ? [caller.sender] : []))
       .run();
-    updated += res.meta.changes ?? 0;
+    const changed = res.meta.changes ?? 0;
+    updated += changed;
+    if (changed && r.ok) ok++;
+    if (changed && !r.ok) {
+      failed++;
+      lastError = error;
+    }
   }
+  if (perWijk) await recordResults(db, caller.sender, ok, failed, lastError, info);
   if (updated) await finishSends(db);
   return updated;
 }
 
-export async function serveScriptImage(env: CommEnv, key: string) {
+// Afbeeldingen voor het script. Een verbinding krijgt alleen de beelden van mails waarin ze zelf berichten heeft (of van
+// garagemails van de eigen wijk of gezamenlijke); de centrale verbinding daarnaast alle niet-garagebeelden (Sinterklaas).
+export async function serveScriptImage(env: CommEnv, key: string, caller: ScriptCaller = CENTRAL_CALLER) {
   const store = fileStore(env);
   if (!store) return fail(503, "NIET_GECONFIGUREERD", "Opslag niet ingesteld.");
-  const row = await env.DB!.prepare("SELECT mail_key, mail_type FROM comm_images WHERE mail_key = ?1").bind(key).first<{ mail_key: string; mail_type: string }>();
-  const file = row && (await store.get(row.mail_key));
-  if (!row || !file) return fail(404, "NIET_GEVONDEN", "Onbekende afbeelding.");
+  const db = env.DB!;
+  const row = await db
+    .prepare("SELECT id, event_id, newsletter_id, mail_key, mail_type FROM comm_images WHERE mail_key = ?1")
+    .bind(key)
+    .first<{ id: number; event_id: string; newsletter_id: number | null; mail_key: string; mail_type: string }>();
+  if (!row) return fail(404, "NIET_GEVONDEN", "Onbekende afbeelding.");
+  const perWijk = (await loadConnections(db)) !== null;
+  if (perWijk && !(caller.central && !isGarageEvent(row.event_id))) {
+    const own = caller.central ? "(r.sender IS NULL OR r.sender = ?3)" : "r.sender = ?3";
+    const allowed = await db
+      .prepare(
+        `SELECT EXISTS (SELECT 1 FROM comm_sends s JOIN comm_newsletters n ON n.id = s.newsletter_id, json_each(s.content, '$.images') j
+             WHERE n.event_id = ?4 AND json_extract(j.value, '$.id') = ?1
+               AND EXISTS (SELECT 1 FROM comm_recipients r WHERE r.send_id = s.id AND ${own}))
+           OR EXISTS (SELECT 1 FROM comm_garage g WHERE g.newsletter_id = ?2 AND (g.association_id IS NULL OR g.association_id = ?3)) AS ok`,
+      )
+      .bind(row.id, row.newsletter_id, caller.sender, row.event_id)
+      .first<{ ok: number }>();
+    if (!allowed?.ok) return fail(403, "VERBODEN", "Verzoek geweigerd.");
+  }
+  const file = await store.get(row.mail_key);
+  if (!file) return fail(404, "NIET_GEVONDEN", "Onbekende afbeelding.");
   return fileResponse(file, row.mail_type, "private, no-store");
-}
-
-// Gemeenschappelijke toegangscontrole van de drie script-endpoints (functions/api/mail/nieuwsbrief/*).
-export async function scriptAccess(request: Request, env: CommEnv) {
-  if (!env.DB || !env.MAIL_API_TOKEN || env.MAIL_API_TOKEN.length < 32) return fail(503, "NIET_GECONFIGUREERD", "Mailkoppeling niet ingesteld.");
-  if (!(await bearerMatches(request, env.MAIL_API_TOKEN))) return fail(403, "VERBODEN", "Verzoek geweigerd.");
-  return null;
 }
 
 export async function scriptCall(fn: () => Promise<Response>) {
@@ -622,7 +961,8 @@ async function detail(db: D1Database, env: CommEnv, row: NewsletterRow, base = A
 async function createNewsletter(db: D1Database, body: Record<string, unknown>) {
   const eventId = body.eventId;
   const kind = body.kind as Kind;
-  if (!validEventId(eventId) || !KINDS.includes(kind)) return fail(400, "VALIDATIE", "Kies een evenement en een soort mail.");
+  if (!validEventId(eventId) || !KINDS.includes(kind) || eventId.startsWith(`${CONNECTION_TEST_KEY}-`))
+    return fail(400, "VALIDATIE", "Kies een evenement en een soort mail.");
   if (isGarageEvent(eventId)) return fail(400, "VALIDATIE", GARAGE_ELSEWHERE);
   const title = await eventTitle(db, eventId);
   const { key, year } = eventParts(eventId);
@@ -752,7 +1092,9 @@ async function sendNow(db: D1Database, row: NewsletterRow, body: Record<string, 
   return json({ sendId: result.send.id, created: result.created });
 }
 
-async function sendTest(db: D1Database, row: NewsletterRow, body: Record<string, unknown>, recipients?: string[]) {
+// senders = via welke verbinding(en) de testmail vertrekt (Garageverkoop, migratie 0024): een wijkmail via die wijk, een
+// gezamenlijke mail één test per wijk via de eigen verbinding. Zonder: centraal, zoals vroeger.
+async function sendTest(db: D1Database, row: NewsletterRow, body: Record<string, unknown>, recipients?: string[], senders?: (string | null)[]) {
   if (body.version !== row.version) return conflict();
   const content = contentOf(row);
   if (!content.subject) return fail(400, "VALIDATIE", "Vul eerst een onderwerp in.");
@@ -763,10 +1105,12 @@ async function sendTest(db: D1Database, row: NewsletterRow, body: Record<string,
     )
     .bind(row.id)
     .first();
-  if (waiting) return fail(409, "VERBODEN", "Er staat al een testmail klaar. Het script verstuurt ze binnen 5 minuten.");
+  if (waiting)
+    return fail(409, "VERBODEN", "Er staat al een testmail klaar. Ze vertrekt zodra de e-mailverbinding ze ophaalt (meestal binnen 5 minuten).");
   const to = recipients ?? (await testRecipients(db));
   const now = nowIso();
   const key = `test:${crypto.randomUUID()}`;
+  const list = senders?.length ? senders.flatMap((w) => to.map((e) => ({ e, w }))) : null;
   await db.batch([
     db
       .prepare(
@@ -774,16 +1118,29 @@ async function sendTest(db: D1Database, row: NewsletterRow, body: Record<string,
          VALUES (?1, NULL, 'test', 'test', ?2, ?3, 'bezig', ?4, ?5, ?4)`,
       )
       .bind(row.id, row.version, row.content, now, key),
-    db
-      .prepare(
-        `INSERT INTO comm_recipients (send_id, email, status, updated_at)
-         SELECT s.id, j.value, 'wachtend', ?3 FROM comm_sends s, json_each(?2) j WHERE s.idempotency_key = ?1`,
-      )
-      .bind(key, JSON.stringify(to), now),
-    log(db, row.id, "testmail klaargezet", `Versie ${row.version} naar ${to.length} testadres(sen)`),
+    list
+      ? db
+          .prepare(
+            `INSERT INTO comm_recipients (send_id, email, status, sender, updated_at)
+             SELECT s.id, json_extract(j.value, '$.e'), 'wachtend', json_extract(j.value, '$.w'), ?3
+             FROM comm_sends s, json_each(?2) j WHERE s.idempotency_key = ?1`,
+          )
+          .bind(key, JSON.stringify(list), now)
+      : db
+          .prepare(
+            `INSERT INTO comm_recipients (send_id, email, status, updated_at)
+             SELECT s.id, j.value, 'wachtend', ?3 FROM comm_sends s, json_each(?2) j WHERE s.idempotency_key = ?1`,
+          )
+          .bind(key, JSON.stringify(to), now),
+    log(
+      db,
+      row.id,
+      "testmail klaargezet",
+      `Versie ${row.version} naar ${to.length} testadres(sen)${list && senders!.length > 1 ? `, één per wijk (${senders!.length})` : ""}`,
+    ),
   ]);
   const send = await db.prepare("SELECT id FROM comm_sends WHERE idempotency_key = ?1").bind(key).first<{ id: number }>();
-  return json({ sendId: send!.id, recipients: to.length });
+  return json({ sendId: send!.id, recipients: list ? list.length : to.length });
 }
 
 async function schedule(db: D1Database, row: NewsletterRow, body: Record<string, unknown>) {
@@ -832,7 +1189,7 @@ async function stop(db: D1Database, row: NewsletterRow, body: Record<string, unk
 
 async function duplicate(db: D1Database, row: NewsletterRow, body: Record<string, unknown>) {
   const target = body.eventId === undefined ? row.event_id : body.eventId;
-  if (!validEventId(target)) return fail(400, "VALIDATIE", "Kies een geldig evenement.");
+  if (!validEventId(target) || target.startsWith(`${CONNECTION_TEST_KEY}-`)) return fail(400, "VALIDATIE", "Kies een geldig evenement.");
   if (isGarageEvent(target)) return fail(400, "VALIDATIE", GARAGE_ELSEWHERE);
   const { key, year } = eventParts(target);
   const name = target === row.event_id ? `${row.name} (kopie)` : row.name.includes(String(row.year)) ? row.name.replaceAll(String(row.year), String(year)) : `${row.name} (${year})`;
@@ -864,7 +1221,7 @@ async function recipientsAnswer(db: D1Database, row: NewsletterRow): Promise<Rec
   return { ...(await recipientsFor(db, row)), erased: Boolean(erased?.at) };
 }
 
-async function history(db: D1Database, row: NewsletterRow): Promise<SendHistory> {
+async function history(db: D1Database, row: NewsletterRow, withSender = false): Promise<SendHistory> {
   const { results: sends } = await db.prepare("SELECT * FROM comm_sends WHERE newsletter_id = ?1 ORDER BY id DESC").bind(row.id).all<SendRow>();
   const summaries = await sendSummaries(db, sends);
   const { results } = await db
@@ -890,6 +1247,7 @@ async function history(db: D1Database, row: NewsletterRow): Promise<SendHistory>
           providerMessageId: r.provider_message_id as string | null,
           error: r.error as string | null,
           updatedAt: r.updated_at as string,
+          ...(withSender && "sender" in r ? { sender: (r.sender as string | null) ?? null } : {}),
         }),
       ),
   }));
@@ -1076,7 +1434,9 @@ export async function handleCommunicationAdmin(request: Request, env: CommEnv, p
       if (!key && method === "GET") {
         const eventId = new URL(request.url).searchParams.get("evenement");
         const { results } = await db
-          .prepare("SELECT * FROM comm_newsletters WHERE (?1 IS NULL OR event_id = ?1) AND event_key <> 'garageverkoop' ORDER BY year DESC, id DESC")
+          .prepare(
+            "SELECT * FROM comm_newsletters WHERE (?1 IS NULL OR event_id = ?1) AND event_key NOT IN ('garageverkoop', 'mailverbinding') ORDER BY year DESC, id DESC",
+          )
           .bind(validEventId(eventId) ? eventId : null)
           .all<NewsletterRow>();
         return json(await Promise.all(results.map(summaryOf)));
@@ -1087,7 +1447,7 @@ export async function handleCommunicationAdmin(request: Request, env: CommEnv, p
       }
       const id = Number(key);
       const row = Number.isInteger(id) && id > 0 ? await newsletter(db, id) : null;
-      if (!row || row.event_key === GARAGE_EVENT_KEY) return fail(404, "NIET_GEVONDEN", "Onbekende mail.");
+      if (!row || notSinterklaas(row.event_key)) return fail(404, "NIET_GEVONDEN", "Onbekende mail.");
       const fresh = async (status = 200) => json(await detail(db, env, (await newsletter(db, id))!), status);
       if (!action && method === "GET") return await fresh();
       if (!action && method === "PATCH") return (await patchNewsletter(db, row, body)) ?? (await fresh());
@@ -1153,7 +1513,17 @@ type ScopeRow = {
   created_by: number | null;
   created_at: string;
 };
-type GarageEventRow = { id: string; year: number; title: string; event_date: string | null; start_time: string | null; end_time: string | null; confirm_mail: number };
+// date_confirmed komt uit migratie 0025 (andere stroom): zonder die kolom is de datum nog niet bevestigd.
+type GarageEventRow = {
+  id: string;
+  year: number;
+  title: string;
+  event_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  confirm_mail: number;
+  date_confirmed?: number | null;
+};
 
 const scopeOf = (db: D1Database, id: number) => db.prepare("SELECT * FROM comm_garage WHERE newsletter_id = ?1").bind(id).first<ScopeRow>();
 function statusesOf(scope: ScopeRow): GarageStatus[] {
@@ -1167,7 +1537,7 @@ function statusesOf(scope: ScopeRow): GarageStatus[] {
 async function garageEventRow(db: D1Database, id: string) {
   try {
     return await db
-      .prepare("SELECT id, year, title, event_date, start_time, end_time, confirm_mail FROM garage_events WHERE id = ?1")
+      .prepare("SELECT * FROM garage_events WHERE id = ?1")
       .bind(id)
       .first<GarageEventRow>();
   } catch (error) {
@@ -1175,39 +1545,31 @@ async function garageEventRow(db: D1Database, id: string) {
     throw error;
   }
 }
-const eventInfoOf = (e: GarageEventRow): GarageEventInfo => ({ title: e.title, year: e.year, date: e.event_date, startTime: e.start_time, endTime: e.end_time });
+const eventInfoOf = (e: GarageEventRow): GarageEventInfo => ({
+  title: e.title,
+  year: e.year,
+  date: e.event_date,
+  startTime: e.start_time,
+  endTime: e.end_time,
+  confirmed: e.date_confirmed === 1,
+});
 async function garageEventInfo(db: D1Database, id: string) {
   const row = await garageEventRow(db, id);
   return row ? eventInfoOf(row) : null;
 }
 
-// Voor de Sinterklaasingang: hoort deze afbeelding of verzending bij een Garageverkoopmail?
+// Voor de Sinterklaasingang: hoort deze afbeelding of verzending bij een Garageverkoopmail (of een verbindingstest)?
 async function garageImage(db: D1Database, id: number) {
   const row = await db.prepare("SELECT event_id FROM comm_images WHERE id = ?1").bind(id).first<{ event_id: string }>();
   return Boolean(row && isGarageEvent(row.event_id));
 }
+const notSinterklaas = (key: string | undefined) => key === GARAGE_EVENT_KEY || key === CONNECTION_TEST_KEY;
 async function garageSend(db: D1Database, id: number) {
   const row = await db
     .prepare("SELECT n.event_key FROM comm_sends s JOIN comm_newsletters n ON n.id = s.newsletter_id WHERE s.id = ?1")
     .bind(id)
     .first<{ event_key: string }>();
-  return row?.event_key === GARAGE_EVENT_KEY;
-}
-
-// Ontvangers van een Garageverkoopmail: inschrijvingen van het jaar, van de wijk (of alle wijken), met de gekozen
-// statussen, of die ene deelnemer. Zonder ontvangersregel: niemand.
-async function garageRecipientsStatement(db: D1Database, row: NewsletterRow) {
-  const scope = await scopeOf(db, row.id);
-  if (!scope) return db.prepare("SELECT email FROM garage_registrations WHERE 0");
-  return db
-    .prepare(
-      `SELECT email FROM garage_registrations
-       WHERE event_id = ?1 AND erased_at IS NULL AND email <> '[gewist]'
-         AND (?2 IS NULL OR association_id = ?2) AND (?3 IS NULL OR id = ?3)
-         AND status IN (SELECT value FROM json_each(?4))
-       ORDER BY id`,
-    )
-    .bind(row.event_id, scope.association_id, scope.registration_id, JSON.stringify(statusesOf(scope)));
+  return notSinterklaas(row?.event_key);
 }
 
 // ---------- Rechten ----------
@@ -1294,9 +1656,60 @@ const garageSummary = async (db: D1Database, row: NewsletterRow, scope: ScopeRow
   garage: await scopeInfo(db, scope),
 });
 
+// ---------- Afzenders en verbindingen (migratie 0024) ----------
+
+// De afzenderwijken van een Garageverkoopmail: één deelnemer = zijn wijk (zonder wijk: centraal), een wijkmail = die wijk,
+// gezamenlijk = elke meedoende wijk. Zonder migratie 0024: alleen centraal.
+async function sendersOf(db: D1Database, scope: ScopeRow, perWijk: boolean): Promise<(string | null)[]> {
+  if (!perWijk) return [null];
+  if (scope.registration_id !== null) {
+    const reg = await db
+      .prepare("SELECT association_id FROM garage_registrations WHERE id = ?1")
+      .bind(scope.registration_id)
+      .first<{ association_id: string | null }>();
+    return [reg?.association_id ?? null];
+  }
+  if (scope.association_id !== null) return [scope.association_id];
+  return activeOf(await eventAssociations(db, scope.event_id)).map((a) => a.id);
+}
+
+// Naam, toestand en wachtreden per afzender (voor ontvangers, historiek en de doelgroep). null = migratie 0024 ontbreekt.
+async function connectionView(env: CommEnv, db: D1Database) {
+  const connections = await loadConnections(db);
+  if (!connections) return null;
+  const associations = await associationInfo(db);
+  const now = Date.now();
+  const nameOf = (id: string | null) => associations.get(id ?? CENTRAL)?.name ?? id ?? SENDER.name;
+  const stateFor = (id: string | null) => {
+    const own = id ?? CENTRAL;
+    const row = connections.get(own);
+    return row ? stateOf(env, own, row, now) : null;
+  };
+  // Zonder afzender (centraal): een pauze van Oosthoek houdt die berichten niet tegen (zie claimNewsletters).
+  const waitingOf = (id: string | null) => {
+    const row = connections.get(id ?? CENTRAL);
+    return waitingText(nameOf(id), row ? { state: stateFor(id)!, sending: id === null || row.sending === 1 } : null);
+  };
+  return { connections, nameOf, stateFor, waitingOf };
+}
+
+// Voor de voorvertoning: per afzenderwijk de opmaak en fictieve voorbeeldwaarden.
+async function mailPreview(env: CommEnv, db: D1Database, row: NewsletterRow, scope: ScopeRow): Promise<MailPreview> {
+  const connections = await loadConnections(db);
+  const associations = await associationInfo(db);
+  const info = (await garageEventInfo(db, row.event_id)) ?? { title: row.name, year: row.year, date: null, startTime: null, endTime: null };
+  const senders: MailPreview["senders"] = [];
+  for (const id of await sendersOf(db, scope, connections !== null)) {
+    const s = await senderOf(env, id, associations, connections);
+    senders.push({ associationId: id, name: s.name, brand: s.brand, logoUrl: s.logoUrl, values: sampleValues(info, { name: s.name, prefix: s.prefix }) });
+  }
+  return { senders, website: GARAGE_WEBSITE, transactional: isTransactional(scope.template) };
+}
+
 async function garageDetail(db: D1Database, env: CommEnv, id: number): Promise<NewsletterDetail> {
   const row = (await newsletter(db, id))!;
-  return { ...(await detail(db, env, row, GARAGE_BASE)), garage: await scopeInfo(db, (await scopeOf(db, id))!) };
+  const scope = (await scopeOf(db, id))!;
+  return { ...(await detail(db, env, row, GARAGE_BASE)), garage: await scopeInfo(db, scope), mail: await mailPreview(env, db, row, scope) };
 }
 
 async function garageList(db: D1Database, actor: Actor, eventId: string, registrationId: number | null = null) {
@@ -1337,24 +1750,62 @@ function describeScope(info: GarageScope) {
       : info.associationId === null
         ? `Deelnemers van alle wijken samen (gezamenlijke mail) met status ${statuses}`
         : `Deelnemers van ${info.associationName ?? info.associationId} met status ${statuses}`;
-  return `${who}. Eén mail per uniek adres. De lijst wordt vastgelegd op het moment van verzenden.`;
+  const noWijk = info.registrationId === null ? " Een inschrijving zonder wijk krijgt niets tot de wijk gekend is." : "";
+  return (
+    `${who}. Elk adres krijgt de mail één keer per wijk, en één keer per inschrijving als de mail een inschrijvingsnummer, ` +
+    `verkoopadres, status of locatienummer bevat. Elke wijk verstuurt via haar eigen e-mailverbinding.${noWijk} ` +
+    "De lijst wordt vastgelegd op het moment van verzenden."
+  );
 }
 
-async function garageRecipients(db: D1Database, actor: Actor, row: NewsletterRow, scope: ScopeRow): Promise<RecipientsAnswer> {
-  const overview = await recipientsFor(db, row);
+// Voor wie, per afzenderwijk: "Alleen Hemelrijk", "Beide wijken" (of "Alle wijken"), met het aantal berichten en waarom
+// ze (nog) wachten. Alleen aantallen: geen adressen van een andere wijk.
+async function audienceOf(env: CommEnv, db: D1Database, overview: RecipientOverview, scope: ScopeRow): Promise<Audience | undefined> {
+  const view = await connectionView(env, db);
+  if (!view) return undefined;
+  const counts = new Map<string | null, number>();
+  for (const r of overview.rows) if (r.state === "ok") counts.set(r.sender ?? null, (counts.get(r.sender ?? null) ?? 0) + 1);
+  const ids = await sendersOf(db, scope, true);
+  for (const id of counts.keys()) if (!ids.includes(id)) ids.push(id);
+  const groups = ids.map((id) => {
+    const messages = counts.get(id) ?? 0;
+    return { associationId: id, name: view.nameOf(id), messages, connection: view.stateFor(id), waiting: messages ? view.waitingOf(id) : null };
+  });
+  const joint = scope.association_id === null && scope.registration_id === null;
+  const label = joint ? (ids.length === 2 ? "Beide wijken" : "Alle wijken") : `Alleen ${shortName(view.nameOf(ids[0] ?? null))}`;
+  return { label, groups };
+}
+
+async function garageRecipients(env: CommEnv, db: D1Database, actor: Actor, row: NewsletterRow, scope: ScopeRow): Promise<RecipientsAnswer> {
+  const { overview } = await messagesFor(db, row);
   const visible = await visibleEmails(db, actor, row.event_id);
   const rows = visible ? overview.rows.filter((r) => visible.has(r.email)) : overview.rows;
+  const audience = await audienceOf(env, db, overview, scope);
   return {
     ...overview,
     rows,
     erased: false,
     ...(visible ? { hidden: overview.rows.length - rows.length } : {}),
     description: describeScope(await scopeInfo(db, scope)),
+    ...(audience ? { audience } : {}),
   };
 }
 
-async function garageHistory(db: D1Database, actor: Actor, row: NewsletterRow): Promise<SendHistory> {
-  const all = await history(db, row);
+async function garageHistory(env: CommEnv, db: D1Database, actor: Actor, row: NewsletterRow): Promise<SendHistory> {
+  const view = await connectionView(env, db);
+  const all = (await history(db, row, view !== null)).map((s) =>
+    view
+      ? {
+          ...s,
+          recipients: s.recipients.map((r) => ({
+            ...r,
+            senderName: view.nameOf(r.sender ?? null),
+            // Waarom een wachtend bericht nog niet vertrekt ("Wacht op verbinding Hemelrijk").
+            waiting: r.status === "wachtend" && s.status === "bezig" ? view.waitingOf(r.sender ?? null) : null,
+          })),
+        }
+      : s,
+  );
   const visible = await visibleEmails(db, actor, row.event_id);
   if (!visible) return all;
   // Een testmail gaat naar beheerdersadressen; bij de echte verzending alleen de adressen die hij mag zien.
@@ -1566,7 +2017,7 @@ async function participantHistory(db: D1Database, actor: Actor, id: number): Pro
       name: r.name as string,
       templateLabel: GARAGE_TEMPLATE_LABELS[r.template as GarageTemplate] ?? String(r.template),
       mode: r.mode as SendSummary["mode"],
-      confirmation: String(r.idempotency_key).startsWith("bevestiging:"),
+      confirmation: isAutomatic(String(r.idempotency_key)),
       status: r.status as RecipientStatus,
       reason: r.reason as string | null,
       at: (r.accepted_at as string | null) ?? (r.updated_at as string),
@@ -1576,137 +2027,444 @@ async function participantHistory(db: D1Database, actor: Actor, id: number): Pro
   };
 }
 
-// ---------- Automatische inschrijvingsbevestiging ----------
+// ---------- Automatische ontvangst- en deelnamebevestiging ----------
+//
+// Bij elke ophaalronde van het script (claimNewsletters), via dezelfde wachtrij: één definitieve verzendactie per
+// goedgekeurde versie, aangevuld met de nieuwe inschrijvingen. Alleen met migratie 0024 (zonder afzender per wijk zou
+// een bevestiging via Oosthoek vertrekken), en alleen:
+// - als confirm_mail van het jaar aan staat (standaard uit) én de schakelaar van de wijk (E-mailverbindingen:
+//   auto_receipt voor de ontvangstbevestiging, auto_approval voor de deelnamebevestiging);
+// - met het goedgekeurde sjabloon van DIE wijk (een wijkmail, niet gezamenlijk; de nieuwste goedkeuring wint), dus via de
+//   verbinding van die wijk;
+// - hoogstens één keer per inschrijving (comm_garage_confirmations, comm_garage_approvals).
+// Ontvangstbevestiging: voor inschrijvingen van ná de goedkeuring, niet geannuleerd; een inschrijving zonder wijk wacht
+// tot de wijk gekend is. Deelnamebevestiging: voor inschrijvingen die goedgekeurd (of bevestigd) worden terwijl alles aan
+// staat. Wie inschrijft of goedgekeurd wordt terwijl het uit staat of zonder passende goedgekeurde mail, wordt gemarkeerd
+// zonder mail en krijgt ook later geen automatische mail. Grens: wat tussen twee ophaalrondes (±5 minuten) vóór het
+// aanzetten gebeurt, krijgt er wel een. Een gestopte mail stopt ook de automatische mails van die versie.
+// Transactioneel: de afmeldlijst van de nieuwsbrieven geldt niet; de uitsluitingen van het bestuur wel.
 
 const CONFIRM_BATCH = 200;
-type ConfirmCandidate = NewsletterRow & { scope_association: string | null };
+type AutoCandidate = NewsletterRow & { scope_association: string };
+type AutoRegistration = { id: number; event_id: string; email: string; association_id: string; created_at: string; erased_at?: string | null };
+type AutoKind = { table: "comm_garage_confirmations" | "comm_garage_approvals"; prefix: string; action: string };
+const RECEIPT: AutoKind = { table: "comm_garage_confirmations", prefix: "bevestiging:", action: "inschrijvingsbevestiging klaargezet" };
+const APPROVAL: AutoKind = { table: "comm_garage_approvals", prefix: "goedkeuring:", action: "deelnamebevestiging klaargezet" };
+const isAutomatic = (key: string) => key.startsWith(RECEIPT.prefix) || key.startsWith(APPROVAL.prefix);
 
-// Bij elke ophaalronde van het script (claimNewsletters): elke nieuwe Garageverkoopinschrijving krijgt één keer de
-// goedgekeurde inschrijvingsbevestiging, via dezelfde wachtrij (één definitieve verzendactie per goedgekeurde versie,
-// aangevuld met de nieuwe adressen). Alleen als confirm_mail van het jaar aan staat (standaard uit), alleen voor
-// inschrijvingen van ná de goedkeuring, niet voor geannuleerde. Een wijkmail gaat voor op een gezamenlijke; de nieuwste
-// goedkeuring wint. Een gestopte bevestigingsmail stopt ook de automatische bevestigingen.
-// Wie inschrijft terwijl confirm_mail uit staat, wordt bij de eerstvolgende ophaalronde gemarkeerd (zonder mail) en
-// krijgt ook geen bevestiging als confirm_mail later aangaat. Grens: een inschrijving van na de laatste ophaalronde
-// (hoogstens ±5 minuten) vóór het aanzetten krijgt er wel een.
-export async function queueGarageConfirmations(db: D1Database) {
-  let candidates: ConfirmCandidate[];
+// De goedgekeurde wijkmails van dit sjabloon waarvoor confirm_mail en de schakelaar van de wijk aan staan.
+async function autoCandidates(db: D1Database, template: GarageTemplate, flag: "auto_receipt" | "auto_approval") {
+  const { results } = await db
+    .prepare(
+      `SELECT n.*, g.association_id AS scope_association FROM comm_newsletters n
+       JOIN comm_garage g ON g.newsletter_id = n.id JOIN garage_events e ON e.id = g.event_id
+       JOIN mail_connections m ON m.association_id = g.association_id
+       WHERE g.template = ?1 AND g.registration_id IS NULL AND e.confirm_mail = 1 AND m.${flag} = 1
+         AND n.status IN ('goedgekeurd', 'bezig', 'verzonden') AND n.approved_snapshot_id IS NOT NULL AND n.version = n.approved_version
+       ORDER BY n.approved_at DESC, n.id DESC`,
+    )
+    .bind(template)
+    .all<AutoCandidate>();
+  const valid: AutoCandidate[] = [];
+  for (const c of results) if (c.approved_at && (await isValid(c))) valid.push(c);
+  return valid;
+}
+
+const markWithoutMail = (db: D1Database, kind: AutoKind, ids: number[]) =>
+  db
+    .prepare(
+      `INSERT INTO ${kind.table} (registration_id, newsletter_id, send_id, created_at)
+       SELECT j.value, NULL, NULL, ?2 FROM json_each(?1) j WHERE true ON CONFLICT DO NOTHING`,
+    )
+    .bind(JSON.stringify(ids), nowIso())
+    .run();
+
+// Verdeelt de inschrijvingen over de passende wijkmail (zelfde jaar, zelfde wijk) en zet ze klaar. Geen passende mail:
+// gemarkeerd zonder mail.
+async function queueAutomatic(
+  db: D1Database,
+  kind: AutoKind,
+  valid: AutoCandidate[],
+  registrations: AutoRegistration[],
+  fits: (c: AutoCandidate, r: AutoRegistration) => boolean,
+) {
+  const groups = new Map<number, { row: AutoCandidate; list: AutoRegistration[] }>();
+  const none: number[] = [];
+  for (const r of registrations) {
+    const row = valid.find((c) => c.event_id === r.event_id && c.scope_association === r.association_id && fits(c, r));
+    if (!row) {
+      none.push(r.id);
+      continue;
+    }
+    const group = groups.get(row.id) ?? { row, list: [] };
+    group.list.push(r);
+    groups.set(row.id, group);
+  }
+  if (none.length) await markWithoutMail(db, kind, none);
+  let queued = 0;
+  for (const { row, list } of groups.values()) queued += await appendAutomatic(db, kind, row, list);
+  return queued;
+}
+
+async function appendAutomatic(db: D1Database, kind: AutoKind, row: AutoCandidate, list: AutoRegistration[]) {
+  const now = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO comm_sends (newsletter_id, snapshot_id, kind, mode, version, content, status, send_after, idempotency_key, created_at)
+       SELECT n.id, s.id, 'definitief', 'automatisch', s.version, s.content, 'bezig', ?2, ?3 || s.id, ?2
+       FROM comm_newsletters n JOIN comm_snapshots s ON s.id = n.approved_snapshot_id
+       WHERE n.id = ?1 AND n.version = n.approved_version
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(row.id, now, kind.prefix)
+    .run();
+  const send = await db
+    .prepare("SELECT * FROM comm_sends WHERE snapshot_id = ?1 AND kind = 'definitief'")
+    .bind(row.approved_snapshot_id)
+    .first<SendRow>();
+  if (!send) return 0;
+  if (send.status === "geannuleerd") {
+    await markWithoutMail(db, kind, list.map((r) => r.id));
+    return 0;
+  }
+  const per = perRegistration(contentOf(send));
+  const { results: excluded } = await db.prepare("SELECT email FROM comm_exclusions WHERE newsletter_id = ?1").bind(row.id).all<{ email: string }>();
+  const out = new Set(excluded.map((r) => r.email));
+  const seen = new Set<string>();
+  const entries: { e: string; s: string; r: string | null; w: string; g: number }[] = [];
+  for (const r of list) {
+    const e = normalizeEmail(r.email);
+    // Zonder gegevens van de inschrijving in de mail: hetzelfde adres hoogstens één keer per verzendactie en wijk.
+    if (!per && seen.has(`${e}|${r.association_id}`)) continue;
+    seen.add(`${e}|${r.association_id}`);
+    const reason = !e ? SKIP_REASON.ontbreekt : !validEmail(e) ? SKIP_REASON.ongeldig : out.has(e) ? SKIP_REASON.uitgesloten : null;
+    entries.push({ e, s: reason ? "overgeslagen" : "wachtend", r: reason, w: r.association_id, g: r.id });
+  }
+  await db.batch([
+    // Elk bericht via de verbinding van de wijk van de inschrijving (sender), nooit via een andere wijk.
+    db
+      .prepare(
+        `INSERT INTO comm_recipients (send_id, email, status, reason, sender, registration_id, updated_at)
+         SELECT ?1, json_extract(j.value, '$.e'), json_extract(j.value, '$.s'), json_extract(j.value, '$.r'), json_extract(j.value, '$.w'),
+           json_extract(j.value, '$.g'), ?3
+         FROM json_each(?2) j
+         WHERE ?4 = 1 OR NOT EXISTS (SELECT 1 FROM comm_recipients x WHERE x.send_id = ?1 AND x.email = json_extract(j.value, '$.e')
+           AND x.sender IS json_extract(j.value, '$.w'))
+         ON CONFLICT DO NOTHING`,
+      )
+      .bind(send.id, JSON.stringify(entries), now, per ? 1 : 0),
+    db
+      .prepare(
+        `INSERT INTO ${kind.table} (registration_id, newsletter_id, send_id, created_at)
+         SELECT j.value, ?2, ?3, ?4 FROM json_each(?1) j WHERE true ON CONFLICT DO NOTHING`,
+      )
+      .bind(JSON.stringify(list.map((r) => r.id)), row.id, send.id, now),
+    db
+      .prepare(
+        "UPDATE comm_sends SET status = 'bezig', finished_at = NULL WHERE id = ?1 AND EXISTS (SELECT 1 FROM comm_recipients WHERE send_id = ?1 AND status = 'wachtend')",
+      )
+      .bind(send.id),
+    db
+      .prepare(
+        `UPDATE comm_newsletters SET status = 'bezig', scheduled_at = NULL, updated_at = ?2
+         WHERE id = ?1 AND status IN ('goedgekeurd', 'verzonden') AND EXISTS (SELECT 1 FROM comm_sends WHERE id = ?3 AND status = 'bezig')`,
+      )
+      .bind(row.id, now, send.id),
+    log(db, row.id, kind.action, `${list.length} inschrijving(en)`, send.id),
+  ]);
+  return list.length;
+}
+
+// Ontvangstbevestiging (sjabloon inschrijvingsbevestiging, schakelaar auto_receipt).
+export async function queueGarageConfirmations(db: D1Database, connections: Connections | null) {
+  if (!connections) return 0;
+  let valid: AutoCandidate[];
   try {
     await db
       .prepare(
         `INSERT INTO comm_garage_confirmations (registration_id, newsletter_id, send_id, created_at)
          SELECT r.id, NULL, NULL, ?1 FROM garage_registrations r JOIN garage_events e ON e.id = r.event_id
-         WHERE e.confirm_mail = 0 AND NOT EXISTS (SELECT 1 FROM comm_garage_confirmations c WHERE c.registration_id = r.id)
+           LEFT JOIN mail_connections m ON m.association_id = r.association_id
+         WHERE (e.confirm_mail = 0 OR (r.association_id IS NOT NULL AND IFNULL(m.auto_receipt, 0) = 0))
+           AND NOT EXISTS (SELECT 1 FROM comm_garage_confirmations c WHERE c.registration_id = r.id)
          ON CONFLICT DO NOTHING`,
       )
       .bind(nowIso())
       .run();
-    ({ results: candidates } = await db
-      .prepare(
-        `SELECT n.*, g.association_id AS scope_association FROM comm_newsletters n
-         JOIN comm_garage g ON g.newsletter_id = n.id JOIN garage_events e ON e.id = g.event_id
-         WHERE g.template = 'inschrijvingsbevestiging' AND g.registration_id IS NULL AND e.confirm_mail = 1
-           AND n.status IN ('goedgekeurd', 'bezig', 'verzonden') AND n.approved_snapshot_id IS NOT NULL AND n.version = n.approved_version
-         ORDER BY g.association_id IS NULL, n.approved_at DESC, n.id DESC`,
-      )
-      .all<ConfirmCandidate>());
+    valid = await autoCandidates(db, "inschrijvingsbevestiging", "auto_receipt");
   } catch (error) {
     // Zonder migratie 0020/0021 is er geen Garageverkoop: de Sinterklaasmails gaan gewoon door.
     if (errorMessage(error).includes("no such table")) return 0;
     throw error;
   }
-  const valid: ConfirmCandidate[] = [];
-  for (const c of candidates) if (c.approved_at && (await isValid(c))) valid.push(c);
   if (!valid.length) return 0;
   const since = valid.map((c) => c.approved_at!).sort()[0];
-  const { results: registrations } = await db
+  const { results } = await db
     .prepare(
       `SELECT r.id, r.event_id, r.email, r.association_id, r.created_at FROM garage_registrations r
-       WHERE r.event_id IN (SELECT value FROM json_each(?1)) AND r.created_at >= ?2 AND r.erased_at IS NULL
-         AND r.status <> 'geannuleerd' AND r.email <> '[gewist]'
+       WHERE r.event_id IN (SELECT value FROM json_each(?1)) AND r.association_id IN (SELECT value FROM json_each(?2))
+         AND r.created_at >= ?3 AND r.erased_at IS NULL AND r.status <> 'geannuleerd' AND r.email <> '[gewist]'
          AND NOT EXISTS (SELECT 1 FROM comm_garage_confirmations c WHERE c.registration_id = r.id)
-       ORDER BY r.id DESC LIMIT ?3`,
+       ORDER BY r.id DESC LIMIT ?4`,
     )
-    .bind(JSON.stringify([...new Set(valid.map((c) => c.event_id))]), since, CONFIRM_BATCH)
-    .all<{ id: number; event_id: string; email: string; association_id: string | null; created_at: string }>();
-  const groups = new Map<number, { row: ConfirmCandidate; list: typeof registrations }>();
-  for (const r of registrations) {
-    const row = valid.find(
-      (c) => c.event_id === r.event_id && (c.scope_association === null || c.scope_association === r.association_id) && r.created_at >= c.approved_at!,
-    );
-    if (!row) continue;
-    const group = groups.get(row.id) ?? { row, list: [] };
-    group.list.push(r);
-    groups.set(row.id, group);
-  }
-  let queued = 0;
-  for (const { row, list } of groups.values()) {
-    const now = nowIso();
+    .bind(
+      JSON.stringify([...new Set(valid.map((c) => c.event_id))]),
+      JSON.stringify([...new Set(valid.map((c) => c.scope_association))]),
+      since,
+      CONFIRM_BATCH,
+    )
+    .all<AutoRegistration>();
+  return queueAutomatic(db, RECEIPT, valid, results, (c, r) => r.created_at >= c.approved_at!);
+}
+
+// Deelnamebevestiging (sjabloon deelnamebevestiging, schakelaar auto_approval): één keer per goedgekeurde inschrijving.
+export async function queueGarageApprovals(db: D1Database, connections: Connections | null) {
+  if (!connections) return 0;
+  let valid: AutoCandidate[];
+  let registrations: AutoRegistration[];
+  try {
     await db
       .prepare(
-        `INSERT INTO comm_sends (newsletter_id, snapshot_id, kind, mode, version, content, status, send_after, idempotency_key, created_at)
-         SELECT n.id, s.id, 'definitief', 'automatisch', s.version, s.content, 'bezig', ?2, 'bevestiging:' || s.id, ?2
-         FROM comm_newsletters n JOIN comm_snapshots s ON s.id = n.approved_snapshot_id
-         WHERE n.id = ?1 AND n.version = n.approved_version
+        `INSERT INTO comm_garage_approvals (registration_id, newsletter_id, send_id, created_at)
+         SELECT r.id, NULL, NULL, ?1 FROM garage_registrations r JOIN garage_events e ON e.id = r.event_id
+           LEFT JOIN mail_connections m ON m.association_id = r.association_id
+         WHERE r.status IN ('goedgekeurd', 'bevestigd') AND (e.confirm_mail = 0 OR (r.association_id IS NOT NULL AND IFNULL(m.auto_approval, 0) = 0))
+           AND NOT EXISTS (SELECT 1 FROM comm_garage_approvals a WHERE a.registration_id = r.id)
          ON CONFLICT DO NOTHING`,
       )
-      .bind(row.id, now)
+      .bind(nowIso())
       .run();
-    const send = await db
-      .prepare("SELECT * FROM comm_sends WHERE snapshot_id = ?1 AND kind = 'definitief'")
-      .bind(row.approved_snapshot_id)
-      .first<SendRow>();
-    if (!send || send.status === "geannuleerd") continue;
-    const [excluded, unsubscribed] = await db.batch([
-      db.prepare("SELECT email FROM comm_exclusions WHERE newsletter_id = ?1").bind(row.id),
-      db.prepare("SELECT email FROM comm_unsubscribes"),
-    ]);
-    const out = new Set((excluded.results as { email: string }[]).map((r) => r.email));
-    const off = new Set((unsubscribed.results as { email: string }[]).map((r) => r.email));
-    const entries = list.map((r) => {
-      const e = normalizeEmail(r.email);
-      const reason = !e
-        ? SKIP_REASON.ontbreekt
-        : !validEmail(e)
-          ? SKIP_REASON.ongeldig
-          : off.has(e)
-            ? SKIP_REASON.afgemeld
-            : out.has(e)
-              ? SKIP_REASON.uitgesloten
-              : null;
-      return { e, s: reason ? "overgeslagen" : "wachtend", r: reason };
-    });
-    // Hetzelfde adres staat hoogstens één keer in een verzendactie (unieke index): nooit een tweede mail.
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO comm_recipients (send_id, email, status, reason, updated_at)
-           SELECT ?1, json_extract(j.value, '$.e'), json_extract(j.value, '$.s'), json_extract(j.value, '$.r'), ?3 FROM json_each(?2) j WHERE true
-           ON CONFLICT DO NOTHING`,
-        )
-        .bind(send.id, JSON.stringify(entries), now),
-      db
-        .prepare(
-          `INSERT INTO comm_garage_confirmations (registration_id, newsletter_id, send_id, created_at)
-           SELECT j.value, ?2, ?3, ?4 FROM json_each(?1) j WHERE true ON CONFLICT DO NOTHING`,
-        )
-        .bind(JSON.stringify(list.map((r) => r.id)), row.id, send.id, now),
-      db
-        .prepare(
-          "UPDATE comm_sends SET status = 'bezig', finished_at = NULL WHERE id = ?1 AND EXISTS (SELECT 1 FROM comm_recipients WHERE send_id = ?1 AND status = 'wachtend')",
-        )
-        .bind(send.id),
-      db
-        .prepare(
-          `UPDATE comm_newsletters SET status = 'bezig', scheduled_at = NULL, updated_at = ?2
-           WHERE id = ?1 AND status IN ('goedgekeurd', 'verzonden') AND EXISTS (SELECT 1 FROM comm_sends WHERE id = ?3 AND status = 'bezig')`,
-        )
-        .bind(row.id, now, send.id),
-      log(db, row.id, "inschrijvingsbevestiging klaargezet", `${list.length} nieuwe inschrijving(en)`, send.id),
-    ]);
-    queued += list.length;
+    valid = await autoCandidates(db, "deelnamebevestiging", "auto_approval");
+    ({ results: registrations } = await db
+      .prepare(
+        `SELECT r.id, r.event_id, r.email, r.association_id, r.created_at, r.erased_at FROM garage_registrations r
+         WHERE r.status IN ('goedgekeurd', 'bevestigd') AND r.association_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM comm_garage_approvals a WHERE a.registration_id = r.id)
+         ORDER BY r.id LIMIT ?1`,
+      )
+      .bind(CONFIRM_BATCH)
+      .all<AutoRegistration>());
+  } catch (error) {
+    if (errorMessage(error).includes("no such table")) return 0;
+    throw error;
   }
-  return queued;
+  if (!registrations.length) return 0;
+  return queueAutomatic(db, APPROVAL, valid, registrations, (_, r) => !r.erased_at && r.email !== "[gewist]");
+}
+
+// ---------- E-mailverbindingen per wijk (/api/beheer/garage/mailverbindingen/...) ----------
+//
+// Rechten (src/garage/regels.ts): de hoofdbeheerder ziet en beheert alle verbindingen en ziet de technische details; een
+// garage_beheerder met wijk ziet de verbindingen (zonder technische details) en beheert alleen die van de eigen wijk.
+// alleen_lezen of zonder wijk: niets. Oosthoek heeft geen koppelsleutel: dat is het bestaande script met het
+// Cloudflare-geheim MAIL_API_TOKEN.
+
+const NO_CONNECTIONS =
+  "E-mailverbindingen per wijk zijn nog niet ingesteld: de databasemigratie 0024 ontbreekt. Alle mails vertrekken nog via de centrale verbinding.";
+const CENTRAL_KEY =
+  "Oosthoek verstuurt via het bestaande Apps Script van vzwoosthoek@gmail.com met het geheim MAIL_API_TOKEN in Cloudflare. Daarvoor is geen koppelsleutel nodig; dat geheim wijzigen kan alleen in Cloudflare.";
+const SIGNATURE_MAX = 500;
+
+const emptyMailCounts = (): MailCounts => ({ wachtend: 0, in_verwerking: 0, aanvaard: 0, mislukt: 0, onzeker: 0 });
+const mayManage = (actor: Actor, id: string) => isMain(actor) || (actor.role === "garage_beheerder" && actor.associationId === id);
+
+async function mailConnections(env: CommEnv, db: D1Database, actor: Actor): Promise<MailConnectionsAnswer> {
+  const connections = await loadConnections(db);
+  if (!connections) return { available: false, message: NO_CONNECTIONS, connections: [] };
+  const [associations, counted, creators] = await Promise.all([
+    associationList(db),
+    // Alle berichten van de garagemails en verbindingstests per afzender (NULL = centraal, telt bij Oosthoek).
+    db
+      .prepare(
+        `SELECT IFNULL(r.sender, ?1) AS sender, r.status, COUNT(*) AS n FROM comm_recipients r
+         JOIN comm_sends s ON s.id = r.send_id JOIN comm_newsletters n ON n.id = s.newsletter_id
+         WHERE n.event_key IN ('garageverkoop', 'mailverbinding') AND r.status <> 'overgeslagen'
+         GROUP BY IFNULL(r.sender, ?1), r.status`,
+      )
+      .bind(CENTRAL)
+      .all<{ sender: string; status: keyof MailCounts; n: number }>(),
+    isMain(actor)
+      ? db
+          .prepare("SELECT id, name FROM admin_users")
+          .all<{ id: number; name: string }>()
+          .then((r) => r.results)
+      : Promise.resolve([] as { id: number; name: string }[]),
+  ]);
+  const names = new Map(creators.map((u) => [u.id, u.name]));
+  const now = Date.now();
+  return {
+    available: true,
+    connections: associations
+      .filter((a) => connections.has(a.id))
+      .map((a) => toConnection(env, a, connections.get(a.id)!, counted.results, names, actor, now)),
+  };
+}
+
+function toConnection(
+  env: CommEnv,
+  a: { id: string; name: string },
+  c: ConnectionRow,
+  counted: { sender: string; status: keyof MailCounts; n: number }[],
+  names: Map<number, string>,
+  actor: Actor,
+  now = Date.now(),
+): MailConnection {
+  const counts = emptyMailCounts();
+  for (const r of counted) if (r.sender === a.id && r.status in counts) counts[r.status] = r.n;
+  // Het quotum geldt per dag: een melding van vóór vandaag (Belgische tijd) telt niet meer.
+  const today = new Date(now).toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" });
+  const fresh = c.quota_at ? new Date(c.quota_at).toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" }) === today : false;
+  const remaining = fresh ? c.quota_remaining : null;
+  return {
+    associationId: a.id,
+    name: a.name,
+    central: a.id === CENTRAL,
+    keySet: keySetOf(env, a.id, c),
+    state: stateOf(env, a.id, c, now),
+    account: c.account_email,
+    lastContactAt: c.last_contact_at,
+    lastSuccessAt: c.last_success_at,
+    sending: c.sending === 1,
+    autoReceipt: c.auto_receipt === 1,
+    autoApproval: c.auto_approval === 1,
+    signature: c.signature,
+    quota: { remaining, at: fresh ? c.quota_at : null, reached: remaining === 0 },
+    counts,
+    canManage: mayManage(actor, a.id),
+    ...(isMain(actor)
+      ? {
+          technical: {
+            keyCreatedAt: c.token_created_at,
+            keyCreatedBy: c.token_created_by === null ? null : (names.get(c.token_created_by) ?? `gebruiker ${c.token_created_by}`),
+            lastError: c.last_error,
+          },
+        }
+      : {}),
+  };
+}
+
+async function oneConnection(env: CommEnv, db: D1Database, actor: Actor, id: string) {
+  return (await mailConnections(env, db, actor)).connections.find((c) => c.associationId === id) ?? null;
+}
+
+// Testmail van een verbinding: een vaste systeemmail per wijk (event_key 'mailverbinding', nooit in een lijst), als
+// testverzending met die wijk als afzender. Ze vertrekt dus alleen via de verbinding van die wijk.
+async function connectionTest(env: CommEnv, db: D1Database, actor: Actor, id: string, body: Record<string, unknown>) {
+  const a = (await associationInfo(db)).get(id)!;
+  const to = await garageTestRecipients(db, actor, body.to);
+  if (to instanceof Response) return to;
+  const eventId = `${CONNECTION_TEST_KEY}-${id}`;
+  const year = new Date().getUTCFullYear();
+  const content = {
+    ...garageDefaultContent("praktisch", { title: a.name, year, date: null, startTime: null, endTime: null }),
+    subject: `Testmail van de e-mailverbinding van ${a.name}`,
+    preheader: "Deze testmail toont dat de e-mailverbinding werkt.",
+    greeting: "Hallo,",
+    title: "De e-mailverbinding werkt",
+    subtitle: a.name,
+    blocks: [
+      rich(`Deze testmail werd verstuurd via de e-mailverbinding van **${a.name}**, vanuit het eigen Gmail-account van de wijk.`),
+      rich("Zo ziet een mail van de Garageverkoop eruit: met de naam, het logo, de contactgegevens en de handtekening van de wijk."),
+    ],
+    buttons: { facebook: false, website: false },
+    closing: [rich("Met vriendelijke groeten,"), rich(a.name)],
+  };
+  await db
+    .prepare(
+      `INSERT INTO comm_newsletters (event_id, event_key, year, kind, name, content)
+       SELECT ?1, ?2, ?3, 'mededeling', ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM comm_newsletters WHERE event_id = ?1 AND event_key = ?2)`,
+    )
+    .bind(eventId, CONNECTION_TEST_KEY, year, `Testmail e-mailverbinding ${a.name}`, JSON.stringify(content))
+    .run();
+  const row = await db
+    .prepare("SELECT * FROM comm_newsletters WHERE event_id = ?1 AND event_key = ?2 ORDER BY id LIMIT 1")
+    .bind(eventId, CONNECTION_TEST_KEY)
+    .first<NewsletterRow>();
+  // Altijd de actuele standaardtekst (geen beheerbare inhoud): bijwerken als ze intussen veranderde.
+  const text = JSON.stringify(content);
+  if (row!.content !== text)
+    await db.prepare("UPDATE comm_newsletters SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1").bind(row!.id, text, nowIso()).run();
+  const fresh = (await newsletter(db, row!.id))!;
+  return sendTest(db, fresh, { version: fresh.version }, to, [id]);
+}
+
+async function patchConnection(db: D1Database, actor: Actor, id: string, body: Record<string, unknown>) {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  const changes: string[] = [];
+  const flag = (key: string, column: string, label: string) => {
+    if (body[key] === undefined) return true;
+    if (typeof body[key] !== "boolean") return false;
+    values.push(body[key] ? 1 : 0);
+    sets.push(`${column} = ?${values.length + 1}`);
+    changes.push(`${label} ${body[key] ? "aan" : "uit"}`);
+    return true;
+  };
+  if (!flag("sending", "sending", "verzenden") || !flag("autoReceipt", "auto_receipt", "automatische ontvangstbevestiging") || !flag("autoApproval", "auto_approval", "automatische deelnamebevestiging"))
+    return fail(400, "VALIDATIE", "Ongeldige instelling.");
+  if (body.signature !== undefined) {
+    if (body.signature !== null && typeof body.signature !== "string") return fail(400, "VALIDATIE", "Ongeldige handtekening.");
+    const text = typeof body.signature === "string" ? body.signature.replace(/\r\n?/g, "\n").replace(/[^\S\n]+$/gm, "").trim() : "";
+    if (text.length > SIGNATURE_MAX) return fail(400, "VALIDATIE", `De handtekening is te lang (hoogstens ${SIGNATURE_MAX} tekens).`);
+    if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return fail(400, "VALIDATIE", "De handtekening bevat ongeldige tekens.");
+    values.push(text || null);
+    sets.push(`signature = ?${values.length + 1}`);
+    changes.push("handtekening gewijzigd");
+  }
+  if (!sets.length) return fail(400, "VALIDATIE", "Niets om te wijzigen.");
+  const now = nowIso();
+  await db.batch([
+    db.prepare(`UPDATE mail_connections SET ${sets.join(", ")}, updated_at = ?${values.length + 2} WHERE association_id = ?1`).bind(id, ...values, now),
+    auditStatement(db, actor, "e-mailverbinding gewijzigd", `wijk ${id}: ${changes.join(", ")}`, null, id),
+  ]);
+  return null;
+}
+
+// Nieuwe koppelsleutel: één keer getoond, alleen de hash bewaard; de vorige sleutel werkt meteen niet meer. Het logboek
+// vermeldt alleen dat er een sleutel gemaakt werd, nooit de sleutel zelf.
+async function newConnectionKey(env: CommEnv, db: D1Database, actor: Actor, id: string, body: Record<string, unknown>) {
+  if (id === CENTRAL) return fail(400, "VALIDATIE", CENTRAL_KEY);
+  if (body.confirm !== true) return fail(400, "VALIDATIE", "Bevestig eerst dat je een nieuwe koppelsleutel wilt maken.");
+  const key = newKey();
+  const now = nowIso();
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE mail_connections SET token_hash = ?2, token_created_at = ?3, token_created_by = ?4, last_contact_at = NULL,
+           account_email = NULL, last_error = NULL, quota_remaining = NULL, quota_at = NULL, updated_at = ?3
+         WHERE association_id = ?1`,
+      )
+      .bind(id, await sha256Hex(key), now, actor.id ?? null),
+    auditStatement(db, actor, "koppelsleutel e-mailverbinding aangemaakt", `wijk ${id}`, null, id),
+  ]);
+  const answer: MailKeyAnswer = { key, connection: (await oneConnection(env, db, actor, id))! };
+  return json(answer);
+}
+
+export async function handleMailConnections(request: Request, env: CommEnv, actor: Actor, path: string[]) {
+  const method = request.method;
+  const [, , id, action, ...rest] = path;
+  if (!garageUser(actor)) return DENIED();
+  if (method !== "GET" && !trustedMutation(request)) return fail(403, "VERBODEN", "Verzoek geweigerd.");
+  if (rest.length) return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
+  const db = env.DB!;
+  try {
+    if (!id && method === "GET") return json(await mailConnections(env, db, actor));
+    if (!id) return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
+    const connections = await loadConnections(db);
+    if (!connections) return fail(503, "NIET_GECONFIGUREERD", NO_CONNECTIONS);
+    if (!connections.has(id)) return fail(404, "NIET_GEVONDEN", "Onbekende wijk.");
+    if (!mayManage(actor, id)) return DENIED();
+    const body = method === "GET" ? {} : ((await readBody(request)) ?? {});
+    if (!action && method === "GET") return json(await oneConnection(env, db, actor, id));
+    if (!action && method === "PATCH") return (await patchConnection(db, actor, id, body)) ?? json(await oneConnection(env, db, actor, id));
+    if (action === "koppelsleutel" && method === "POST") return await newConnectionKey(env, db, actor, id, body);
+    if (action === "testmail" && method === "POST") return await connectionTest(env, db, actor, id, body);
+    return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
+  } catch (error) {
+    if (missingTable(error)) return fail(503, "NIET_GECONFIGUREERD", MIGRATION_OFF);
+    throw error;
+  }
 }
 
 // ---------- Router (/api/beheer/garage/communicatie/...) ----------
@@ -1794,8 +2552,8 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
       const fresh = async (status = 200) => json(await garageDetail(db, env, row.id), status);
       if (!action && method === "GET") return await fresh();
       if (!action && method === "PATCH") return (await patchGarage(db, actor, row, scope, body)) ?? (await fresh());
-      if (action === "ontvangers" && method === "GET") return json(await garageRecipients(db, actor, row, scope));
-      if (action === "historiek" && method === "GET") return json(await garageHistory(db, actor, row));
+      if (action === "ontvangers" && method === "GET") return json(await garageRecipients(env, db, actor, row, scope));
+      if (action === "historiek" && method === "GET") return json(await garageHistory(env, db, actor, row));
       if (method !== "POST") return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
       switch (action) {
         case "afbeeldingen":
@@ -1814,7 +2572,10 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
           return (await approve(db, row, body)) ?? (await fresh());
         case "test": {
           const to = await garageTestRecipients(db, actor, body.to);
-          return to instanceof Response ? to : await sendTest(db, row, body, to);
+          if (to instanceof Response) return to;
+          // Via de verbinding(en) die de echte mail ook gebruikt: een gezamenlijke mail één test per wijk.
+          const perWijk = (await loadConnections(db)) !== null;
+          return await sendTest(db, row, body, to, perWijk ? await sendersOf(db, scope, true) : undefined);
         }
         case "versturen":
           return await sendNow(db, row, body);
@@ -1829,7 +2590,7 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
           const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
           if (visible && !visible.has(email)) return fail(403, "VERBODEN", OUTSIDE);
           const res = await setExclusion(db, row, body);
-          return res.ok ? json(await garageRecipients(db, actor, row, scope)) : res;
+          return res.ok ? json(await garageRecipients(env, db, actor, row, scope)) : res;
         }
       }
     }

@@ -12,6 +12,7 @@ import { GarageHistoriek } from "./GarageHistoriek";
 import { GarageInschrijvingen } from "./GarageInschrijvingen";
 import { GarageInstellingen } from "./GarageInstellingen";
 import { GarageJaarplanning } from "./GarageJaarplanning";
+import { GarageMailverbindingen } from "./GarageMailverbindingen";
 import { GarageStraten } from "./GarageStraten";
 import { GarageVerkoopkaart } from "./GarageVerkoopkaart";
 import { GarageWijken } from "./GarageWijken";
@@ -121,6 +122,8 @@ function screen(view: GarageView, ctx: GarageContext, id: number | null, query: 
       return <GarageWijken ctx={ctx} />;
     case "straten":
       return <GarageStraten ctx={ctx} />;
+    case "mail":
+      return <GarageMailverbindingen ctx={ctx} />;
     case "inschrijvingen":
       return <GarageInschrijvingen ctx={ctx} initialStatus={query.get("status")} />;
     case "deelnemers":

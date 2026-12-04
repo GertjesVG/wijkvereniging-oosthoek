@@ -46,13 +46,14 @@ export const STATUS_LABELS: Record<NewsletterStatus, string> = {
 };
 
 export type RecipientStatus = "wachtend" | "in_verwerking" | "aanvaard" | "mislukt" | "onzeker" | "overgeslagen";
-// "Door Gmail aanvaard", nooit "afgeleverd": MailApp meldt alleen dat Gmail het bericht aannam, niet dat het aankwam.
+// Mensentaal (opdracht 04-12-2026 §14). "Verzonden" = Gmail nam het bericht aan om te versturen (MailApp meldt niet of
+// het aankwam): nooit "afgeleverd". "Verzending onzeker" = geen terugmelding; wordt nooit vanzelf opnieuw verstuurd.
 export const RECIPIENT_LABELS: Record<RecipientStatus, string> = {
-  wachtend: "Nog te versturen",
-  in_verwerking: "In verwerking",
-  aanvaard: "Door Gmail aanvaard",
+  wachtend: "Wacht op verzending",
+  in_verwerking: "Wordt verstuurd",
+  aanvaard: "Verzonden",
   mislukt: "Mislukt",
-  onzeker: "Onzeker",
+  onzeker: "Verzending onzeker",
   overgeslagen: "Overgeslagen",
 };
 
@@ -301,8 +302,10 @@ const EMAIL = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+\.[^\s@<>()[\]",;:\\]{2
 export const normalizeEmail = (value: string) => value.normalize("NFC").replace(/\s+/g, "").toLowerCase();
 export const validEmail = (value: string) => value.length <= 254 && EMAIL.test(value);
 
-export type RecipientState = "ok" | "ongeldig" | "ontbreekt" | "uitgesloten" | "afgemeld" | "ontvangen";
-export type RecipientRow = { email: string; registrations: number; state: RecipientState };
+// geen_wijk: een Garageverkoopinschrijving zonder (zekere) wijk wacht op controle en krijgt geen wijkmail.
+export type RecipientState = "ok" | "ongeldig" | "ontbreekt" | "uitgesloten" | "afgemeld" | "ontvangen" | "geen_wijk";
+// registrationId en sender alleen bij de Garageverkoop: voor welke inschrijving het bericht is en via welke wijk het vertrekt.
+export type RecipientRow = { email: string; registrations: number; state: RecipientState; registrationId?: number | null; sender?: string | null };
 export type RecipientOverview = {
   registrations: number;
   unique: number;
@@ -315,7 +318,13 @@ export type RecipientOverview = {
   received: number;
   merged: number;
   rows: RecipientRow[];
+  // Alleen bij de Garageverkoop: inschrijvingen waarvan de wijk nog niet gekend is (overgeslagen).
+  noWijk?: number;
 };
+
+// Eén bericht van een verzending. key = waarop samengevoegd wordt (standaard het adres: één mail per uniek adres); de
+// Garageverkoop voegt samen per adres en wijk, of per inschrijving als de mail persoonlijke inschrijvingsgegevens bevat.
+export type RecipientEntry = { email: string; key?: string; registrationId?: number | null; sender?: string | null; noWijk?: boolean };
 
 // Eén mail per uniek adres: één ouder met drie inschrijvingen krijgt één mail. Ongeldige of ontbrekende adressen,
 // uitgesloten adressen en de afmeldlijst worden gemarkeerd en overgeslagen.
@@ -325,13 +334,26 @@ export function collectRecipients(
   unsubscribed: Iterable<string> = [],
   received: Iterable<string> = [],
 ): RecipientOverview {
+  return collectMessages(emails.map((email) => ({ email })), excluded, unsubscribed, received);
+}
+
+// Zoals collectRecipients, per bericht (sleutel). received = sleutels van berichten die al vertrokken in een eerdere
+// definitieve verzending van dezelfde mail. Een rij krijgt registrationId en sender alleen als het bericht ze heeft.
+export function collectMessages(
+  entries: RecipientEntry[],
+  excluded: Iterable<string> = [],
+  unsubscribed: Iterable<string> = [],
+  received: Iterable<string> = [],
+): RecipientOverview {
   const out = new Set(excluded);
   const off = new Set(unsubscribed);
   const done = new Set(received);
-  const byEmail = new Map<string, RecipientRow>();
-  for (const raw of emails) {
-    const email = normalizeEmail(raw ?? "");
-    const row = byEmail.get(email);
+  const byKey = new Map<string, RecipientRow>();
+  let garage = false;
+  for (const entry of entries) {
+    const email = normalizeEmail(entry.email ?? "");
+    const key = entry.key ?? email;
+    const row = byKey.get(key);
     if (row) {
       row.registrations++;
       continue;
@@ -340,19 +362,23 @@ export function collectRecipients(
       ? "ontbreekt"
       : !validEmail(email)
         ? "ongeldig"
-        : off.has(email)
-          ? "afgemeld"
-          : out.has(email)
-            ? "uitgesloten"
-            : done.has(email)
-              ? "ontvangen"
-              : "ok";
-    byEmail.set(email, { email, registrations: 1, state });
+        : entry.noWijk
+          ? "geen_wijk"
+          : off.has(email)
+            ? "afgemeld"
+            : out.has(email)
+              ? "uitgesloten"
+              : done.has(key)
+                ? "ontvangen"
+                : "ok";
+    const extra = entry.registrationId !== undefined || entry.sender !== undefined;
+    if (extra || entry.noWijk !== undefined) garage = true;
+    byKey.set(key, { email, registrations: 1, state, ...(extra ? { registrationId: entry.registrationId ?? null, sender: entry.sender ?? null } : {}) });
   }
-  const rows = [...byEmail.values()].sort((a, b) => a.email.localeCompare(b.email));
+  const rows = [...byKey.values()].sort((a, b) => a.email.localeCompare(b.email) || (a.registrationId ?? 0) - (b.registrationId ?? 0));
   const count = (state: RecipientState) => rows.filter((r) => r.state === state).length;
   return {
-    registrations: emails.length,
+    registrations: entries.length,
     unique: rows.length,
     sendable: count("ok"),
     invalid: count("ongeldig"),
@@ -360,8 +386,9 @@ export function collectRecipients(
     excluded: count("uitgesloten"),
     unsubscribed: count("afgemeld"),
     received: count("ontvangen"),
-    merged: emails.length - rows.length,
+    merged: entries.length - rows.length,
     rows,
+    ...(garage ? { noWijk: count("geen_wijk") } : {}),
   };
 }
 

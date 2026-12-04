@@ -3,8 +3,9 @@
 // legt het uit in gewone woorden en vraagt vóór de definitieve verzending een duidelijke bevestiging.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarClock, CheckCircle2, FlaskConical, RefreshCw, Send, Square } from "lucide-react";
-import type { NewsletterDetail, RecipientsAnswer, SendHistory, SendSummary } from "../../communicatie/api";
+import type { Audience, NewsletterDetail, RecipientsAnswer, SendHistory, SendSummary } from "../../communicatie/api";
 import { RECIPIENT_LABELS, SENDER, type RecipientState, type RecipientStatus } from "../../communicatie/inhoud";
+import { CONNECTION_LABELS, shortName } from "../../communicatie/verbinding";
 import { toBrusselsInput } from "../../inschrijving/periode";
 import { describeError } from "../client";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
@@ -63,8 +64,17 @@ const STATE_LABELS: Record<RecipientState, string> = {
   uitgesloten: "Uitgesloten",
   afgemeld: "Afgemeld — overgeslagen",
   ontvangen: "Al ontvangen — overgeslagen",
+  geen_wijk: "Wijk nog niet gekend — wacht op controle",
 };
-const STATE_TONES: Record<RecipientState, string> = { ok: "ok", ongeldig: "bad", ontbreekt: "bad", uitgesloten: "muted", afgemeld: "muted", ontvangen: "muted" };
+const STATE_TONES: Record<RecipientState, string> = {
+  ok: "ok",
+  ongeldig: "bad",
+  ontbreekt: "bad",
+  uitgesloten: "muted",
+  afgemeld: "muted",
+  ontvangen: "muted",
+  geen_wijk: "warn",
+};
 const STATUS_TONES: Record<RecipientStatus, string> = {
   wachtend: "warn",
   in_verwerking: "warn",
@@ -86,6 +96,26 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 }
 
 type Pending = { mode: "nu" } | { mode: "gepland"; at: string };
+
+const senderLabel = (audience: Audience, id: string) => shortName(audience.groups.find((g) => g.associationId === id)?.name ?? id);
+
+// Garageverkoop: voor wie en via welke e-mailverbinding ("Alleen Hemelrijk", "Beide wijken"), met wat (nog) wacht.
+function AudienceNote({ audience }: { audience: Audience }) {
+  return (
+    <div className="note">
+      <strong>Doelgroep: {audience.label}.</strong> Elke wijk verstuurt via haar eigen e-mailverbinding.
+      <ul>
+        {audience.groups.map((g) => (
+          <li key={g.associationId ?? "centraal"}>
+            {shortName(g.name)}: {g.messages} bericht(en)
+            {g.connection && ` · ${CONNECTION_LABELS[g.connection]}`}
+            {g.waiting && <strong> · {g.waiting}</strong>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; answer: RecipientsAnswer | null; onAnswer: (a: RecipientsAnswer) => void }) {
   const comm = useComm();
@@ -121,7 +151,9 @@ function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; an
         <Stat label="Afmeldlijst" value={answer.unsubscribed} hint="overgeslagen" />
         {answer.received > 0 && <Stat label="Al ontvangen" value={answer.received} hint="eerdere verzending" />}
         {(answer.hidden ?? 0) > 0 && <Stat label="Andere wijk" value={answer.hidden!} hint="adres niet zichtbaar" />}
+        {(answer.noWijk ?? 0) > 0 && <Stat label="Wijk nog niet gekend" value={answer.noWijk!} hint="wacht op controle" />}
       </dl>
+      {answer.audience && <AudienceNote audience={answer.audience} />}
       <div className="controls">
         <label className="field">
           <span>Zoeken</span>
@@ -139,9 +171,10 @@ function Recipients({ detail, answer, onAnswer }: { detail: NewsletterDetail; an
       <ErrorNote>{action.error}</ErrorNote>
       <ul className="recipient-list">
         {rows.map((r) => (
-          <li key={r.email || "(leeg)"}>
+          <li key={`${r.email}|${r.registrationId ?? ""}|${r.sender ?? ""}`}>
             <span className="recipient-mail">{r.email || "(geen adres)"}</span>
             {r.registrations > 1 && <span className="muted small">{r.registrations} inschrijvingen</span>}
+            {r.sender && answer.audience && <span className="muted small">via {senderLabel(answer.audience, r.sender)}</span>}
             <span className={`badge badge-${STATE_TONES[r.state]}`}>{STATE_LABELS[r.state]}</span>
             {(r.state === "ok" || r.state === "uitgesloten") && (
               <button
@@ -178,11 +211,13 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
         zien. "Onzeker": het script meldde niets terug — de mail is misschien toch vertrokken en wordt daarom nooit
         automatisch opnieuw verstuurd.
       </p>
-      {history.map((s) => (
+      {history.map((s) => {
+        const withSender = s.recipients.some((r) => r.senderName !== undefined);
+        return (
         <article key={s.id} className={`send-card send-${s.kind}`}>
           <header className="panel-top">
             <div>
-              <strong>{s.confirmation ? "Automatische inschrijvingsbevestiging" : MODE_LABELS[s.mode]}</strong> · versie {s.version} ·{" "}
+              <strong>{s.confirmation ? "Automatische bevestiging" : MODE_LABELS[s.mode]}</strong> · versie {s.version} ·{" "}
               {formatDateTime(s.createdAt)}
               <span className={`badge badge-${s.status === "klaar" ? "ok" : s.status === "bezig" ? "warn" : "bad"}`}>
                 {s.status === "klaar" ? "Afgerond" : s.status === "bezig" ? "Bezig" : "Gestopt"}
@@ -201,11 +236,11 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
           </header>
           <dl className="stats stats-compact">
             <Stat label="Totaal" value={s.counts.total} />
-            <Stat label="Nog te versturen" value={s.counts.wachtend} />
-            <Stat label="In verwerking" value={s.counts.in_verwerking} />
-            <Stat label="Door Gmail aanvaard" value={s.counts.aanvaard} />
+            <Stat label="Wacht op verzending" value={s.counts.wachtend} />
+            <Stat label="Wordt verstuurd" value={s.counts.in_verwerking} />
+            <Stat label="Verzonden" value={s.counts.aanvaard} hint="door Gmail aanvaard" />
             <Stat label="Mislukt" value={s.counts.mislukt} />
-            <Stat label="Onzeker" value={s.counts.onzeker} />
+            <Stat label="Verzending onzeker" value={s.counts.onzeker} />
             <Stat label="Overgeslagen" value={s.counts.overgeslagen} />
           </dl>
           <details>
@@ -215,6 +250,7 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
                 <thead>
                   <tr>
                     <th>Adres</th>
+                    {withSender && <th>Via</th>}
                     <th>Status</th>
                     <th>Pogingen</th>
                     <th>Tijdstip</th>
@@ -225,8 +261,10 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
                   {s.recipients.map((r) => (
                     <tr key={r.id}>
                       <td>{r.email || "(geen adres)"}</td>
+                      {withSender && <td>{r.senderName ? shortName(r.senderName) : "–"}</td>}
                       <td>
                         <span className={`badge badge-${STATUS_TONES[r.status]}`}>{RECIPIENT_LABELS[r.status]}</span>
+                        {r.waiting && <small className="muted"> · {r.waiting}</small>}
                       </td>
                       <td>{r.attempts}</td>
                       <td>{formatDateTime(r.acceptedAt ?? r.updatedAt)}</td>
@@ -238,7 +276,8 @@ export function History({ history, onRetry, busy }: { history: SendHistory | nul
             </div>
           </details>
         </article>
-      ))}
+        );
+      })}
     </section>
   );
 }
@@ -350,7 +389,10 @@ export function SendPanel({
                 onClick={() =>
                   step(
                     () => comm.test(detail.id, detail.version, comm.garage ? testTo.trim() || undefined : undefined),
-                    (r) => `Testmail klaargezet voor ${r.recipients} adres(sen). Het script verstuurt ze binnen 5 minuten.`,
+                    (r) =>
+                      comm.garage
+                        ? `Testmail klaargezet (${r.recipients} bericht(en)), via de e-mailverbinding van elke afzenderwijk. Ze vertrekt zodra die verbinding ze ophaalt (meestal binnen 5 minuten).`
+                        : `Testmail klaargezet voor ${r.recipients} adres(sen). Het script verstuurt ze binnen 5 minuten.`,
                   )
                 }
               >
@@ -497,8 +539,29 @@ export function SendPanel({
               <dd>{detail.content.subject}</dd>
               <dt>Afzender</dt>
               <dd>
-                {SENDER.name} &lt;{SENDER.address}&gt;
+                {recipients?.audience ? (
+                  <>
+                    {recipients.audience.label}: elke wijk vanuit haar eigen Gmail-account (
+                    {recipients.audience.groups.map((g) => shortName(g.name)).join(", ")})
+                  </>
+                ) : (
+                  <>
+                    {SENDER.name} &lt;{SENDER.address}&gt;
+                  </>
+                )}
               </dd>
+              {recipients?.audience?.groups.some((g) => g.waiting) && (
+                <>
+                  <dt>Let op</dt>
+                  <dd>
+                    {recipients.audience.groups
+                      .filter((g) => g.waiting)
+                      .map((g) => g.waiting)
+                      .join(". ")}
+                    . Die berichten wachten veilig en vertrekken nooit via een andere wijk.
+                  </dd>
+                </>
+              )}
               <dt>Unieke ontvangers</dt>
               <dd>{recipients ? recipients.sendable : "…"}</dd>
               <dt>Verzendtijd</dt>

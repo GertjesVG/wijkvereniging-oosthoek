@@ -366,7 +366,14 @@ test("Apps Script verstuurt elke opgehaalde mail één keer en meldt het resulta
 });
 
 test("Apps Script respecteert het dagquotum en stopt bij ontbrekende instellingen of fouten", () => {
-  assert.equal(runScript({ quota: 0, jobs: [job(1)] }).seen.fetch.length, 0);
+  // Dagquotum op: niets ophalen of versturen, alleen een statusmelding (max 0) voor Garageverkoop › E-mailverbindingen.
+  const empty = runScript({ quota: 0, jobs: [job(1)] });
+  assert.equal(empty.error, null);
+  assert.equal(empty.seen.sent.length, 0);
+  assert.deepEqual(
+    empty.seen.fetch.map((f) => [f.url.replace("https://wijkvereniging-oosthoek.pages.dev", ""), f.body]),
+    [["/api/mail/nieuwsbrief/wachtrij", { max: 0, quota: 0, account: null }]],
+  );
   assert.deepEqual(runScript({ quota: 3 }).seen.fetch[0].body, { max: 3 });
   const missing = runScript({ props: { BACKEND_BASE_URL: "https://wijkvereniging-oosthoek.pages.dev" } });
   assert.match(String(missing.error), /MAIL_API_TOKEN/);

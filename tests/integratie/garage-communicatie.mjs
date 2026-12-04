@@ -125,11 +125,20 @@ async function call(method, url, body, who, headers = {}) {
 const c = (who, method, url, body) => call(method, `/api/beheer/garage/communicatie/${url}`, body, who);
 
 const bearer = { Authorization: `Bearer ${mailSleutel}`, "Content-Type": "application/json" };
-async function claim(max = 50) {
-  const res = await fetch(`${BASE}/api/mail/nieuwsbrief/wachtrij`, { method: "POST", headers: bearer, body: JSON.stringify({ max }) });
+// De centrale verbinding (Oosthoek, MAIL_API_TOKEN) en die van Hemelrijk (koppelsleutel uit het beheer, alleen in deze
+// variabele; nooit getoond of gelogd).
+let hemelrijkSleutel = "";
+async function claimWith(sleutel, body) {
+  const res = await fetch(`${BASE}/api/mail/nieuwsbrief/wachtrij`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${sleutel}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   assert.equal(res.status, 200);
   return (await res.json()).jobs;
 }
+const claim = (max = 50) => claimWith(mailSleutel, { max });
+const claimHemelrijk = (max = 50) => claimWith(hemelrijkSleutel, { max, quota: 80, account: "hemelrijk.test@example.org" });
 
 let ip = 0;
 let event;
@@ -211,12 +220,20 @@ try {
       cookies[key] = login2.cookie;
       users[key] = { email };
     }
+    // Hemelrijk koppelt een eigen verbinding (koppelsleutel, één keer getoond).
+    const made = await call("POST", "/api/beheer/garage/mailverbindingen/hemelrijk/koppelsleutel", { confirm: true }, "hemelrijk");
+    assert.equal(made.status, 200);
+    assert.match(made.data.key, /^[A-Za-z0-9_-]{40}$/);
+    hemelrijkSleutel = made.data.key;
+    assert.equal((await call("POST", "/api/beheer/garage/mailverbindingen/oosthoek/koppelsleutel", { confirm: true }, "hemelrijk")).status, 403);
   });
 
   await step("inschrijvingsbevestiging goedgekeurd vóór de inschrijvingen; confirm_mail uit = niets in de wachtrij", async () => {
     const made = await c("hemelrijk", "POST", "nieuwsbrieven", { eventId: "garageverkoop-2027", template: "inschrijvingsbevestiging", associationId: "hemelrijk" });
     assert.equal(made.status, 201, JSON.stringify(made.data));
-    assert.ok(JSON.stringify(made.data.content).includes("2 mei 2027"), "datum uit het evenement");
+    // Datum en uren zijn velden: pas ingevuld bij het versturen, en alleen als de datum bevestigd is (migratie 0025).
+    assert.ok(JSON.stringify(made.data.content).includes("{datum}"));
+    assert.equal(made.data.mail.senders[0].associationId, "hemelrijk");
     const ok = await c("hemelrijk", "POST", `nieuwsbrieven/${made.data.id}/goedkeuren`, { version: made.data.version });
     assert.equal(ok.status, 200, JSON.stringify(ok.data));
     mails.bevestiging = made.data.id;
@@ -227,6 +244,7 @@ try {
     await register("h2", "Stadionlaan", "5");
     assert.deepEqual([people.o1.associationId, people.o2.associationId, people.h1.associationId, people.h2.associationId], ["oosthoek", "oosthoek", "hemelrijk", "hemelrijk"]);
     assert.deepEqual(await claim(), [], "confirm_mail uit: geen enkele mail");
+    assert.deepEqual(await claimHemelrijk(), [], "ook niet via Hemelrijk");
   });
 
   await step("alleen-lezen 403; Hemelrijk 403 op Oosthoek-ontvangers, gezamenlijk en Sinterklaasmails", async () => {
@@ -255,8 +273,9 @@ try {
     assert.equal((await c("hemelrijk", "POST", `nieuwsbrieven/${made.data.id}/test`, { version: made.data.version, to: people.o1.email })).status, 403);
     const t = await c("hemelrijk", "POST", `nieuwsbrieven/${made.data.id}/test`, { version: made.data.version });
     assert.equal(t.status, 200, JSON.stringify(t.data));
-    const testJobs = await claim();
-    assert.deepEqual(testJobs.map((j) => j.to), [users.hemelrijk.email], "testmail naar het eigen account");
+    assert.deepEqual(await claim(), [], "nooit via Oosthoek");
+    const testJobs = await claimHemelrijk();
+    assert.deepEqual(testJobs.map((j) => [j.to, j.fromName]), [[users.hemelrijk.email, "Wijk Hemelrijk"]], "testmail naar het eigen account, via Hemelrijk");
     assert.ok(testJobs[0].subject.startsWith("TEST"));
     const key = randomUUID();
     const approved = await c("hemelrijk", "POST", `nieuwsbrieven/${made.data.id}/goedkeuren`, { version: made.data.version });
@@ -268,9 +287,19 @@ try {
     assert.deepEqual([again.status, again.data.sendId, again.data.created], [200, sent.data.sendId, false], "zelfde klik opnieuw: geen tweede verzending");
     const second = await c("hemelrijk", "POST", `nieuwsbrieven/${made.data.id}/versturen`, { version, idempotencyKey: randomUUID() });
     assert.equal(second.status, 409, "tweede verzending geweigerd");
-    const jobs = await claim();
-    assert.deepEqual(jobs.map((j) => j.to).sort(), [people.h1.email, people.h2.email].sort(), "het script krijgt alleen Hemelrijk, elk één keer");
-    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await claim(), [], "Oosthoek krijgt niets van Hemelrijk");
+    const jobs = await claimHemelrijk();
+    assert.deepEqual(jobs.map((j) => j.to).sort(), [people.h1.email, people.h2.email].sort(), "het script van Hemelrijk krijgt alleen Hemelrijk, elk één keer");
+    assert.deepEqual(await claimHemelrijk(), []);
+    // Terugmelden kan alleen de eigen verbinding.
+    const report = (sleutel) =>
+      fetch(`${BASE}/api/mail/nieuwsbrief/resultaat`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sleutel}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ results: jobs.map((j) => ({ recipientId: j.recipientId, generation: j.generation, ok: true })), quota: 78 }),
+      }).then((r) => r.json());
+    assert.equal((await report(mailSleutel)).updated, 0);
+    assert.equal((await report(hemelrijkSleutel)).updated, 2);
   });
 
   await step("gezamenlijk alleen met het recht; de beheerder ziet alleen adressen van de eigen wijk", async () => {
@@ -283,12 +312,16 @@ try {
     assert.ok(!JSON.stringify(rec).includes(people.o1.email));
     const sent = await approveAndSend("samen", joint.data.id);
     assert.equal(sent.status, 200);
-    assert.equal((await claim()).length, 4, "alle meedoende wijken");
+    assert.deepEqual((await claim()).map((j) => j.to).sort(), [people.o1.email, people.o2.email].sort(), "Oosthoek via de centrale verbinding");
+    assert.deepEqual((await claimHemelrijk()).map((j) => j.to).sort(), [people.h1.email, people.h2.email].sort(), "Hemelrijk via de eigen verbinding");
     const hist = (await c("samen", "GET", `nieuwsbrieven/${joint.data.id}/historiek`)).data;
     assert.deepEqual(hist[0].recipients.map((r) => r.email).sort(), [people.h1.email, people.h2.email].sort());
   });
 
   await step("confirm_mail aan: één bevestiging per nieuwe inschrijving, via dezelfde wachtrij; historiek per deelnemer", async () => {
+    // De schakelaar van de wijk (E-mailverbindingen) en confirm_mail van het jaar.
+    const on = await call("PATCH", "/api/beheer/garage/mailverbindingen/hemelrijk", { autoReceipt: true }, "hemelrijk");
+    assert.deepEqual([on.status, on.data.autoReceipt], [200, true]);
     stop(child);
     child = null;
     await new Promise((r) => setTimeout(r, 1000));
@@ -296,15 +329,42 @@ try {
     child = await start();
     const h3 = await register("h3", "Stadionlaan", "9");
     await register("o3", "Zandstraat", "12");
-    const jobs = await claim();
+    assert.deepEqual((await claim()).filter((j) => !j.id.startsWith("uitn:")), [], "nooit via Oosthoek");
+    const jobs = await claimHemelrijk();
     assert.deepEqual(jobs.map((j) => j.to), [h3.email], "alleen de nieuwe Hemelrijk-inschrijving; niets achteraf voor wie inschreef toen het uit stond");
     assert.match(jobs[0].subject, /Garageverkoop 2027/);
-    assert.deepEqual(await claim(), [], "niet opnieuw");
+    assert.ok(jobs[0].subject.includes(h3.reference), "eigen inschrijvingsnummer");
+    assert.deepEqual(await claimHemelrijk(), [], "niet opnieuw");
     const hist = (await c("hemelrijk", "GET", `deelnemers/${h3.id}/historiek`)).data;
     assert.deepEqual(hist.messages.map((m) => m.templateLabel), ["Inschrijvingsbevestiging"]);
     const h1 = (await c("hemelrijk", "GET", `deelnemers/${people.h1.id}/historiek`)).data;
     assert.equal(h1.messages.length, 2, "praktische info + herinnering");
     assert.equal(h1.canContact, true);
+  });
+
+  await step("E-mailverbindingen: status per wijk, quotum en account uit het script; onbekende sleutel 403; wijksleutel krijgt geen Sinterklaasbevestigingen", async () => {
+    const list = (await call("GET", "/api/beheer/garage/mailverbindingen", undefined, "hemelrijk")).data;
+    const hem = list.connections.find((c) => c.associationId === "hemelrijk");
+    assert.deepEqual([hem.state, hem.account, hem.canManage, hem.technical], ["verbonden", "hemelrijk.test@example.org", true, undefined]);
+    assert.equal(hem.counts.aanvaard, 2);
+    assert.equal(list.connections.find((c) => c.associationId === "oosthoek").canManage, false);
+    // Dagquotum op: alleen een statusmelding (max 0), niets ophalen.
+    assert.deepEqual(await claimWith(hemelrijkSleutel, { max: 0, quota: 0 }), []);
+    const after = (await call("GET", "/api/beheer/garage/mailverbindingen", undefined, "main")).data.connections.find((c) => c.associationId === "hemelrijk");
+    assert.deepEqual([after.quota.remaining, after.quota.reached], [0, true]);
+    assert.ok(after.technical.keyCreatedAt);
+    const unknown = await fetch(`${BASE}/api/mail/nieuwsbrief/wachtrij`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${randomBytes(30).toString("base64url")}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(unknown.status, 403);
+    const sint = await fetch(`${BASE}/api/mail/wachtrij`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${hemelrijkSleutel}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ max: 5 }),
+    });
+    assert.deepEqual([sint.status, await sint.json()], [200, { jobs: [] }]);
   });
 
   await step("uitnodigingsmail: aanmaken zet ze in dezelfde wachtrij; script haalt ze één keer op en meldt terug; status in Gebruikersbeheer", async () => {
