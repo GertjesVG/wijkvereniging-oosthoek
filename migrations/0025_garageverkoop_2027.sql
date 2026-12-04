@@ -5,6 +5,10 @@
 -- Een voorlopige datum (bv. een voorstel van het bestuur) mag niet als definitief openbaar worden: een jaar kan pas op
 -- 'gepland' (= openbaar) zodra de hoofdbeheerder de datum bevestigde. Elk nieuw jaar start onbevestigd.
 ALTER TABLE garage_events ADD COLUMN date_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (date_confirmed IN (0, 1));
+-- Een jaar dat vóór deze migratie al gepland (= openbaar) of afgesloten was, heeft de hoofdbeheerder toen al gepubliceerd:
+-- dat blijft zo en telt als bevestigd, zodat de openbare site, de flyer en het beheer hetzelfde zeggen. Een concept blijft
+-- onbevestigd. (Op 04-12-2026 bestond er online nog geen enkel Garageverkoopjaar.)
+UPDATE garage_events SET date_confirmed = 1 WHERE status IN ('gepland', 'afgesloten');
 -- Moment (UTC, zoals map_publish_at) waarop de flyer vanzelf openbaar wordt; naast het handmatig publiceren.
 ALTER TABLE garage_events ADD COLUMN flyer_publish_at TEXT;
 

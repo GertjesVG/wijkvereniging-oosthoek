@@ -300,6 +300,13 @@ test("inschrijven: straat uit de officiële lijst; een onbekende straat wordt ge
   assert.match(badSale.data.fields["sale.street"], /lijst van Beerse/);
   assert.equal(queries.length, 0, "geen aanroep van de adresdienst bij een ongeldige invoer");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM garage_registrations").get().n, 0);
+  // Woont buiten Beerse en verkoopt in Beerse: het woonadres hoeft niet in de lijst, het verkoopadres wel.
+  const elsewhere = await register(env, form("Fantasiestraat", "1", { sale: { street: "dr paul janssenstraat", houseNumber: "5" } }));
+  assert.equal(elsewhere.status, 201, JSON.stringify(elsewhere.data));
+  const away = row(sqlite, elsewhere.data.reference);
+  assert.deepEqual([away.street, away.sale_street, away.association_id], ["Fantasiestraat", "Dr. Paul Janssenstraat", "oosthoek"]);
+  sqlite.exec("DELETE FROM garage_registrations");
+  queries.length = 0;
   const ok = await register(env, form("dr paul janssenstraat", "5"));
   assert.equal(ok.status, 201, JSON.stringify(ok.data));
   const stored = row(sqlite, ok.data.reference);
@@ -455,6 +462,39 @@ test("positie van een inschrijving: bij goedkeuring neemt de locatie ze over (zo
   assert.ok(!JSON.stringify(sqlite.prepare("SELECT * FROM admin_audit").all()).match(/Testvoornaam|Testfamilienaam|example\.org/));
 });
 
+test("migratie 0025: een jaar dat al gepland of afgesloten was, telt als bevestigd; een concept niet", () => {
+  const sqlite = database(["0025"]);
+  sqlite.exec(`INSERT INTO garage_events (id, year, title, status) VALUES ('garageverkoop-2025', 2025, 'a', 'afgesloten'), ('garageverkoop-2026', 2026, 'b', 'gepland'), ('garageverkoop-2027', 2027, 'c', 'concept')`);
+  sqlite.exec(readFileSync(new URL("0025_garageverkoop_2027.sql", dir), "utf8"));
+  assert.deepEqual(sqlite.prepare("SELECT year, date_confirmed FROM garage_events ORDER BY year").all().map((r) => [r.year, r.date_confirmed]), [[2025, 1], [2026, 1], [2027, 0]]);
+});
+
+test("positie en wijk: een inschrijving verplaatst nooit de locatie van een andere wijk; een geweigerde wijkwissel wordt volledig teruggedraaid", async () => {
+  const { sqlite, env, main, cookie } = await beheerSetup();
+  fakeServices({ "Zandstraat 12": [51.3301, 4.8702], "Stadionlaan 3": [51.3151, 4.8302] });
+  const a = (await register(env, form("Zandstraat", "12"))).data;
+  const h = (await register(env, form("Stadionlaan", "3"))).data;
+  const id = (reference) => row(sqlite, reference).id;
+  for (const r of [a, h]) assert.equal((await admin(env, main, "PATCH", `garage/inschrijvingen/${id(r.reference)}`, { status: "goedgekeurd" })).status, 200);
+  const before = row(sqlite, a.reference);
+  const hb = row(sqlite, h.reference);
+  assert.deepEqual([before.association_id, hb.association_id], ["oosthoek", "hemelrijk"]);
+  const location = (lid) => ({ ...sqlite.prepare("SELECT association_id, lat, lon FROM garage_locations WHERE id = ?").get(lid) });
+  // Een Hemelrijk-inschrijving die (door een fout) aan de Oosthoek-locatie hangt, verplaatst die locatie niet.
+  sqlite.prepare("UPDATE garage_registrations SET location_id = ? WHERE id = ?").run(before.location_id, hb.id);
+  assert.equal((await admin(env, await cookie(11), "POST", `garage/inschrijvingen/${hb.id}/positie`, { lat: 51.2, lon: 4.2 })).status, 204);
+  assert.deepEqual(location(before.location_id), { association_id: "oosthoek", lat: 51.3301, lon: 4.8702 }, "de Oosthoek-locatie bleef staan");
+  sqlite.prepare("UPDATE garage_registrations SET location_id = ? WHERE id = ?").run(hb.location_id, hb.id);
+  // Verkoopadres van a naar een adres met een Hemelrijk-locatie, maar a bij Oosthoek houden: 409 en alles terug zoals het was.
+  const swap = await admin(env, main, "PATCH", `garage/inschrijvingen/${before.id}`, { street: "Stadionlaan", houseNumber: "3", associationId: "oosthoek" });
+  assert.equal(swap.status, 409, JSON.stringify(swap.data));
+  const after = row(sqlite, a.reference);
+  assert.deepEqual(
+    [after.association_id, after.street, after.house_number, after.status, after.location_id],
+    [before.association_id, before.street, before.house_number, before.status, before.location_id],
+  );
+});
+
 test("posities opzoeken: ook nog niet goedgekeurde inschrijvingen; onbekend huisnummer = te controleren; handmatige blijven", async () => {
   const { sqlite, env, main, cookie } = await beheerSetup();
   fakeServices({}, { down: true });
@@ -472,7 +512,10 @@ test("posities opzoeken: ook nog niet goedgekeurde inschrijvingen; onbekend huis
   const A = row(sqlite, a.reference);
   const B = row(sqlite, b.reference);
   assert.deepEqual([A.geo_status, A.lat, A.status, A.association_id], ["gevonden", 51.33, "nieuw", "oosthoek"]);
-  assert.deepEqual([B.geo_status, B.lat, B.status, B.association_id, B.geo_detail], ["niet_gevonden", null, "te_controleren", "oosthoek", GEO_NOT_FOUND], "de gekozen wijk blijft; een beheerder kijkt het na");
+  assert.deepEqual([B.geo_status, B.lat, B.status, B.association_id, B.geo_detail], ["niet_gevonden", null, "te_controleren", null, GEO_NOT_FOUND], "geen wijk gokken: de hoofdbeheerder kijkt het na");
+  // De wijkbeheerder van Oosthoek ziet die inschrijving niet meer (wijk onzeker).
+  const own = (await admin(env, await cookie(12), "GET", "garage/evenementen/2027/inschrijvingen")).data.map((r) => r.reference);
+  assert.ok(own.includes(a.reference) && !own.includes(b.reference), "alleen wat zeker bij de eigen wijk hoort");
   assert.deepEqual([row(sqlite, c.reference).geo_status, row(sqlite, c.reference).lat], ["handmatig", 51.1]);
 });
 
@@ -555,6 +598,32 @@ test("status van de bevestigingsmail uit de bestaande tabellen: null-veilig, en 
   assert.deepEqual([rest[refs[0]], rest[refs[3]], rest[refs[2]].state], [null, null, "wachtend"]);
   sqlite.exec("DROP TABLE comm_recipients");
   assert.deepEqual(Object.values(await status()), [null, null, null, null]);
+});
+
+test("overzicht: mails per wijk alleen als aantallen (verzonden, wachtend, mislukt, onzeker), voor elke rol en zonder adressen", async () => {
+  const { sqlite, env, main, cookie } = await beheerSetup();
+  sqlite.exec("PRAGMA foreign_keys = OFF");
+  fakeServices({ "Zandstraat 1": [51.33, 4.87], "Zandstraat 2": [51.331, 4.871], "Stadionlaan 3": [51.31, 4.83] });
+  const refs = [];
+  for (const body of [form("Zandstraat", "1"), form("Zandstraat", "2"), form("Stadionlaan", "3")]) refs.push((await register(env, body)).data.reference);
+  const [o1, o2, h1] = refs.map((r) => row(sqlite, r));
+  assert.deepEqual([o1.association_id, o2.association_id, h1.association_id], ["oosthoek", "oosthoek", "hemelrijk"]);
+  const dashboard = async (who) => (await admin(env, who, "GET", "garage/evenementen/2027/dashboard")).data;
+  const mails = (d) => Object.fromEntries(d.associations.map((a) => [a.id, a.mail]));
+  assert.deepEqual(mails(await dashboard(main)), { oosthoek: { sent: 0, waiting: 0, failed: 0, uncertain: 0 }, hemelrijk: { sent: 0, waiting: 0, failed: 0, uncertain: 0 } });
+  sqlite.exec("INSERT INTO comm_sends (id, newsletter_id, snapshot_id, kind, mode, version, content, status, send_after, idempotency_key, created_at) VALUES (8, 1, NULL, 'test', 'test', 1, '{}', 'bezig', 'n', 'k8', 'n')");
+  sqlite.exec(`INSERT INTO comm_recipients (send_id, email, status, accepted_at, updated_at, registration_id) VALUES
+    (8, 'x1@example.org', 'aanvaard', '2027-02-01T10:00:00.000Z', 'n', ${o1.id}),
+    (8, 'x2@example.org', 'onzeker', NULL, 'n', ${o2.id}),
+    (8, 'x3@example.org', 'wachtend', NULL, 'n', ${h1.id})`);
+  const expected = { oosthoek: { sent: 1, waiting: 0, failed: 0, uncertain: 1 }, hemelrijk: { sent: 0, waiting: 1, failed: 0, uncertain: 0 } };
+  assert.deepEqual(mails(await dashboard(main)), expected);
+  // Alleen lezen en Hemelrijk krijgen dezelfde aantallen, maar nooit een adres of naam.
+  for (const id of [13, 11]) {
+    const d = await dashboard(await cookie(id));
+    assert.deepEqual(mails(d), expected, `gebruiker ${id}`);
+    assert.ok(!JSON.stringify(d).includes("@") && !JSON.stringify(d).includes("Testvoornaam"), `gebruiker ${id}: geen persoonsgegevens`);
+  }
 });
 
 // ---------- Deelnemerslijst ----------

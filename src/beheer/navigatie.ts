@@ -94,63 +94,102 @@ export const sinterklaasHref = (view: View) => (view === "dashboard" ? "#sinterk
 
 export type GarageView =
   | "dashboard"
-  | "instellingen"
-  | "planning"
-  | "wijken"
-  | "straten"
-  | "mail"
   | "inschrijvingen"
   | "deelnemers"
   | "kaart"
+  | "communicatie"
+  | "verzendhistoriek"
+  | "mail"
   | "verkoopkaart"
   | "flyer"
-  | "historiek";
+  | "planning"
+  | "historiek"
+  | "instellingen"
+  | "wijken"
+  | "straten";
 
-type GarageItem = NavItem<GarageView> & { roles: AdminRole[] };
+type GarageTab = { view: GarageView; label: string; roles: AdminRole[] };
+type GarageSection = { label: string; hint: string; tabs: GarageTab[] };
 
-export const GARAGE_NAV: { title: string; items: GarageItem[] }[] = [
+// Garageverkoop in zeven vaste onderdelen (opdracht 04-12-2026 §4), in deze volgorde. Een onderdeel met meer dan één
+// scherm toont die als tabbladen bovenaan de pagina (garageTabsFor); het menu toont alleen de zeven onderdelen. Een rol
+// ziet een onderdeel als ze minstens één van zijn schermen mag; het menu wijst dan naar het eerste dat ze mag.
+// Communicatie staat hier voor wie alleen de garageverkoop beheert (Hemelrijk); de hoofdbeheerder vindt dezelfde mails ook
+// in Vereniging › Communicatie, naast die van de andere evenementen.
+export const GARAGE_NAV: GarageSection[] = [
+  { label: "Overzicht", hint: "Tellingen, voortgang en wat aandacht vraagt", tabs: [{ view: "dashboard", label: "Overzicht", roles: EVERYONE }] },
   {
-    title: "Evenement",
-    items: [
-      { view: "dashboard", label: "Overzicht", hint: "Tellingen en de voortgang van beide wijken", roles: EVERYONE },
-      { view: "instellingen", label: "Evenementinstellingen", hint: "Datum, uren, periode, voorwaarden en teksten", roles: MANAGERS },
-      { view: "planning", label: "Jaarplanning", hint: "Alle jaren en een nieuw jaar voorbereiden", roles: MANAGERS },
-      { view: "historiek", label: "Historiek", hint: "Vorige jaren en het logboek", roles: EVERYONE },
+    label: "Inschrijvingen",
+    hint: "Zoeken, controleren, goedkeuren, toevoegen en exporteren",
+    tabs: [
+      { view: "inschrijvingen", label: "Inschrijvingen", roles: MANAGERS },
+      { view: "deelnemers", label: "Deelnemersfiche", roles: MANAGERS },
+    ],
+  },
+  { label: "Deelnemers op kaart", hint: "Waar de deelnemers verkopen; locaties controleren", tabs: [{ view: "kaart", label: "Deelnemers op kaart", roles: MANAGERS }] },
+  {
+    label: "Communicatie",
+    hint: "Mails aan de deelnemers en de e-mailverbinding van je wijk",
+    tabs: [
+      { view: "communicatie", label: "Berichten", roles: MANAGERS },
+      { view: "verzendhistoriek", label: "Verzendhistoriek", roles: MANAGERS },
+      { view: "mail", label: "E-mailverbinding", roles: MANAGERS },
     ],
   },
   {
-    title: "Wijken",
-    items: [
-      { view: "wijken", label: "Deelnemende wijken", hint: "Wijkverenigingen, logo's en kleuren", roles: MANAGERS },
-      { view: "straten", label: "Stratenbeheer", hint: "Welke straat bij welke wijk hoort", roles: MANAGERS },
-      { view: "mail", label: "E-mailverbindingen", hint: "Elke wijk verstuurt vanuit haar eigen Gmail-account", roles: MANAGERS },
+    label: "Publieke kaart en flyer",
+    hint: "Wat bezoekers zien, de flyer en de QR-code",
+    tabs: [
+      { view: "verkoopkaart", label: "Publieke kaart", roles: EVERYONE },
+      { view: "flyer", label: "Flyer en QR-code", roles: EVERYONE },
     ],
   },
   {
-    title: "Deelnemers",
-    items: [
-      { view: "inschrijvingen", label: "Inschrijvingen", hint: "Zoeken, controleren, goedkeuren en exporteren", roles: MANAGERS },
-      { view: "deelnemers", label: "Deelnemersbeheer", hint: "Alle gegevens van één deelnemer", roles: MANAGERS },
-      { view: "kaart", label: "Deelnemers op kaart", hint: "Locaties controleren en verplaatsen", roles: MANAGERS },
+    label: "Jaarplanning",
+    hint: "Alle jaren, een nieuw jaar voorbereiden en vorige jaren",
+    tabs: [
+      { view: "planning", label: "Jaren", roles: MANAGERS },
+      { view: "historiek", label: "Historiek", roles: EVERYONE },
     ],
   },
   {
-    title: "Publiek",
-    items: [
-      { view: "verkoopkaart", label: "Publieke verkoopkaart", hint: "De kaart voor bezoekers publiceren", roles: EVERYONE },
-      { view: "flyer", label: "Flyer- en kaartgenerator", hint: "Flyer en kaart om af te drukken en te delen", roles: EVERYONE },
+    label: "Instellingen",
+    hint: "Datum, uren, voorwaarden, wijken en straten",
+    tabs: [
+      { view: "instellingen", label: "Evenement", roles: MANAGERS },
+      { view: "wijken", label: "Wijken", roles: MANAGERS },
+      { view: "straten", label: "Straten", roles: MANAGERS },
     ],
   },
 ];
 
-// De groepen en onderdelen die deze rol ziet; lege groepen vallen weg.
-export const garageNavFor = (role: AdminRole): NavGroup<GarageView>[] =>
-  GARAGE_NAV.map((g) => ({ title: g.title, items: g.items.filter((i) => i.roles.includes(role)).map(({ view, label, hint }) => ({ view, label, hint })) })).filter(
-    (g) => g.items.length > 0,
-  );
+const sectionOfView = (view: GarageView) => GARAGE_NAV.find((s) => s.tabs.some((t) => t.view === view))!;
+const tabsFor = (section: GarageSection, role: AdminRole) => section.tabs.filter((t) => t.roles.includes(role));
 
-const GARAGE_VIEWS = new Set<string>(GARAGE_NAV.flatMap((g) => g.items.map((i) => i.view)));
-export const garageItemOf = (view: GarageView) => GARAGE_NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.title }))).find((i) => i.view === view)!;
+// Het menu van Garageverkoop voor deze rol: de onderdelen waarvan ze minstens één scherm mag, elk met het eerste daarvan.
+export const garageNavFor = (role: AdminRole): NavGroup<GarageView>[] => [
+  {
+    title: "Garageverkoop",
+    items: GARAGE_NAV.flatMap((s) => {
+      const first = tabsFor(s, role)[0];
+      return first ? [{ view: first.view, label: s.label, hint: s.hint }] : [];
+    }),
+  },
+];
+
+// De tabbladen bovenaan een onderdeel (alleen als er meer dan één is voor deze rol).
+export function garageTabsFor(view: GarageView, role: AdminRole) {
+  const tabs = tabsFor(sectionOfView(view), role);
+  return tabs.length > 1 ? tabs.map((t) => ({ view: t.view, label: t.label, href: garageHref(t.view), current: t.view === view })) : [];
+}
+
+const GARAGE_VIEWS = new Set<string>(GARAGE_NAV.flatMap((s) => s.tabs.map((t) => t.view)));
+const garageAllowed = (view: GarageView, role: AdminRole) => sectionOfView(view).tabs.some((t) => t.view === view && t.roles.includes(role));
+export function garageItemOf(view: GarageView) {
+  const section = sectionOfView(view);
+  const tab = section.tabs.find((t) => t.view === view)!;
+  return { label: section.tabs.length > 1 && tab.label !== section.label ? `${tab.label} · ${section.label}` : section.label, section: section.label };
+}
 
 // Het adres van een Garageverkoop-onderdeel; id = een inschrijving (Deelnemersbeheer), query bv. { status: "te_controleren" }.
 export function garageHref(view: GarageView, id?: number | null, query?: Record<string, string>) {
@@ -214,7 +253,7 @@ export const MENU: MenuGroup[] = [
     title: "Vereniging",
     items: [
       { id: "activiteiten", label: "Activiteiten", hint: "Vaste activiteiten zoals Breien & Spellen", href: "#activiteiten", roles: MAIN },
-      { id: "communicatie", label: "Communicatie", hint: "Eén module voor alle mails en nieuwsbrieven", href: "#communicatie", roles: MANAGERS },
+      { id: "communicatie", label: "Communicatie", hint: "Eén module voor alle mails en nieuwsbrieven", href: "#communicatie", roles: MAIN },
       { id: "website", label: "Websitebeheer", hint: "De algemene teksten van de wijkwebsite", href: "#website", roles: MAIN },
       { id: "statistieken", label: "Bezoekersstatistieken", hint: "Bezoeken per dag en pagina", href: "#statistieken", roles: MAIN },
       { id: "gebruikers", label: "Gebruikersbeheer", hint: "Accounts en toegang per evenement", href: "#gebruikers", roles: MAIN },
@@ -238,8 +277,10 @@ export function subNavOf(route: Route, role: AdminRole): SubNav {
   switch (route.section) {
     case "sinterklaas":
       return NAV.map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: sinterklaasHref(i.view), label: i.label, current: route.view === i.view })) }));
-    case "garage":
-      return garageNavFor(role).map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: garageHref(i.view), label: i.label, current: route.view === i.view })) }));
+    case "garage": {
+      const open = sectionOfView(route.view).label;
+      return garageNavFor(role).map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: garageHref(i.view), label: i.label, current: i.label === open })) }));
+    }
     case "communicatie":
       return COMM_NAV.map((g) => ({
         title: g.title,
@@ -299,12 +340,14 @@ function parse(hash: string): Route | null {
 
 // Mag deze rol dit onderdeel openen? Anders valt het adres terug op het beginscherm van de rol.
 export function routeOf(hash: string, role: AdminRole): Route {
-  const route = parse(hash) ?? homeFor(role);
-  if (!sectionsFor(role).some((s) => s.id === route.section)) return homeFor(role);
-  if (route.section === "garage" && !garageNavFor(role).some((g) => g.items.some((i) => i.view === route.view))) {
-    return { ...route, view: "dashboard", id: null };
+  let route = parse(hash) ?? homeFor(role);
+  // Wie alleen de garageverkoop beheert, vindt de mails onder Garageverkoop › Communicatie (één plaats, geen dubbel menu);
+  // oude links naar #communicatie gaan daarheen.
+  if (route.section === "communicatie" && role !== "hoofdbeheerder") {
+    route = { section: "garage", view: route.view === "historiek" ? "verzendhistoriek" : "communicatie", id: null, query: new URLSearchParams() };
   }
-  if (route.section === "communicatie" && role !== "hoofdbeheerder" && COMM_MAIN_ONLY.has(route.view)) return { ...route, view: "berichten" };
+  if (!sectionsFor(role).some((s) => s.id === route.section)) return homeFor(role);
+  if (route.section === "garage" && !garageAllowed(route.view, role)) return { ...route, view: "dashboard", id: null };
   return route;
 }
 

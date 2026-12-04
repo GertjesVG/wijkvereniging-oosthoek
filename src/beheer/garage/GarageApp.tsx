@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import type { AdminMe, Association, GarageEvent } from "../../garage/api";
 import { garage } from "../../garage/client";
 import { describeError } from "../client";
-import type { GarageView } from "../navigatie";
+import { garageTabsFor, type GarageView } from "../navigatie";
 import { ErrorNote } from "../ui";
 import { GarageDashboard } from "./GarageDashboard";
 import { GarageDeelnemer } from "./GarageDeelnemer";
@@ -18,9 +18,10 @@ import { GarageVerkoopkaart } from "./GarageVerkoopkaart";
 import { GarageWijken } from "./GarageWijken";
 import { EVENT_STATUS_LABELS, NoYear, eventDateText, isMainRole, type GarageContext } from "./ui";
 
-// Leaflet pas laden als de kaart geopend wordt. De mails aan de deelnemers staan in de centrale module Vereniging ›
-// Communicatie (met dit jaar als context); Deelnemersbeheer toont de berichten van één deelnemer.
+// Leaflet, de flyer en de mailmodule pas laden als ze geopend worden. Communicatie gebruikt dezelfde module als
+// Vereniging › Communicatie (met dit jaar als context); de deelnemersfiche toont de berichten van één deelnemer.
 const GarageKaart = lazy(() => import("./GarageKaart"));
+const GarageCommunicatie = lazy(() => import("./GarageCommunicatie"));
 const FlyerGenerator = lazy(() => import("../../garage/flyer/FlyerGenerator"));
 
 const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
@@ -72,8 +73,10 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
   const ctx: GarageContext = { me, event, events, associations, selectYear: setYear, onEvent, reloadAssociations, reloadEvents };
   const main = isMainRole(me);
   // Onderdelen die zonder jaar niets te tonen hebben.
-  const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer"];
+  const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "communicatie", "verzendhistoriek", "verkoopkaart", "flyer"];
   const body = !event && needsYear.includes(view) ? <NoYear main={main} /> : screen(view, ctx, id, query);
+  // De schermen van het gekozen onderdeel (bv. Instellingen: Evenement, Wijken, Straten) als tabbladen.
+  const tabs = garageTabsFor(view, me.role);
 
   return (
     <div className="garage">
@@ -103,6 +106,15 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
           </label>
         )}
       </div>
+      {tabs.length > 0 && (
+        <nav className="garage-tabs" aria-label="Schermen van dit onderdeel">
+          {tabs.map((t) => (
+            <a key={t.view} href={t.href} aria-current={t.current ? "page" : undefined}>
+              {t.label}
+            </a>
+          ))}
+        </nav>
+      )}
       <ErrorNote>{error}</ErrorNote>
       {body}
     </div>
@@ -124,6 +136,9 @@ function screen(view: GarageView, ctx: GarageContext, id: number | null, query: 
       return <GarageStraten ctx={ctx} />;
     case "mail":
       return <GarageMailverbindingen ctx={ctx} />;
+    case "communicatie":
+    case "verzendhistoriek":
+      return event && lazyView(<GarageCommunicatie key={`${event.id}-${view}`} eventId={event.id} mode={view === "verzendhistoriek" ? "historiek" : "overzicht"} />);
     case "inschrijvingen":
       return <GarageInschrijvingen ctx={ctx} initialStatus={query.get("status")} />;
     case "deelnemers":

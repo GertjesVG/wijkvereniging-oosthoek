@@ -290,6 +290,9 @@ export type GarageDashboard = {
     withoutPosition: number;
     notPublic: number;
     withdrawn: number;
+    // Mails aan de deelnemers van deze wijk voor dit jaar (de laatste per inschrijving), alleen aantallen:
+    // verzonden = aanvaard door Gmail, wachtend = wachtend of bezig, mislukt, onzeker (niet blind opnieuw versturen).
+    mail: { sent: number; waiting: number; failed: number; uncertain: number };
   }[];
   // Inschrijvingen waarvan de wijk nog gekozen moet worden.
   unassigned: number;

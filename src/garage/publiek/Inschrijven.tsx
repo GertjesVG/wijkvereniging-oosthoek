@@ -190,7 +190,8 @@ function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: 
     need("email", "Vul je e-mailadres in.");
     need("street", "Kies je straat.");
     need("houseNumber", "Vul het huisnummer in.");
-    if (values.street.trim() && !officialStreet(STRATEN_BEERSE, values.street)) next.street = STREET_ERROR;
+    // Met een apart verkoopadres mag het woonadres ook buiten Beerse liggen; de lijst geldt voor het verkoopadres.
+    if (values.street.trim() && !values.otherAddress && !officialStreet(STRATEN_BEERSE, values.street)) next.street = STREET_ERROR;
     if (values.otherAddress) {
       need("saleStreet", "Kies de straat van het verkoopadres.");
       need("saleNumber", "Vul het huisnummer van het verkoopadres in.");

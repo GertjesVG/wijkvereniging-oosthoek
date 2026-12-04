@@ -1037,6 +1037,23 @@ async function dashboard(db: D1Database, event: EventRow): Promise<GarageDashboa
   const locationRows = locations.results as { id: number; association_id: string; label: string; lat: number | null }[];
   const visibleRows = visible.results as { association_id: string | null; not_public: number; withdrawn: number }[];
   const shown = new Set((await publicLocations(db, event)).map((l) => l.label));
+  // Status van de laatste mail per inschrijving (dezelfde bron als het overzicht van de inschrijvingen), geteld per wijk.
+  const [mails, owners] = await Promise.all([
+    mailStatuses(db, event.id),
+    db.prepare("SELECT id, association_id FROM garage_registrations WHERE event_id = ?1").bind(event.id).all<{ id: number; association_id: string | null }>(),
+  ]);
+  const mailOf = (associationId: string) => {
+    const m = { sent: 0, waiting: 0, failed: 0, uncertain: 0 };
+    for (const r of owners.results) {
+      if (r.association_id !== associationId) continue;
+      const state = mails.get(r.id)?.state;
+      if (state === "aanvaard") m.sent++;
+      else if (state === "wachtend" || state === "in_verwerking") m.waiting++;
+      else if (state === "mislukt") m.failed++;
+      else if (state === "onzeker") m.uncertain++;
+    }
+    return m;
+  };
   return {
     eventId: event.id,
     associations: associations.map((a) => {
@@ -1054,6 +1071,7 @@ async function dashboard(db: D1Database, event: EventRow): Promise<GarageDashboa
         withoutPosition: own.filter((l) => l.lat === null).length,
         notPublic: flags?.not_public ?? 0,
         withdrawn: flags?.withdrawn ?? 0,
+        mail: mailOf(a.id),
       };
     }),
     unassigned: countRows.filter((c) => c.association_id === null && c.status !== "geannuleerd").reduce((s, c) => s + c.n, 0),
@@ -1264,8 +1282,14 @@ async function updateRegistration(request: Request, db: D1Database, actor: Actor
   if (APPROVED.includes(next.status)) {
     const location = await ensureLocation(db, event, current.id);
     if (!location) {
-      // Terugdraaien naar de vorige status: een adres hoort maar bij één locatie (en één wijk).
-      await db.prepare("UPDATE garage_registrations SET status = ?2, location_id = ?3 WHERE id = ?1").bind(current.id, current.status, current.location_id).run();
+      // Terugdraaien naar de vorige status, wijk en adressen: een adres hoort maar bij één locatie (en één wijk).
+      await db
+        .prepare(
+          `UPDATE garage_registrations SET status = ?2, location_id = ?3, association_id = ?4, street = ?5, house_number = ?6, box = ?7,
+             sale_street = ?8, sale_number = ?9, sale_box = ?10 WHERE id = ?1`,
+        )
+        .bind(current.id, current.status, current.location_id, current.association_id, current.street, current.house_number, current.box, current.sale_street, current.sale_number, current.sale_box)
+        .run();
       return fail(409, "VERBODEN", "Op dit verkoopadres staat al een locatie van een andere wijk. Zet eerst de wijk gelijk.");
     }
   }
@@ -1368,10 +1392,12 @@ async function geocode(request: Request, env: GarageEnv, db: D1Database, actor: 
     } else {
       const outcome = geoOutcome(found);
       // Het huisnummer bestaat niet in het adressenregister: een nog niet beoordeelde inschrijving wordt "Te controleren"
-      // (de gekozen wijk blijft; een beheerder kijkt het adres na).
+      // zonder wijk, net als bij het inschrijven zelf (geen wijk gokken; alleen de hoofdbeheerder kijkt het adres na).
+      // Een al verstuurde ontvangstbevestiging is niet terug te halen.
       await db
         .prepare(
           `UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, geo_checked_at = ?6,
+             association_id = CASE WHEN ?7 = 1 AND status = 'nieuw' THEN NULL ELSE association_id END,
              status = CASE WHEN ?7 = 1 AND status = 'nieuw' THEN 'te_controleren' ELSE status END WHERE id = ?1`,
         )
         .bind(item.registration.id, outcome.lat, outcome.lon, outcome.geoStatus, outcome.detail, nowIso(), outcome.addressUnknown ? 1 : 0)
@@ -1458,13 +1484,16 @@ async function setRegistrationPosition(request: Request, db: D1Database, actor: 
           .prepare("UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = 'handmatig', geo_detail = ?4, geo_checked_at = ?5 WHERE id = ?1")
           .bind(current.id, at!.lat, at!.lon, "Handmatig aangeduid in het beheer.", now),
   ];
+  // Alleen een locatie van dezelfde wijk als de inschrijving (een locatie van een andere wijk verplaatst ze nooit).
   if (current.location_id !== null)
     statements.push(
       reset
-        ? db.prepare("UPDATE garage_locations SET geo_status = NULL, lat = NULL, lon = NULL, geo_detail = NULL, updated_at = ?2 WHERE id = ?1 AND geo_status = 'handmatig'").bind(current.location_id, now)
+        ? db
+            .prepare("UPDATE garage_locations SET geo_status = NULL, lat = NULL, lon = NULL, geo_detail = NULL, updated_at = ?2 WHERE id = ?1 AND association_id IS ?3 AND geo_status = 'handmatig'")
+            .bind(current.location_id, now, current.association_id)
         : db
-            .prepare("UPDATE garage_locations SET geo_status = 'handmatig', lat = ?2, lon = ?3, geo_detail = ?4, updated_at = ?5 WHERE id = ?1")
-            .bind(current.location_id, at!.lat, at!.lon, "Handmatig aangeduid in het beheer.", now),
+            .prepare("UPDATE garage_locations SET geo_status = 'handmatig', lat = ?2, lon = ?3, geo_detail = ?4, updated_at = ?5 WHERE id = ?1 AND association_id IS ?6")
+            .bind(current.location_id, at!.lat, at!.lon, "Handmatig aangeduid in het beheer.", now, current.association_id),
     );
   statements.push(auditStatement(db, actor, reset ? "positie teruggezet" : "positie handmatig", `inschrijving ${current.id}`, current.event_id, current.association_id));
   try {

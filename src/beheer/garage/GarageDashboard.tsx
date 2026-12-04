@@ -1,9 +1,13 @@
-// Garageverkoop › Dashboard (ontwerp §15): tellingen voor beide wijken zonder namen of adressen van deelnemers.
+// Garageverkoop › Overzicht (ontwerp §15, opdracht 04-12-2026 §17): tellingen voor beide wijken zonder namen of adressen
+// van deelnemers, de status van dit jaar en meldingen die elk naar het scherm leiden waar je het oplost.
 import { Mail, RefreshCw } from "lucide-react";
-import type { GarageEvent, GarageStatus } from "../../garage/api";
+import type { MailConnection } from "../../communicatie/api";
+import { CONNECTION_LABELS, shortName } from "../../communicatie/verbinding";
+import type { GarageDashboard as DashboardData, GarageEvent, GarageStatus } from "../../garage/api";
 import { GARAGE_STATUSES } from "../../garage/regels";
 import { garage } from "../../garage/client";
-import { commHref, garageHref } from "../navigatie";
+import { mailConnections } from "../communicatie/api";
+import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime } from "../ui";
 import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, STATUS_LABELS, eventDateText, useLoad, type GarageContext } from "./ui";
 
@@ -19,8 +23,68 @@ function nextAction(event: GarageEvent, now = new Date().toISOString()): string 
   if (event.eventDate) steps.push({ at: `${event.eventDate}T${event.startTime ?? "00:00"}`, text: "De Garageverkoop zelf" });
   const next = steps.filter((s) => s.at > now).sort((a, b) => a.at.localeCompare(b.at))[0];
   if (next) return `${next.text}: ${formatDateTime(next.at)}`;
-  if (event.status === "concept") return "Nog niets gepland: zet het jaar op Gepland bij Evenementinstellingen.";
+  if (event.status === "concept") return "Nog niets gepland: zet het jaar op Gepland bij Instellingen.";
   return "Geen geplande actie meer.";
+}
+
+const DAY = 86_400_000;
+// Hoe lang inschrijven nog kan (of wanneer het opent), in gewone woorden.
+function periodText(event: GarageEvent, now = Date.now()): string {
+  if (!event.period) return "Nog geen inschrijvingsperiode ingesteld";
+  const opens = Date.parse(event.period.opensAt);
+  const closes = Date.parse(event.period.closesAt);
+  const days = (ms: number) => Math.ceil(ms / DAY);
+  if (event.registration === "upcoming" || now < opens) return `Opent over ${days(opens - now)} ${days(opens - now) === 1 ? "dag" : "dagen"} (${formatDateTime(event.period.opensAt)})`;
+  if (event.registration === "open" && now < closes) {
+    const left = days(closes - now);
+    return `Nog ${left} ${left === 1 ? "dag" : "dagen"} (sluit ${formatDateTime(event.period.closesAt)})`;
+  }
+  return `Afgelopen (sloot ${formatDateTime(event.period.closesAt)})`;
+}
+
+type Alert = { tone: "warn" | "info"; text: string; href?: string; link?: string };
+
+// Actiegerichte meldingen: alleen wat deze rol kan oplossen, met een link naar dat scherm.
+function alertsFor(event: GarageEvent, d: DashboardData, connections: MailConnection[], role: string, now = Date.now()): Alert[] {
+  const main = role === "hoofdbeheerder";
+  const manager = main || role === "garage_beheerder";
+  const list: Alert[] = [];
+  const sum = (pick: (a: DashboardData["associations"][number]) => number) => d.associations.reduce((n, a) => n + pick(a), 0);
+  const toCheck = d.unassigned + sum((a) => a.byStatus.te_controleren);
+  const fresh = sum((a) => a.byStatus.nieuw);
+  const failed = sum((a) => a.mail.failed);
+  const uncertain = sum((a) => a.mail.uncertain);
+  const noPosition = sum((a) => a.withoutPosition);
+  if (main && !event.dateConfirmed)
+    list.push({ tone: "warn", text: "De datum is nog niet bevestigd: niets wordt als definitief getoond en er is geen drukklare flyer.", href: garageHref("instellingen"), link: "Datum nakijken en bevestigen" });
+  if (main && event.status === "concept") list.push({ tone: "info", text: "Dit jaar staat nog in concept: bezoekers zien het niet.", href: garageHref("instellingen"), link: "Naar de instellingen" });
+  if (manager && toCheck > 0)
+    list.push({ tone: "warn", text: `${toCheck} ${toCheck === 1 ? "inschrijving moet" : "inschrijvingen moeten"} nagekeken worden (adres of wijk onzeker).`, href: garageHref("inschrijvingen", null, { status: "te_controleren" }), link: "Nakijken" });
+  if (manager && fresh > 0) list.push({ tone: "info", text: `${fresh} ${fresh === 1 ? "nieuwe inschrijving wacht" : "nieuwe inschrijvingen wachten"} op goedkeuring.`, href: garageHref("inschrijvingen", null, { status: "nieuw" }), link: "Bekijken" });
+  if (manager && failed + uncertain > 0)
+    list.push({
+      tone: "warn",
+      text: `${failed ? `${failed} ${failed === 1 ? "mail is" : "mails zijn"} mislukt` : ""}${failed && uncertain ? " en " : ""}${uncertain ? `${uncertain} ${uncertain === 1 ? "mail is" : "mails zijn"} onzeker (niet blind opnieuw versturen)` : ""}.`,
+      href: garageHref("verzendhistoriek"),
+      link: "Naar de verzendhistoriek",
+    });
+  for (const c of connections) {
+    if (!c.canManage) continue;
+    const who = shortName(c.name);
+    if (c.state !== "verbonden" && (c.autoReceipt || c.autoApproval || c.counts.wachtend > 0))
+      list.push({ tone: "warn", text: `De e-mailverbinding van ${who} is ${CONNECTION_LABELS[c.state].toLowerCase()}: mails van ${who} wachten.`, href: garageHref("mail"), link: "Verbinding herstellen" });
+    else if (c.quota.reached) list.push({ tone: "warn", text: `Het dagquotum van Gmail ${who} is bereikt: de rest vertrekt morgen.`, href: garageHref("mail"), link: "Details" });
+    else if (!c.sending) list.push({ tone: "info", text: `De verzending van ${who} staat op pauze.`, href: garageHref("mail"), link: "Hervatten" });
+  }
+  if (manager && noPosition > 0)
+    list.push({ tone: "info", text: `${noPosition} ${noPosition === 1 ? "verkooplocatie staat" : "verkooplocaties staan"} nog niet op de kaart.`, href: garageHref("kaart"), link: "Op de kaart aanduiden" });
+  if (event.registration === "open" && event.period) {
+    const left = Date.parse(event.period.closesAt) - now;
+    if (left > 0 && left < 7 * DAY) list.push({ tone: "info", text: `Inschrijven sluit binnen ${Math.ceil(left / DAY)} ${Math.ceil(left / DAY) === 1 ? "dag" : "dagen"}.` });
+  }
+  if (main && event.status === "gepland" && event.registration === "closed" && !event.mapPublic && !event.mapPublishAt)
+    list.push({ tone: "info", text: "Inschrijven is dicht en de verkoopkaart is nog niet openbaar.", href: garageHref("verkoopkaart"), link: "Kaart publiceren" });
+  return list;
 }
 
 function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
@@ -36,7 +100,10 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
   const { me, event } = ctx;
   const year = event!.year;
+  const manager = me.role !== "alleen_lezen";
   const dash = useLoad(() => garage.dashboard(year), [year]);
+  // De e-mailverbindingen (status, quotum): alleen voor wie mails beheert.
+  const conns = useLoad(() => (manager ? mailConnections.list().catch(() => null) : Promise.resolve(null)), [manager]);
   // Straten tellen uit de kaartgegevens (volle locaties van de eigen wijken, van de rest alleen wat openbaar is).
   const map = useLoad(() => garage.map(year), [year]);
   // Het logboek kent geen persoonsgegevens; alleen lezen krijgt het niet.
@@ -58,18 +125,26 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
   const toCheck = (d?.unassigned ?? 0) + totals.status.te_controleren;
   const streets = map.data ? new Set([...map.data.locations.map((l) => l.street), ...map.data.others.map((l) => l.street)].map((s) => s.toLowerCase())).size : null;
   const recent = (log.data ?? []).filter((l) => l.eventId === event!.id).slice(0, 8);
+  const connections = conns.data?.available ? conns.data.connections : [];
+  const mail = (d?.associations ?? []).reduce((t, a) => ({ sent: t.sent + a.mail.sent, waiting: t.waiting + a.mail.waiting, failed: t.failed + a.mail.failed, uncertain: t.uncertain + a.mail.uncertain }), {
+    sent: 0,
+    waiting: 0,
+    failed: 0,
+    uncertain: 0,
+  });
+  const alerts = d ? alertsFor(event!, d, connections, me.role) : [];
 
   return (
     <>
       <section className="panel" aria-labelledby="gd-title">
         <PanelHead id="gd-title" title="Overzicht" hint="Tellingen voor beide wijken. Zonder namen, e-mailadressen of adressen van deelnemers.">
-          {me.role !== "alleen_lezen" && (
-            <a className="btn btn-small" href={commHref("berichten", event!.id)}>
+          {manager && (
+            <a className="btn btn-small" href={garageHref("communicatie")}>
               <Mail size={15} aria-hidden="true" />
               Mail aan de deelnemers
             </a>
           )}
-          <button type="button" className="btn btn-small btn-quiet" onClick={() => { void dash.reload(); void map.reload(); void log.reload(); }} disabled={dash.loading}>
+          <button type="button" className="btn btn-small btn-quiet" onClick={() => { void dash.reload(); void map.reload(); void log.reload(); void conns.reload(); }} disabled={dash.loading}>
             <RefreshCw size={15} aria-hidden="true" />
             Vernieuwen
           </button>
@@ -79,19 +154,35 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
         {d && (
           <>
             <dl className="stats">
-              <Stat label="Inschrijvingen" value={d.total - totals.status.geannuleerd} hint={totals.status.geannuleerd ? `en ${totals.status.geannuleerd} geannuleerd` : "zonder geannuleerde"} />
-              <Stat label="Bevestigde verkooplocaties" value={totals.locations} hint={`${totals.publicLocations} openbaar op de kaart`} />
+              <Stat label="Inschrijvingen" value={d.total - totals.status.geannuleerd} hint="zonder geannuleerde" />
               {d.associations.map((a) => (
                 <Stat key={a.id} label={`Deelnemers ${a.name}`} value={registered(a)} hint={a.active ? undefined : "doet dit jaar niet mee"} />
               ))}
+              <Stat label="Nieuw" value={totals.status.nieuw} hint="wachten op goedkeuring" />
+              <Stat label="Te controleren" value={toCheck} hint={d.unassigned ? `${d.unassigned} zonder vaste wijk` : "wijk of adres onzeker"} />
+              <Stat label="Goedgekeurd" value={totals.status.goedgekeurd} />
+              <Stat label="Bevestigd" value={totals.status.bevestigd} />
+              <Stat label="Geannuleerd" value={totals.status.geannuleerd} />
+              <Stat label="Locaties op de kaart" value={totals.locations - totals.withoutPosition} hint={`${totals.publicLocations} openbaar${totals.withoutPosition ? `, ${totals.withoutPosition} nog zonder plaats` : ""}`} />
               <Stat label="Deelnemende straten" value={streets ?? "–"} hint={map.error ? "kaartgegevens niet beschikbaar" : "met een verkooplocatie"} />
-              <Stat label="Nog te controleren adressen" value={toCheck} hint={d.unassigned ? `${d.unassigned} zonder vaste wijk` : "wijk of adres onzeker"} />
+              <Stat label="Bevestigingsmails verzonden" value={mail.sent} />
+              <Stat label="Mails wachtend" value={mail.waiting} />
+              <Stat label="Mails mislukt of onzeker" value={mail.failed + mail.uncertain} hint={mail.uncertain ? `${mail.uncertain} onzeker` : undefined} />
             </dl>
-            {toCheck > 0 && me.role !== "alleen_lezen" && (
-              <p className="note">
-                {toCheck} {toCheck === 1 ? "inschrijving moet" : "inschrijvingen moeten"} nagekeken worden.{" "}
-                <a href={garageHref("inschrijvingen", null, { status: "te_controleren" })}>Naar de te controleren inschrijvingen</a>
-              </p>
+            {alerts.length > 0 && (
+              <ul className="gv-alerts" aria-label="Wat aandacht vraagt">
+                {alerts.map((a) => (
+                  <li key={a.text} className={`note${a.tone === "warn" ? " note-warn" : ""}`}>
+                    {a.text}
+                    {a.href && (
+                      <>
+                        {" "}
+                        <a href={a.href}>{a.link}</a>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </>
         )}
@@ -108,11 +199,18 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
             </dd>
           </div>
           <div>
+            <dt>Datum</dt>
+            <dd>
+              <span className={`badge badge-${event!.dateConfirmed ? "ok" : "warn"}`}>{event!.dateConfirmed ? "Bevestigd" : "Voorlopig, nog niet bevestigd"}</span>
+            </dd>
+          </div>
+          <div>
             <dt>Inschrijven</dt>
             <dd>
               <span className={`badge badge-${event!.registration === "open" ? "ok" : event!.registration === "upcoming" ? "warn" : "muted"}`}>
                 {REGISTRATION_STATE_LABELS[event!.registration]}
-              </span>
+              </span>{" "}
+              <small className="muted">{periodText(event!)}</small>
             </dd>
           </div>
           <div>
@@ -126,8 +224,26 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
             <dt>Flyer</dt>
             <dd>
               <span className={`badge badge-${event!.flyerPublishedAt ? "ok" : "muted"}`}>{event!.flyerPublishedAt ? "Gepubliceerd" : "Niet gepubliceerd"}</span>
+              {!event!.flyerPublishedAt && event!.flyerPublishAt && <small className="muted"> gepland: {formatDateTime(event!.flyerPublishAt)}</small>}
+              {!event!.dateConfirmed && <small className="muted"> · alleen een ontwerp zolang de datum niet bevestigd is</small>}
             </dd>
           </div>
+          {connections.map((c) => (
+            <div key={c.associationId}>
+              <dt>E-mail {shortName(c.name)}</dt>
+              <dd>
+                <span className={`badge badge-${c.state === "verbonden" ? "ok" : c.state === "tijdelijk" ? "warn" : "muted"}`}>{CONNECTION_LABELS[c.state]}</span>
+                {!c.sending && <small className="muted"> · verzending op pauze</small>}
+                {c.quota.reached && <small className="muted"> · dagquotum bereikt</small>}
+                {c.canManage && (
+                  <>
+                    {" "}
+                    <a href={garageHref("mail")}>Bekijken</a>
+                  </>
+                )}
+              </dd>
+            </div>
+          ))}
           <div>
             <dt>Volgende geplande actie</dt>
             <dd>{nextAction(event!)}</dd>
@@ -153,6 +269,9 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
                   <th scope="col">Zonder positie</th>
                   <th scope="col">Niet publiek</th>
                   <th scope="col">Ingetrokken</th>
+                  <th scope="col">Mails verzonden</th>
+                  <th scope="col">Wachtend</th>
+                  <th scope="col">Mislukt / onzeker</th>
                 </tr>
               </thead>
               <tbody>
@@ -167,12 +286,17 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
                     <td>{a.withoutPosition}</td>
                     <td>{a.notPublic}</td>
                     <td>{a.withdrawn}</td>
+                    <td>{a.mail.sent}</td>
+                    <td>{a.mail.waiting}</td>
+                    <td>
+                      {a.mail.failed} / {a.mail.uncertain}
+                    </td>
                   </tr>
                 ))}
                 {d.unassigned > 0 && (
                   <tr>
                     <th scope="row">Wijk nog te kiezen</th>
-                    <td colSpan={GARAGE_STATUSES.length + 5}>{d.unassigned}</td>
+                    <td colSpan={GARAGE_STATUSES.length + 8}>{d.unassigned}</td>
                   </tr>
                 )}
               </tbody>

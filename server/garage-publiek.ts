@@ -185,10 +185,11 @@ async function register(request: Request, env: Env, year: number) {
   const event = await loadEvent(db, eventIdOf(year));
   if (!event) return fail(404, "NIET_GEVONDEN", "Onbekende garageverkoop.");
   const { value, fields } = cleanRegistration(body);
-  // De straat is een KEUZE uit de officiële straatnamen van Beerse (src/garage/straten-beerse.ts); schrijfwijzen als
-  // "Dr Paul Janssenstraat" en "Dr. Paul Janssenstraat" zijn gelijk. Een straat die er niet in staat, wordt geweigerd.
+  // De straat van het VERKOOPadres is een KEUZE uit de officiële straatnamen van Beerse (src/garage/straten-beerse.ts);
+  // schrijfwijzen als "Dr Paul Janssenstraat" en "Dr. Paul Janssenstraat" zijn gelijk. Een straat die er niet in staat,
+  // wordt geweigerd. Met een apart verkoopadres mag het woonadres ook buiten Beerse liggen.
   const official = officialStreet(STRATEN_BEERSE, value.street);
-  if (value.street && !official) fields.street = "Kies een straat uit de lijst van Beerse.";
+  if (value.street && !official && !value.sale) fields.street = "Kies een straat uit de lijst van Beerse.";
   if (value.sale) {
     const saleOfficial = officialStreet(STRATEN_BEERSE, value.sale.street);
     if (!saleOfficial) fields["sale.street"] = "Kies een straat uit de lijst van Beerse.";
