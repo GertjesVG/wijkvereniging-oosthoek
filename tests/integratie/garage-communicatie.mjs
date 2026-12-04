@@ -200,6 +200,7 @@ try {
       period,
       conditionsText: "Fictieve voorwaarden voor de test.",
       addressNoticeText: "Fictieve adresmelding voor de test.",
+      dateConfirmed: true,
       status: "gepland",
     }, "main");
     assert.equal(res.status, 200, JSON.stringify(res.data));

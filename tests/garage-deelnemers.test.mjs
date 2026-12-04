@@ -156,7 +156,8 @@ test("migratie 0025: alleen toevoegingen; een nieuw jaar start onbevestigd; geen
   for (const c of ["date_confirmed", "flyer_publish_at"]) assert.ok(columns("garage_events").includes(c), c);
   for (const c of ["source_detail", "lat", "lon", "geo_status", "geo_detail", "geo_checked_at"]) assert.ok(columns("garage_registrations").includes(c), c);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM garage_events").get().n, 0, "geen jaar aangemaakt");
-  assert.ok(files.includes("0025_garageverkoop_2027.sql") && !files.some((f) => f.startsWith("0024")), "0024 blijft vrij voor een andere stroom");
+  assert.ok(files.includes("0025_garageverkoop_2027.sql"), "0025 bestaat");
+  assert.equal(new Set(files.map((f) => f.slice(0, 4))).size, files.length, "elk migratienummer één keer (0024 = mail per wijk)");
   sqlite.exec("INSERT INTO garage_events (id, year, title) VALUES ('garageverkoop-2030', 2030, 'x')");
   assert.equal(sqlite.prepare("SELECT date_confirmed FROM garage_events").get().date_confirmed, 0);
   assert.throws(() => sqlite.exec("UPDATE garage_events SET date_confirmed = 2"));
@@ -543,8 +544,9 @@ test("status van de bevestigingsmail uit de bestaande tabellen: null-veilig, en 
   assert.deepEqual(a[refs[1]], { state: "overgeslagen", at: null, reason: "afgemeld" });
   assert.equal(a[refs[2]].state, "mislukt");
   assert.deepEqual(a[refs[3]], { state: "geen", at: null, reason: null }, "ingeschreven terwijl de bevestiging uit stond");
-  // Een andere stroom voegt comm_recipients.registration_id toe: de nieuwste mail aan die inschrijving geldt.
-  sqlite.exec("ALTER TABLE comm_recipients ADD COLUMN registration_id INTEGER");
+  // Migratie 0024 (mail per wijk) voegt comm_recipients.registration_id toe: de nieuwste mail aan die inschrijving geldt.
+  if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('comm_recipients') WHERE name = 'registration_id'").get())
+    sqlite.exec("ALTER TABLE comm_recipients ADD COLUMN registration_id INTEGER");
   sqlite.exec(`INSERT INTO comm_recipients (send_id, email, status, updated_at, registration_id) VALUES (7, 'ander@example.org', 'wachtend', 'n', ${ids[2]})`);
   assert.equal((await status())[refs[2]].state, "wachtend");
   // Ontbrekende tabel: de lijst werkt gewoon, alleen met wat de kolom registration_id nog kent.
