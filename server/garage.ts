@@ -14,8 +14,11 @@ import type {
   GarageDashboard,
   GarageEvent,
   GarageEventStatus,
+  GarageGeo,
   GarageLocation,
+  GarageMailStatus,
   GarageNumbering,
+  GarageParticipantList,
   GarageRegistration,
   GarageSource,
   GarageStatus,
@@ -28,11 +31,17 @@ import {
   APPROVED,
   DEFAULT_NUMBERING,
   GARAGE_STATUSES,
+  GEO_NOT_FOUND,
   canEditIn,
   canSeeEvent,
+  dateConfirmedOf,
   eventIdOf,
   exportScope,
+  flyerPublic,
+  geoOutcome,
+  isDraft,
   isMain,
+  listVersion,
   mapPublic,
   parseCategories,
   personalScope,
@@ -99,6 +108,7 @@ export type EventRow = EventTiming & {
   created_at: string;
   updated_at: string;
 };
+// Kolommen uit migratie 0025 (EventTiming.date_confirmed en flyer_publish_at): ontbreken ze, dan bestaat de kolom nog niet.
 
 export type AssociationRow = {
   id: string;
@@ -146,6 +156,18 @@ export type RegistrationRow = VisibilityRow & {
   updated_at: string;
   cancelled_at: string | null;
   location_label?: string | null;
+  // Positie van de gekoppelde locatie (één positie per verkoopadres): die geldt zodra er een locatie is.
+  loc_lat?: number | null;
+  loc_lon?: number | null;
+  loc_geo_status?: GeoStatus | null;
+  loc_geo_detail?: string | null;
+  // Migratie 0025: ontbreken ze, dan bestaan de kolommen nog niet (ongedefinieerd).
+  source_detail?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  geo_status?: GeoStatus | null;
+  geo_detail?: string | null;
+  geo_checked_at?: string | null;
 };
 
 type LocationRow = MapLocationRow & {
@@ -225,6 +247,8 @@ export function toEvent(row: EventRow, associations: { association_id: string; a
     endTime: row.end_time,
     period: row.reg_opens_at && row.reg_closes_at ? { opensAt: row.reg_opens_at, closesAt: row.reg_closes_at } : null,
     mapPublishAt: row.map_publish_at,
+    flyerPublishAt: row.flyer_publish_at ?? null,
+    dateConfirmed: dateConfirmedOf(row),
     status: row.status,
     autoOpen: row.auto_open === 1,
     autoClose: row.auto_close === 1,
@@ -238,6 +262,7 @@ export function toEvent(row: EventRow, associations: { association_id: string; a
     mapPublishedAt: row.map_published_at,
     flyerPublishedAt: row.flyer_published_at,
     mapPublic: mapPublic(row, now),
+    flyerPublic: flyerPublic(row, now),
     registration: registrationState(row, now),
     associations: associations.map((a) => ({ id: a.association_id, active: a.active === 1 })),
     createdAt: row.created_at,
@@ -324,7 +349,7 @@ export function cleanRegistration(body: Record<string, unknown>): { value: Regis
   const firstName = cleanText(body.firstName, 1, 60);
   if (!firstName) fields.firstName = "Vul je voornaam in.";
   const lastName = cleanText(body.lastName, 1, 60);
-  if (!lastName) fields.lastName = "Vul je achternaam in.";
+  if (!lastName) fields.lastName = "Vul je familienaam in.";
   const email = cleanEmail(body.email);
   if (!email) fields.email = "Vul een geldig e-mailadres in.";
   let phone: string | null = null;
@@ -477,6 +502,15 @@ export async function ensureLocation(db: D1Database, event: EventRow, registrati
       )
       .bind(event.id, key, reg.association_id, registrationId, now),
   ]);
+  // De positie van de inschrijving (verkoopadres, migratie 0025) gaat mee naar de locatie als die er zelf nog geen heeft.
+  if (typeof reg.lat === "number" && typeof reg.lon === "number" && (reg.geo_status === "gevonden" || reg.geo_status === "handmatig"))
+    await db
+      .prepare(
+        `UPDATE garage_locations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, updated_at = ?6
+         WHERE id = (SELECT location_id FROM garage_registrations WHERE id = ?1) AND lat IS NULL`,
+      )
+      .bind(registrationId, reg.lat, reg.lon, reg.geo_status, reg.geo_detail ?? null, now)
+      .run();
   return db
     .prepare("SELECT l.id, l.label FROM garage_registrations r JOIN garage_locations l ON l.id = r.location_id WHERE r.id = ?1")
     .bind(registrationId)
@@ -529,11 +563,24 @@ export async function publicLocations(db: D1Database, event: EventRow, preview =
 
 // ---------- Weergave van een inschrijving ----------
 
-const REGISTRATION_SQL = `SELECT r.*, l.label AS location_label FROM garage_registrations r
-  LEFT JOIN garage_locations l ON l.id = r.location_id`;
+const REGISTRATION_SQL = `SELECT r.*, l.label AS location_label, l.lat AS loc_lat, l.lon AS loc_lon, l.geo_status AS loc_geo_status,
+  l.geo_detail AS loc_geo_detail FROM garage_registrations r LEFT JOIN garage_locations l ON l.id = r.location_id`;
 
-function toRegistration(r: RegistrationRow, rules: StreetRule[], active: string[]): GarageRegistration {
+// Ontbrekende tabel of kolom (een database zonder migratie 0021 of 0025): dan geldt het gedrag van vroeger.
+const noColumn = (error: unknown) => /no such (column|table)/i.test(errorMessage(error));
+
+function toRegistration(
+  r: RegistrationRow,
+  rules: StreetRule[],
+  active: string[],
+  extra: { duplicates?: string[]; mail?: GarageMailStatus | null } = {},
+): GarageRegistration {
   const sale = saleAddress(r);
+  // Eén positie per verkoopadres: heeft de inschrijving een locatie met een (opgezochte) positie, dan geldt die.
+  const viaLocation = r.location_id !== null && (r.loc_geo_status ?? null) !== null;
+  const geo: GarageGeo = viaLocation
+    ? { status: r.loc_geo_status ?? null, lat: r.loc_lat ?? null, lon: r.loc_lon ?? null, detail: r.loc_geo_detail ?? null, checkedAt: null }
+    : { status: r.geo_status ?? null, lat: r.lat ?? null, lon: r.lon ?? null, detail: r.geo_detail ?? null, checkedAt: r.geo_checked_at ?? null };
   return {
     id: r.id,
     eventId: r.event_id,
@@ -557,12 +604,98 @@ function toRegistration(r: RegistrationRow, rules: StreetRule[], active: string[
       r.address_notice_ack_at && r.address_notice_version ? { version: r.address_notice_version, at: r.address_notice_ack_at } : null,
     publicationWithdrawnAt: r.publication_withdrawn_at,
     source: r.source,
+    sourceDetail: r.source_detail ?? null,
     location: r.location_id && r.location_label ? { id: r.location_id, label: r.location_label } : null,
-    associationReason: r.association_id ? null : assignAssociation(rules, sale.street, sale.houseNumber, active).reason,
+    // Een onbekend huisnummer (het adressenregister kent het niet) gaat voor op de uitleg uit de wijkindeling.
+    associationReason: r.association_id ? null : geo.detail === GEO_NOT_FOUND ? GEO_NOT_FOUND : assignAssociation(rules, sale.street, sale.houseNumber, active).reason,
+    geo,
+    duplicates: extra.duplicates ?? [],
+    mail: extra.mail ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     cancelledAt: r.cancelled_at,
   };
+}
+
+// Sleutel van het VERKOOPadres (zelfde regel als bij de locaties): zelfde sleutel = zelfde adres.
+export function saleKeyOf(r: Pick<RegistrationRow, "street" | "house_number" | "box" | "sale_street" | "sale_number" | "sale_box">) {
+  const sale = saleAddress(r);
+  const parsed = parseHouseNumber(sale.houseNumber);
+  return locationKey(sale.street, parsed.number, sale.box ?? parsed.box);
+}
+
+// Per inschrijving de nummers van de ANDERE niet-geannuleerde inschrijvingen op hetzelfde verkoopadres, alleen onder de
+// inschrijvingen die deze gebruiker mag lezen. Een signaal voor het bestuur; er wordt nooit iets verwijderd of samengevoegd.
+export function duplicateMap(rows: Pick<RegistrationRow, "id" | "reference" | "status" | "street" | "house_number" | "box" | "sale_street" | "sale_number" | "sale_box">[]) {
+  const byKey = new Map<string, { id: number; reference: string }[]>();
+  for (const r of rows) {
+    if (r.status === "geannuleerd") continue;
+    const key = saleKeyOf(r);
+    byKey.set(key, [...(byKey.get(key) ?? []), { id: r.id, reference: r.reference }]);
+  }
+  const result = new Map<number, string[]>();
+  for (const group of byKey.values())
+    if (group.length > 1) for (const r of group) result.set(r.id, group.filter((o) => o.id !== r.id).map((o) => o.reference));
+  return result;
+}
+
+// Status van de bevestigingsmail per inschrijving uit de BESTAANDE mailtabellen (server/communicatie.ts schrijft ze):
+// de automatische ontvangstbevestiging (comm_garage_confirmations → comm_recipients via send_id en het genormaliseerde
+// e-mailadres) en, als de kolom comm_recipients.registration_id bestaat (migratie van een andere stroom), de laatste mail
+// aan die inschrijving. Null-veilig: ontbreekt een tabel of kolom, dan is er geen status en toont het beheer "—".
+export async function mailStatuses(db: D1Database, eventId: string): Promise<Map<number, GarageMailStatus>> {
+  const out = new Map<number, GarageMailStatus>();
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT c.registration_id AS id, c.send_id AS send_id, rec.status AS status, rec.accepted_at AS at, rec.reason AS reason
+         FROM comm_garage_confirmations c JOIN garage_registrations r ON r.id = c.registration_id
+         LEFT JOIN comm_recipients rec ON rec.send_id = c.send_id AND rec.email = lower(trim(r.email))
+         WHERE r.event_id = ?1`,
+      )
+      .bind(eventId)
+      .all<{ id: number; send_id: number | null; status: GarageMailStatus["state"] | null; at: string | null; reason: string | null }>();
+    for (const row of results) {
+      if (row.send_id === null) out.set(row.id, { state: "geen", at: null, reason: null });
+      else if (row.status) out.set(row.id, { state: row.status, at: row.at, reason: row.reason });
+    }
+  } catch (error) {
+    if (!noColumn(error)) throw error;
+  }
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT rec.registration_id AS id, rec.status AS status, rec.accepted_at AS at, rec.reason AS reason
+         FROM comm_recipients rec JOIN garage_registrations r ON r.id = rec.registration_id WHERE r.event_id = ?1 ORDER BY rec.id`,
+      )
+      .bind(eventId)
+      .all<{ id: number; status: GarageMailStatus["state"]; at: string | null; reason: string | null }>();
+    for (const row of results) out.set(row.id, { state: row.status, at: row.at, reason: row.reason });
+  } catch (error) {
+    if (!noColumn(error)) throw error;
+  }
+  return out;
+}
+
+// De inschrijvingen met alles wat het beheer erbij toont (signaal "zelfde verkoopadres", status van de bevestigingsmail).
+// Het signaal telt alleen inschrijvingen die deze gebruiker mag lezen.
+async function toRegistrations(db: D1Database, event: EventRow, actor: Actor, rows: RegistrationRow[]) {
+  const [rules, associations, all, readable, mails] = await Promise.all([
+    loadRules(db),
+    eventAssociations(db, event.id),
+    allAssociationIds(db),
+    db
+      .prepare(
+        `SELECT id, reference, status, association_id, street, house_number, box, sale_street, sale_number, sale_box
+         FROM garage_registrations WHERE event_id = ?1 AND erased_at IS NULL`,
+      )
+      .bind(event.id)
+      .all<Pick<RegistrationRow, "id" | "reference" | "status" | "association_id" | "street" | "house_number" | "box" | "sale_street" | "sale_number" | "sale_box">>(),
+    mailStatuses(db, event.id),
+  ]);
+  const active = activeOf(associations).map((a) => a.id);
+  const duplicates = duplicateMap(readable.results.filter((r) => mayRead(actor, all, r.association_id)));
+  return rows.map((r) => toRegistration(r, rules, active, { duplicates: duplicates.get(r.id) ?? [], mail: mails.get(r.id) ?? null }));
 }
 
 // Mag deze gebruiker de persoonsgegevens van deze inschrijving zien?
@@ -572,9 +705,9 @@ const mayRead = (actor: Actor, all: string[], associationId: string | null) =>
 const mayEdit = (actor: Actor, associationId: string | null) =>
   associationId === null ? seesUnassigned(actor) : canEditIn(actor, associationId);
 
-async function registrationResponse(db: D1Database, id: number, active: string[]) {
+async function registrationResponse(db: D1Database, event: EventRow, id: number, actor: Actor) {
   const row = await db.prepare(`${REGISTRATION_SQL} WHERE r.id = ?1`).bind(id).first<RegistrationRow>();
-  return row ? toRegistration(row, await loadRules(db), active) : null;
+  return row ? (await toRegistrations(db, event, actor, [row]))[0] : null;
 }
 
 // ---------- Evenementen ----------
@@ -701,10 +834,34 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
       else fields.mapPublishAt = "Vul een geldig moment in (Belgische tijd).";
     }
   }
+  // Flyer: eigen publicatiemoment naast de kaart (migratie 0025).
+  const hasColumns = event.date_confirmed !== undefined;
+  if (body.flyerPublishAt !== undefined) {
+    if (body.flyerPublishAt === null || body.flyerPublishAt === "") next.flyer_publish_at = null;
+    else {
+      const at = fromBrusselsInput(body.flyerPublishAt);
+      if (at) next.flyer_publish_at = at;
+      else fields.flyerPublishAt = "Vul een geldig moment in (Belgische tijd).";
+    }
+  }
+  // Datum bevestigen: alleen een hoofdbeheerder (deze route is al alleen voor hem), en alleen met een datum. Wijzigt de datum van
+  // een bevestigde datum, dan vervalt de bevestiging tenzij ze in dezelfde aanvraag opnieuw gegeven wordt.
+  if (body.dateConfirmed !== undefined) {
+    if (typeof body.dateConfirmed !== "boolean") fields.dateConfirmed = "Ongeldige waarde.";
+    else next.date_confirmed = body.dateConfirmed ? 1 : 0;
+  } else if (next.event_date !== event.event_date && event.date_confirmed === 1) next.date_confirmed = 0;
+  if (next.date_confirmed === 1 && !next.event_date) fields.dateConfirmed = "Vul eerst de datum in; een datum die er niet is, kan je niet bevestigen.";
+  if ((body.dateConfirmed !== undefined || body.flyerPublishAt !== undefined) && !hasColumns)
+    return fail(503, "NIET_GECONFIGUREERD", "Datum bevestigen en de flyerplanning vragen de databasemigratie 0025; die is nog niet toegepast.");
   if (body.status !== undefined) {
     if (typeof body.status === "string" && (EVENT_STATUSES as string[]).includes(body.status)) next.status = body.status as GarageEventStatus;
     else fields.status = "Ongeldige status.";
   }
+  // Een jaar kan pas "gepland" (= openbaar) zijn met een bevestigde datum: een voorlopige datum wordt nooit als definitief gepubliceerd.
+  if (next.status === "gepland" && !dateConfirmedOf(next))
+    fields.status = next.date_confirmed === 0 && event.date_confirmed === 1
+      ? "De datum is gewijzigd en dus niet meer bevestigd. Bevestig de nieuwe datum, of zet het jaar op concept."
+      : "De datum is nog niet bevestigd. Bevestig eerst de datum (alleen een hoofdbeheerder); zolang ze voorlopig is, kan het jaar niet op gepland (openbaar).";
   for (const [key, column] of [["autoOpen", "auto_open"], ["autoClose", "auto_close"]] as const) {
     if (body[key] === undefined) continue;
     if (typeof body[key] === "boolean") next[column] = body[key] ? 1 : 0;
@@ -822,6 +979,11 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
         next.confirm_mail,
       ),
   );
+  if (hasColumns && (next.date_confirmed !== event.date_confirmed || next.flyer_publish_at !== (event.flyer_publish_at ?? null)))
+    statements.push(
+      db.prepare("UPDATE garage_events SET date_confirmed = ?2, flyer_publish_at = ?3 WHERE id = ?1").bind(event.id, next.date_confirmed ?? 0, next.flyer_publish_at ?? null),
+      auditStatement(db, actor, next.date_confirmed !== event.date_confirmed ? (next.date_confirmed === 1 ? "datum bevestigd" : "datum niet meer bevestigd") : "flyerplanning gewijzigd", event.id, event.id),
+    );
   statements.push(auditStatement(db, actor, "jaar gewijzigd", event.id, event.id));
   await db.batch(statements);
   await markPublished(db, (await loadEvent(db, event.id))!);
@@ -832,6 +994,8 @@ async function updateEvent(request: Request, db: D1Database, actor: Actor, event
 async function publish(request: Request, db: D1Database, actor: Actor, event: EventRow, what: "kaart" | "flyer") {
   const body = (await readJson(request)) ?? {};
   if (typeof body.published !== "boolean") return invalid({ published: "Ongeldige waarde." });
+  if (what === "flyer" && body.published && isDraft(event))
+    return fail(409, "VERBODEN", "De flyer kan pas gepubliceerd worden als het jaar gepland is en de datum bevestigd is.");
   const now = nowIso();
   const statement =
     what === "kaart"
@@ -841,8 +1005,11 @@ async function publish(request: Request, db: D1Database, actor: Actor, event: Ev
       : body.published
         ? db.prepare("UPDATE garage_events SET flyer_published_at = COALESCE(flyer_published_at, ?2), updated_at = ?2 WHERE id = ?1")
         : db.prepare("UPDATE garage_events SET flyer_published_at = NULL, updated_at = ?2 WHERE id = ?1");
+  // Flyer uit = ook het geplande publicatiemoment weg (zoals bij de kaart); alleen als de kolom bestaat (migratie 0025).
+  const clearPlan = what === "flyer" && !body.published && event.date_confirmed !== undefined;
   await db.batch([
     statement.bind(event.id, now),
+    ...(clearPlan ? [db.prepare("UPDATE garage_events SET flyer_publish_at = NULL WHERE id = ?1").bind(event.id)] : []),
     auditStatement(db, actor, `${what} ${body.published ? "gepubliceerd" : "offline gehaald"}`, event.id, event.id),
   ]);
   await markPublished(db, (await loadEvent(db, event.id))!);
@@ -917,9 +1084,7 @@ async function listRegistrations(db: D1Database, actor: Actor, event: EventRow, 
     )
     .bind(event.id, JSON.stringify(scope), unassigned ? 1 : 0, status)
     .all<RegistrationRow>();
-  const rules = await loadRules(db);
-  const active = activeOf(await eventAssociations(db, event.id)).map((a) => a.id);
-  return json(results.map((r) => toRegistration(r, rules, active)));
+  return json(await toRegistrations(db, event, actor, results));
 }
 
 async function addRegistration(request: Request, db: D1Database, actor: Actor, event: EventRow) {
@@ -963,7 +1128,7 @@ async function addRegistration(request: Request, db: D1Database, actor: Actor, e
     internalNote,
   }).first<{ id: number; reference: string }>();
   await auditStatement(db, actor, "inschrijving toegevoegd", `inschrijving ${row!.id}`, event.id, associationId).run();
-  return json(await registrationResponse(db, row!.id, active), 201);
+  return json(await registrationResponse(db, event, row!.id, actor), 201);
 }
 
 async function updateRegistration(request: Request, db: D1Database, actor: Actor, current: RegistrationRow, event: EventRow, forced?: Record<string, unknown>) {
@@ -1082,6 +1247,11 @@ async function updateRegistration(request: Request, db: D1Database, actor: Actor
         now,
       ),
   ];
+  // Een ander verkoopadres = de oude positie klopt niet meer; opnieuw opzoeken met de knop "Posities opzoeken" (alleen met migratie 0025).
+  if (current.geo_status !== undefined && saleKeyOf(next) !== saleKeyOf(current) && (current.geo_status !== null || current.lat != null))
+    statements.push(
+      db.prepare("UPDATE garage_registrations SET lat = NULL, lon = NULL, geo_status = NULL, geo_detail = NULL, geo_checked_at = NULL WHERE id = ?1").bind(current.id),
+    );
   const action =
     body.withdraw === true
       ? "publicatie ingetrokken"
@@ -1100,7 +1270,7 @@ async function updateRegistration(request: Request, db: D1Database, actor: Actor
     }
   }
   await markPublished(db, event);
-  return json(await registrationResponse(db, current.id, active));
+  return json(await registrationResponse(db, event, current.id, actor));
 }
 
 // ---------- Kaart en geocodering ----------
@@ -1143,13 +1313,16 @@ async function adminMap(db: D1Database, actor: Actor, event: EventRow): Promise<
   };
 }
 
-// Zoekt hooguit 8 locaties zonder positie op (of de gevraagde opnieuw, behalve handmatige). Alleen een exacte treffer
-// telt; anders "niet gevonden" en de beheerder duidt de plaats met de hand aan.
+// Zoekt hooguit 8 adressen zonder positie op (of de gevraagde opnieuw, behalve handmatige): eerst de locaties, dan de nog
+// niet goedgekeurde inschrijvingen (verkoopadres, migratie 0025). Alleen een exacte treffer telt; anders "niet gevonden" en de
+// beheerder duidt de plaats met de hand aan. Een inschrijving met een locatie volgt de positie van de locatie.
 async function geocode(request: Request, env: GarageEnv, db: D1Database, actor: Actor, event: EventRow): Promise<Response> {
   const scope = (await allAssociationIds(db)).filter((id) => canEditIn(actor, id));
   if (!scope.length) return DENIED();
   const body = (await readJson(request)) ?? {};
-  const again = Array.isArray(body.ids) ? body.ids.filter((x): x is number => Number.isInteger(x)).slice(0, LOOKUPS_PER_REQUEST) : [];
+  const ids = (value: unknown) => (Array.isArray(value) ? value.filter((x): x is number => Number.isInteger(x)).slice(0, LOOKUPS_PER_REQUEST) : []);
+  const again = ids(body.ids);
+  const againRegistrations = ids(body.registrationIds);
   const { results } = await db
     .prepare(
       `SELECT * FROM garage_locations WHERE event_id = ?1 AND association_id IN (SELECT value FROM json_each(?2))
@@ -1158,25 +1331,89 @@ async function geocode(request: Request, env: GarageEnv, db: D1Database, actor: 
     )
     .bind(event.id, JSON.stringify(scope), JSON.stringify(again))
     .all<LocationRow>();
-  const batch = results.slice(0, LOOKUPS_PER_REQUEST);
+  let pending: RegistrationRow[] = [];
+  // Zonder de kolommen van migratie 0025 bestaan er geen posities per inschrijving: dan alleen de locaties (zoals vroeger).
+  if (event.date_confirmed !== undefined) {
+    try {
+      ({ results: pending } = await db
+        .prepare(
+          `SELECT * FROM garage_registrations WHERE event_id = ?1 AND location_id IS NULL AND status <> 'geannuleerd' AND erased_at IS NULL
+           AND (association_id IN (SELECT value FROM json_each(?2)) OR (?4 = 1 AND association_id IS NULL))
+           AND (CASE WHEN ?3 = '[]' THEN geo_status IS NULL ELSE id IN (SELECT value FROM json_each(?3)) AND COALESCE(geo_status, '') <> 'handmatig' END)
+           ORDER BY seq`,
+        )
+        .bind(event.id, JSON.stringify(scope), JSON.stringify(againRegistrations), isMain(actor) ? 1 : 0)
+        .all<RegistrationRow>());
+    } catch (error) {
+      if (!noColumn(error)) throw error;
+    }
+  }
+  const work = [...results.map((row) => ({ location: row })), ...pending.map((row) => ({ registration: row }))];
+  const batch = work.slice(0, LOOKUPS_PER_REQUEST);
   let failed = 0;
-  for (const [i, l] of batch.entries()) {
+  for (const [i, item] of batch.entries()) {
     if (i) await new Promise((r) => setTimeout(r, 150));
-    const found = await lookup({ street: l.street, number: l.house_number, box: l.box }, GARAGE_AREA, env.GEOLOCATIE_URL || GEOLOCATION_URL);
+    const place = "location" in item ? { street: item.location.street, number: item.location.house_number, box: item.location.box } : placeOf(item.registration);
+    const found = await lookup(place, GARAGE_AREA, env.GEOLOCATIE_URL || GEOLOCATION_URL);
     if (!found) {
       failed++;
       continue;
     }
-    const exact = found.status === "gevonden";
-    await db
-      .prepare("UPDATE garage_locations SET geo_status = ?2, lat = ?3, lon = ?4, geo_detail = ?5, updated_at = ?6 WHERE id = ?1")
-      .bind(l.id, exact ? "gevonden" : "niet_gevonden", exact ? found.lat : null, exact ? found.lon : null, found.detail, nowIso())
-      .run();
+    if ("location" in item) {
+      const exact = found.status === "gevonden";
+      await db
+        .prepare("UPDATE garage_locations SET geo_status = ?2, lat = ?3, lon = ?4, geo_detail = ?5, updated_at = ?6 WHERE id = ?1")
+        .bind(item.location.id, exact ? "gevonden" : "niet_gevonden", exact ? found.lat : null, exact ? found.lon : null, found.detail, nowIso())
+        .run();
+    } else {
+      const outcome = geoOutcome(found);
+      // Het huisnummer bestaat niet in het adressenregister: een nog niet beoordeelde inschrijving wordt "Te controleren"
+      // (de gekozen wijk blijft; een beheerder kijkt het adres na).
+      await db
+        .prepare(
+          `UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, geo_checked_at = ?6,
+             status = CASE WHEN ?7 = 1 AND status = 'nieuw' THEN 'te_controleren' ELSE status END WHERE id = ?1`,
+        )
+        .bind(item.registration.id, outcome.lat, outcome.lon, outcome.geoStatus, outcome.detail, nowIso(), outcome.addressUnknown ? 1 : 0)
+        .run();
+    }
   }
   if (failed && failed === batch.length)
     return fail(503, "ONBEKEND", "De geolocatiedienst van Digitaal Vlaanderen is nu niet bereikbaar. Probeer het later opnieuw.");
-  const result: GeocodeResult = { checked: batch.length - failed, failed, remaining: again.length ? 0 : results.length - batch.length + failed };
+  const result: GeocodeResult = {
+    checked: batch.length - failed,
+    failed,
+    remaining: again.length || againRegistrations.length ? 0 : work.length - batch.length + failed,
+  };
   return json(result);
+}
+
+// Het verkoopadres van een inschrijving zoals de geolocatiedienst het verwacht (huisnummer zonder bus, bus apart).
+function placeOf(r: Pick<RegistrationRow, "street" | "house_number" | "box" | "sale_street" | "sale_number" | "sale_box">) {
+  const sale = saleAddress(r);
+  const parsed = parseHouseNumber(sale.houseNumber);
+  return { street: sale.street, number: parsed.number, box: sale.box ?? parsed.box };
+}
+
+// Zoekt het verkoopadres op bij de geolocatiedienst en bewaart de positie bij de nieuwe inschrijving, samen met de herkomst
+// in detail. Zonder migratie 0025 (kolommen ontbreken) blijft de inschrijving gewoon bestaan, zonder positie. Geeft de
+// beoordeling terug: onbekend adres = geen wijk gokken (de aanroeper zet de wijk op leeg en de status op "Te controleren").
+export async function locateRegistration(env: GarageEnv, row: Pick<RegistrationRow, "street" | "house_number" | "box" | "sale_street" | "sale_number" | "sale_box">) {
+  const found = await lookup(placeOf(row), GARAGE_AREA, env.GEOLOCATIE_URL || GEOLOCATION_URL);
+  return geoOutcome(found);
+}
+
+export async function saveRegistrationGeo(db: D1Database, id: number, outcome: ReturnType<typeof geoOutcome>, sourceDetail: string | null) {
+  try {
+    await db
+      .prepare(
+        `UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = ?4, geo_detail = ?5, geo_checked_at = ?6, source_detail = ?7 WHERE id = ?1`,
+      )
+      .bind(id, outcome.lat, outcome.lon, outcome.geoStatus, outcome.detail, outcome.geoStatus ? nowIso() : null, sourceDetail)
+      .run();
+  } catch (error) {
+    if (!noColumn(error)) throw error;
+  }
 }
 
 async function setPosition(request: Request, db: D1Database, actor: Actor, id: number) {
@@ -1201,6 +1438,41 @@ async function setPosition(request: Request, db: D1Database, actor: Actor, id: n
       .bind(id, Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, "Handmatig aangeduid in het beheer.", now),
     auditStatement(db, actor, "positie handmatig", `locatie ${id}`, location.event_id, location.association_id),
   ]);
+  return json(null, 204);
+}
+
+// Handmatige positie van het verkoopadres van één inschrijving (zelfde rechten als de locatie: de eigen wijk, of de hoofdbeheerder).
+// Heeft de inschrijving al een locatie, dan krijgt ook die de positie: één positie per verkoopadres.
+async function setRegistrationPosition(request: Request, db: D1Database, actor: Actor, current: RegistrationRow) {
+  const body = (await readJson(request)) ?? {};
+  const now = nowIso();
+  const reset = body.reset === true;
+  const { lat, lon } = body;
+  if (!reset && (typeof lat !== "number" || typeof lon !== "number" || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180))
+    return invalid({ position: "Duid een geldige plaats aan." });
+  const at = reset ? null : { lat: Math.round((lat as number) * 1e6) / 1e6, lon: Math.round((lon as number) * 1e6) / 1e6 };
+  const statements: D1PreparedStatement[] = [
+    reset
+      ? db.prepare("UPDATE garage_registrations SET lat = NULL, lon = NULL, geo_status = NULL, geo_detail = NULL, geo_checked_at = NULL WHERE id = ?1").bind(current.id)
+      : db
+          .prepare("UPDATE garage_registrations SET lat = ?2, lon = ?3, geo_status = 'handmatig', geo_detail = ?4, geo_checked_at = ?5 WHERE id = ?1")
+          .bind(current.id, at!.lat, at!.lon, "Handmatig aangeduid in het beheer.", now),
+  ];
+  if (current.location_id !== null)
+    statements.push(
+      reset
+        ? db.prepare("UPDATE garage_locations SET geo_status = NULL, lat = NULL, lon = NULL, geo_detail = NULL, updated_at = ?2 WHERE id = ?1 AND geo_status = 'handmatig'").bind(current.location_id, now)
+        : db
+            .prepare("UPDATE garage_locations SET geo_status = 'handmatig', lat = ?2, lon = ?3, geo_detail = ?4, updated_at = ?5 WHERE id = ?1")
+            .bind(current.location_id, at!.lat, at!.lon, "Handmatig aangeduid in het beheer.", now),
+    );
+  statements.push(auditStatement(db, actor, reset ? "positie teruggezet" : "positie handmatig", `inschrijving ${current.id}`, current.event_id, current.association_id));
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    if (noColumn(error)) return fail(503, "NIET_GECONFIGUREERD", "Posities per inschrijving vragen de databasemigratie 0025; die is nog niet toegepast.");
+    throw error;
+  }
   return json(null, 204);
 }
 
@@ -1239,7 +1511,7 @@ async function exportXlsx(db: D1Database, actor: Actor, event: EventRow, url: UR
     {
       name: "Inschrijvingen",
       header: [
-        "Inschrijvingsnummer", "Status", "Wijk", "Voornaam", "Achternaam", "E-mail", "Telefoon", "Straat", "Huisnummer", "Bus",
+        "Inschrijvingsnummer", "Status", "Wijk", "Voornaam", "Familienaam", "E-mail", "Telefoon", "Straat", "Huisnummer", "Bus",
         "Verkoopadres (als afwijkend)", "Categorieën", "Opmerking deelnemer", "Interne notitie", "Op de kaart", "Publicatie ingetrokken op",
         "Voorwaarden (versie)", "Voorwaarden aanvaard op", "Adresmelding aanvaard op", "Bron", "Locatienummer", "Ingeschreven op",
       ],
@@ -1294,6 +1566,62 @@ async function exportXlsx(db: D1Database, actor: Actor, event: EventRow, url: UR
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+// ---------- Deelnemerslijst (afdrukbaar) ----------
+
+// De interne deelnemerslijst per wijk of gezamenlijk, voor het scherm en het afdrukken. Dezelfde rechten als de export
+// (exportScope: de server beslist, nooit het scherm): een wijkbeheerder krijgt de eigen wijk, de andere wijk alleen met beide
+// rechten alle_wijken_lezen en alle_wijken_exporteren, inschrijvingen zonder wijk alleen de hoofdbeheerder. Geannuleerde
+// inschrijvingen staan er niet in. Elke lijst staat in het logboek.
+async function participantList(db: D1Database, actor: Actor, event: EventRow, url: URL) {
+  const all = await allAssociationIds(db);
+  const wanted = url.searchParams.get("wijk");
+  const scope = exportScope(actor, all, wanted);
+  if (!scope) return DENIED();
+  const unassigned = !wanted && seesUnassigned(actor) && scope.length === all.length;
+  const [{ results: associations }, { results }] = await Promise.all([
+    db.prepare("SELECT id, name FROM associations ORDER BY sort, id").all<{ id: string; name: string }>(),
+    db
+      .prepare(
+        `${REGISTRATION_SQL} WHERE r.event_id = ?1 AND r.status <> 'geannuleerd' AND r.erased_at IS NULL
+         AND (r.association_id IN (SELECT value FROM json_each(?2)) OR (?3 = 1 AND r.association_id IS NULL)) ORDER BY r.seq`,
+      )
+      .bind(event.id, JSON.stringify(scope), unassigned ? 1 : 0)
+      .all<RegistrationRow>(),
+  ]);
+  const order = new Map(associations.map((a, i) => [a.id, i]));
+  const names = new Map(associations.map((a) => [a.id, a.name]));
+  const rank = (r: RegistrationRow) => (r.association_id === null ? associations.length : (order.get(r.association_id) ?? associations.length));
+  const address = (r: RegistrationRow) => {
+    const sale = saleAddress(r);
+    return `${sale.street} ${sale.houseNumber}${sale.box ? ` bus ${sale.box}` : ""}`;
+  };
+  const rows = [...results]
+    .sort((a, b) => rank(a) - rank(b) || (a.location_label ?? "~").localeCompare(b.location_label ?? "~", "nl", { numeric: true }) || a.seq - b.seq)
+    .map((r) => ({
+      reference: r.reference,
+      name: `${r.first_name} ${r.last_name}`,
+      email: r.email,
+      phone: r.phone,
+      saleAddress: address(r),
+      association: r.association_id ? (names.get(r.association_id) ?? r.association_id) : "nog te kiezen",
+      status: r.status,
+      locationLabel: r.location_label ?? null,
+      publish: r.publish === 1 && r.publication_withdrawn_at === null,
+    }));
+  await auditStatement(db, actor, "deelnemerslijst", wanted ? `wijk ${wanted}` : "alle toegelaten wijken", event.id, wanted).run();
+  const list: GarageParticipantList = {
+    eventId: event.id,
+    year: event.year,
+    title: event.title,
+    draft: isDraft(event),
+    generatedAt: nowIso(),
+    version: listVersion(rows.map((r) => `${r.reference}|${r.saleAddress}|${r.association}|${r.status}|${r.locationLabel ?? ""}`)),
+    associations: [...new Set(rows.map((r) => r.association))],
+    rows,
+  };
+  return json(list, 200, { "Cache-Control": "no-store" });
 }
 
 // ---------- Wijken en straten ----------
@@ -1499,10 +1827,12 @@ export async function publicDataset(db: D1Database, event: EventRow): Promise<Pu
       texts: parseJson<GarageTexts>(event.texts, {}),
       priceText: event.price_text,
       associations: associations.map((a) => ({ id: a.id, name: a.name, color: a.color, logo: logoPath(a) })),
+      // Datum niet bevestigd of jaar niet gepland: de flyer is een ontwerp (watermerk, geen drukklare download).
+      draft: isDraft(event),
     },
     locations: await publicLocations(db, event, true),
     published: mapPublic(event),
-    flyerPublished: event.flyer_published_at !== null,
+    flyerPublished: flyerPublic(event),
     generatedAt: nowIso(),
   };
 }
@@ -1578,6 +1908,7 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       if (action === "kaart" && method === "GET") return json(await adminMap(db, actor, event));
       if (action === "opzoeken" && method === "POST") return geocode(request, env, db, actor, event);
       if (action === "export" && method === "GET") return exportXlsx(db, actor, event, url);
+      if (action === "deelnemerslijst" && method === "GET") return participantList(db, actor, event, url);
       if (action === "publieke-dataset" && method === "GET") return json(await publicDataset(db, event));
       return NOT_FOUND();
     }
@@ -1588,12 +1919,12 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       const event = (await loadEvent(db, current.event_id))!;
       const all = await allAssociationIds(db);
       if (!canSeeEvent(actor, event.id) || !mayRead(actor, all, current.association_id)) return DENIED();
-      const active = activeOf(await eventAssociations(db, event.id)).map((a) => a.id);
-      if (!action && method === "GET") return json(toRegistration(current, await loadRules(db), active));
+      if (!action && method === "GET") return json((await toRegistrations(db, event, actor, [current]))[0]);
       if (!mayEdit(actor, current.association_id)) return DENIED();
       if (!action && method === "PATCH") return updateRegistration(request, db, actor, current, event);
       if (action === "annuleren" && method === "POST") return updateRegistration(request, db, actor, current, event, { status: "geannuleerd" });
       if (action === "intrekken" && method === "POST") return updateRegistration(request, db, actor, current, event, { withdraw: true });
+      if (action === "positie" && method === "POST") return setRegistrationPosition(request, db, actor, current);
       return NOT_FOUND();
     }
     if (section === "locaties" && action === "positie" && method === "POST") {

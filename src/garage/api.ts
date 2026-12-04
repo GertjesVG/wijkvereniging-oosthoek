@@ -136,6 +136,11 @@ export type GarageEvent = {
   endTime: string | null;
   period: { opensAt: string; closesAt: string } | null;
   mapPublishAt: string | null;
+  // Moment waarop de flyer vanzelf openbaar wordt (naast handmatig publiceren); null = alleen handmatig.
+  flyerPublishAt: string | null;
+  // De datum is door de hoofdbeheerder bevestigd. Zolang dit false is (een voorlopige datum), kan het jaar niet op "gepland"
+  // (= openbaar) en maakt de flyer alleen een ontwerp met watermerk.
+  dateConfirmed: boolean;
   status: GarageEventStatus;
   autoOpen: boolean;
   autoClose: boolean;
@@ -150,6 +155,8 @@ export type GarageEvent = {
   flyerPublishedAt: string | null;
   // Is de kaart nu openbaar (gepland + gepubliceerd of publicatiemoment voorbij)?
   mapPublic: boolean;
+  // Mag de flyer nu openbaar gedownload worden (gepland + gepubliceerd of publicatiemoment voorbij)?
+  flyerPublic: boolean;
   // Wat een bezoeker nu ziet bij "Inschrijven".
   registration: GarageRegistrationState;
   associations: { id: string; active: boolean }[];
@@ -164,6 +171,23 @@ export type GarageRegistrationState = "open" | "upcoming" | "closed";
 
 export type GarageStatus = "nieuw" | "te_controleren" | "goedgekeurd" | "bevestigd" | "geannuleerd";
 export type GarageSource = "website" | "qr" | "handmatig";
+// Herkomst in detail (garage_registrations.source_detail): alleen deze waarden komen van het openbare formulier.
+export type GarageSourceDetail = "link";
+
+// Positie van het verkoopadres van een inschrijving (alleen in het beheer; nooit openbaar).
+export type GarageGeo = {
+  // null = nog niet gecontroleerd.
+  status: GeoStatus | null;
+  lat: number | null;
+  lon: number | null;
+  detail: string | null;
+  checkedAt: string | null;
+};
+
+// Status van de automatische bevestigingsmail van een inschrijving, uit de bestaande mailtabellen. "geen" = er is voor
+// deze inschrijving geen bevestiging gepland (de automatische bevestiging stond uit toen ze inschreef).
+export type GarageMailState = "geen" | "wachtend" | "in_verwerking" | "aanvaard" | "mislukt" | "onzeker" | "overgeslagen";
+export type GarageMailStatus = { state: GarageMailState; at: string | null; reason: string | null };
 
 export type GarageRegistration = {
   id: number;
@@ -189,9 +213,16 @@ export type GarageRegistration = {
   addressNoticeAck: { version: string; at: string } | null;
   publicationWithdrawnAt: string | null;
   source: GarageSource;
+  sourceDetail: string | null;
   location: { id: number; label: string } | null;
   // Waarom de wijk niet zeker is (opnieuw berekend uit het verkoopadres); null = zeker of al gekozen.
   associationReason: string | null;
+  // Positie van het verkoopadres (ook voor nog niet goedgekeurde inschrijvingen).
+  geo: GarageGeo;
+  // Nummers van andere niet-geannuleerde inschrijvingen op hetzelfde verkoopadres (alleen signaal, nooit automatisch verwijderd).
+  duplicates: string[];
+  // Status van de automatische bevestigingsmail; null = onbekend of niet beschikbaar.
+  mail: GarageMailStatus | null;
   createdAt: string;
   updatedAt: string;
   cancelledAt: string | null;
@@ -216,6 +247,32 @@ export type GarageLocation = {
   firstPublishedAt: string | null;
   // Aantal goedgekeurde of bevestigde inschrijvingen op dit adres (geen namen).
   approved: number;
+};
+
+// Deelnemerslijst voor bevoegden (GET .../deelnemerslijst): zelfde rechten als de export; de server beslist wie wat krijgt.
+export type GarageParticipantRow = {
+  reference: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  saleAddress: string;
+  association: string;
+  status: GarageStatus;
+  locationLabel: string | null;
+  publish: boolean;
+};
+export type GarageParticipantList = {
+  eventId: string;
+  year: number;
+  title: string;
+  // Ontwerp: datum niet bevestigd of jaar niet gepland.
+  draft: boolean;
+  generatedAt: string;
+  // Korte vingerafdruk van de lijst (zelfde gegevens = zelfde versie).
+  version: string;
+  // Wijknamen die in de lijst zitten, in volgorde.
+  associations: string[];
+  rows: GarageParticipantRow[];
 };
 
 // Beheer → kaart: volle locaties van de wijken die de gebruiker mag zien; van de andere wijken alleen wat openbaar is.
@@ -301,6 +358,8 @@ export type GarageRegistrationRequest = {
   conditionsVersion: string;
   addressNoticeVersion?: string | null;
   source?: "website" | "qr";
+  // "link" = de permanente garageverkooplink (/garageverkoop/inschrijven); andere waarden worden genegeerd.
+  sourceDetail?: GarageSourceDetail;
   turnstileToken: string;
   // Verborgen lokveld voor bots; moet leeg blijven.
   website?: string;

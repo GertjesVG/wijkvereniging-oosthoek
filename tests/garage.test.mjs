@@ -2,11 +2,12 @@
 // rechten per rol, en wachtwoorden, activatiecodes en sessies van de beheeraccounts. Alleen fictieve gegevens en
 // willekeurige proefwaarden; de database is een SQLite in het geheugen met alle migraties.
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, mock, test } from "node:test";
-import { assignAssociation, houseNumberValue, streetKey } from "../src/garage/wijk.ts";
+import { assignAssociation, houseNumberValue, officialStreet, streetKey } from "../src/garage/wijk.ts";
+import { STRATEN_BEERSE } from "../src/garage/straten-beerse.ts";
 import {
   canEditIn,
   canSeeEvent,
@@ -509,6 +510,7 @@ test("nieuw jaar kopieert titel, teksten, voorwaarden, nummering en wijken; nooi
     texts: { praktisch: "Fictief" },
     numbering: { pattern: "{prefix}{nr}", digits: 2 },
     associations: { hemelrijk: false },
+    dateConfirmed: true,
     status: "gepland",
   });
   assert.equal(set.status, 200, JSON.stringify(set.data));
@@ -521,6 +523,7 @@ test("nieuw jaar kopieert titel, teksten, voorwaarden, nummering en wijken; nooi
     ["Garageverkoop 2028 Oosthoek & Hemelrijk", "concept", null, null, "09:00", "Fictieve prijstekst", "Fictieve voorwaarden", { praktisch: "Fictief" }, { pattern: "{prefix}{nr}", digits: 2 }, false],
   );
   assert.deepEqual(next.data.associations, [{ id: "hemelrijk", active: false }, { id: "oosthoek", active: true }]);
+  assert.equal(next.data.dateConfirmed, false, "een nieuw jaar start altijd met een onbevestigde datum");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM garage_registrations WHERE event_id = 'garageverkoop-2028'").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM garage_locations WHERE event_id = 'garageverkoop-2028'").get().n, 0);
   // Een wijk die niet meedoet: zo'n adres is te controleren, ook al staat de straat in de lijst.
@@ -574,4 +577,75 @@ test("nummering: eerste goedkeuring geeft het volgende nummer per wijk; zelfde a
   assert.equal(sqlite.prepare("SELECT next_number FROM garage_event_associations WHERE association_id = 'oosthoek'").get().next_number, 7);
   // Een adres met al een locatie van een andere wijk: geen tweede locatie.
   assert.equal(await ensureLocation(db, event, register("hemelrijk", "Zandstraat", "12")), null);
+});
+
+// ---------- Wijkindeling: randgevallen (opdracht §7) ----------
+
+test("wijkindeling: de 51 regels zijn ongewijzigd (vingerafdruk) en de bron is de gemeente Beerse 2017", () => {
+  const sqlite = database();
+  const rows = sqlite
+    .prepare("SELECT association_id, street, parity, from_number, to_number FROM association_streets ORDER BY association_id, street, parity, from_number")
+    .all()
+    .map((r) => [r.association_id, r.street, r.parity, r.from_number, r.to_number].join("|"));
+  assert.equal(rows.length, 51);
+  assert.equal(createHash("sha256").update(rows.join("\n")).digest("hex"), "25c7bd469a3499905d135a9e798109f4490b26ec3a30415915d2351e45123a13");
+});
+
+test("wijkindeling: letters, bus en schrijfwijzen van het huisnummer tellen met hun cijfers mee (12A, 12 bus 3, 12/3)", () => {
+  const rules = rulesOf(database());
+  const wijk = (street, n) => assignAssociation(rules, street, n).associationId;
+  // Een volledige straat: elke schrijfwijze van het huisnummer, ook zonder huisnummer.
+  for (const n of ["12", "12A", "12a", "12 A", "12 bus 3", "12/3", "12-3", "012", "  12  ", "12 bte 3", ""]) assert.equal(wijk("Zandstraat", n), "oosthoek", `Zandstraat ${n}`);
+  // Een bereik: de letter of bus verandert het nummer niet; de grens is inclusief.
+  assert.equal(wijk("Steenbakkersdam", "10A"), "oosthoek");
+  assert.equal(wijk("Steenbakkersdam", "48A"), "oosthoek");
+  assert.equal(wijk("Steenbakkersdam", "48 bus 2"), "oosthoek");
+  assert.equal(wijk("Steenbakkersdam", "9A"), null);
+  assert.equal(wijk("Steenbakkersdam", "49/1"), null);
+  assert.equal(wijk("Brugstraat", "65B"), "hemelrijk");
+  assert.equal(wijk("Brugstraat", "67A"), null);
+  assert.equal(wijk("Nieuwe Dreef", "1 bus 2"), "hemelrijk");
+  assert.equal(wijk("Nieuwe Dreef", "3/1"), null);
+  // Zonder bruikbaar huisnummer bij een gedeeltelijke straat: nooit gokken.
+  for (const n of ["", "   ", "A12", "bus 3", "geen"]) {
+    const result = assignAssociation(rules, "Steenbakkersdam", n);
+    assert.equal(result.associationId, null, `Steenbakkersdam "${n}"`);
+    assert.match(result.reason, /Geen huisnummer/);
+  }
+});
+
+test("wijkindeling: even en oneven in dezelfde straat (Sint-Corneliusstraat, Steenovensstraat, Brugstraat) en gaten", () => {
+  const rules = rulesOf(database());
+  const wijk = (street, n) => assignAssociation(rules, street, String(n)).associationId;
+  // Een straat die over meer dan één wijk loopt: per kant en per reeks een eigen uitkomst.
+  const corneliusOdd = [43, 45, 65, 87, 89];
+  assert.deepEqual(corneliusOdd.map((n) => wijk("Sint-Corneliusstraat", n)), [null, "hemelrijk", "hemelrijk", "hemelrijk", null]);
+  assert.deepEqual([52, 53, 54, 55, 72, 73, 74].map((n) => wijk("Sint-Corneliusstraat", n)), [null, "hemelrijk", "hemelrijk", "hemelrijk", "hemelrijk", "hemelrijk", null]);
+  assert.deepEqual([44, 46, 47, 48, 50, 51, 56, 57, 58, 68, 69, 70].map((n) => wijk("Steenovensstraat", n)), [null, "oosthoek", null, "oosthoek", "oosthoek", "oosthoek", "oosthoek", "oosthoek", "oosthoek", "oosthoek", null, null]);
+  assert.deepEqual([46, 47, 48, 64, 65, 66, 77, 78, 79].map((n) => wijk("Brugstraat", n)), [null, "hemelrijk", "hemelrijk", "hemelrijk", "hemelrijk", "hemelrijk", null, "hemelrijk", null]);
+  // Elk gat is "te controleren" met een reden, en het systeem noemt de straat in de officiële schrijfwijze.
+  for (const [street, n] of [["Antwerpseweg", 78], ["Steenovensstraat", 49], ["Nieuwe Dreef", 5], ["Sint-Corneliusstraat", 50], ["Brugstraat", 46]]) {
+    const result = assignAssociation(rules, street.toLowerCase(), String(n));
+    assert.equal(result.associationId, null, `${street} ${n}`);
+    assert.match(result.reason, /valt buiten/);
+    assert.equal(result.street, street);
+  }
+  assert.equal(assignAssociation(rules, "antwerpseweg", "78").associationId, null);
+  assert.equal(assignAssociation(rules, "ANTWERPSEWEG", "78").street, "Antwerpseweg");
+});
+
+test("wijkindeling: schrijfwijzen van de straat (leestekens, hoofdletters, accenten, dubbele spaties) en de officiële lijst van Beerse", () => {
+  const rules = rulesOf(database());
+  for (const spelling of ["Dr. Paul Janssenstraat", "Dr Paul Janssenstraat", "dr. paul janssenstraat", "DR PAUL JANSSENSTRAAT", "dr paul  janssenstraat", "Dr.Paul Janssenstraat", "drpauljanssenstraat"]) {
+    const result = assignAssociation(rules, spelling, "4");
+    assert.deepEqual([result.associationId, result.street], ["oosthoek", "Dr. Paul Janssenstraat"], spelling);
+  }
+  for (const spelling of ["Sint-Lambertusstraat", "Sint Lambertusstraat", "sint lambertusstraat", "St-Lambertusstraat"])
+    assert.equal(assignAssociation(rules, spelling, "3").associationId, spelling.startsWith("St-") ? null : "hemelrijk", spelling);
+  assert.equal(assignAssociation(rules, "Rerum Novarumlaan", "2").associationId, "hemelrijk");
+  assert.equal(assignAssociation(rules, "Rerum-Novarumlaan", "2").associationId, "hemelrijk");
+  assert.equal(assignAssociation(rules, "Edward Woutersstraat", "2").associationId, "oosthoek");
+  assert.equal(assignAssociation(rules, "Èdward Woutersstraat", "2").associationId, "oosthoek");
+  // Elke straat uit de wijkindeling staat ook in de officiële lijst van Beerse (één centrale bron voor het formulier).
+  for (const rule of rules) assert.equal(officialStreet(STRATEN_BEERSE, rule.street)?.toLowerCase().replace(/[^a-z0-9]/g, ""), rule.street.toLowerCase().replace(/[^a-z0-9]/g, ""), rule.street);
 });

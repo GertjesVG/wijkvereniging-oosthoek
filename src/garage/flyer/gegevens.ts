@@ -22,6 +22,9 @@ export type FlyerEvent = {
   texts: GarageTexts;
   priceText: string | null;
   associations: FlyerAssociation[];
+  // true = ontwerp: de datum is niet bevestigd of het jaar is niet gepland. De flyer toont "ONTWERP – gegevens nog niet
+  // bevestigd" en geeft geen drukklare download. Ontbreekt = bevestigd (de openbare website kent alleen geplande jaren).
+  draft?: boolean;
 };
 
 // GET /api/beheer/garage/evenementen/<jaar>/publieke-dataset: wat de openbare kaart toont of zou tonen. Dezelfde functie

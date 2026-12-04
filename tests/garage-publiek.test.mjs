@@ -213,7 +213,7 @@ test("publicDataset: dezelfde locaties als de openbare kaart, ook vóór publica
   assert.deepEqual(before.locations.map((l) => l.label), ["O-001", "O-002", "H-001"]);
   assert.deepEqual(before.locations, await publicLocations(db, await event(), true), "zelfde functie, zelfde velden");
   for (const l of before.locations) assert.deepEqual(Object.keys(l).sort(), [...LOCATION_KEYS].sort());
-  assert.deepEqual(Object.keys(before.event).sort(), ["associations", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+  assert.deepEqual(Object.keys(before.event).sort(), ["associations", "draft", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
   assert.deepEqual(before.event.associations.map((a) => Object.keys(a).sort()), [["color", "id", "logo", "name"], ["color", "id", "logo", "name"]]);
   const text = JSON.stringify(before);
   for (const value of PERSONAL) assert.ok(!text.includes(value), `de dataset bevat ${value}`);
@@ -223,6 +223,10 @@ test("publicDataset: dezelfde locaties als de openbare kaart, ook vóór publica
   sqlite.exec("UPDATE garage_events SET map_published_at = '2027-01-01T00:00:00.000Z', flyer_published_at = '2027-01-01T00:00:00.000Z'");
   const after = await publicDataset(db, await event());
   assert.deepEqual([after.published, after.flyerPublished], [true, true]);
+  // Setup: datum niet bevestigd en jaar niet gepland: de flyer is een ontwerp; bevestigd en gepland is hij dat niet meer.
+  assert.equal(before.event.draft, true);
+  sqlite.exec("UPDATE garage_events SET date_confirmed = 1, status = 'gepland'");
+  assert.equal((await publicDataset(db, await event())).event.draft, false);
   assert.deepEqual(after.locations, await publicLocations(db, await event()));
 
   // Intrekken: weg uit de dataset (en dus uit elke nieuwe flyer), het nummer van de anderen blijft.
