@@ -6,14 +6,15 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../kaart.css";
 import { LocateFixed, Maximize2, Minimize2, RefreshCw, Search } from "lucide-react";
-import type { GarageLocation, GarageRegistration, PublicMapLocation } from "../../garage/api";
+import type { GarageLocation, GarageRegistration, GarageStatus, PublicMapLocation } from "../../garage/api";
+import { GARAGE_STATUSES } from "../../garage/regels";
 import { garage } from "../../garage/client";
 import { routeBounds } from "../../gps/routeLagen";
 import { describeError } from "../client";
 import { osmTiles } from "../kaart";
 import { garageHref } from "../navigatie";
 import { ErrorNote } from "../ui";
-import { PanelHead, canEditAssociation, fold, seesPersonal, type GarageContext } from "./ui";
+import { PanelHead, STATUS_LABELS, canEditAssociation, fold, geoState, isMainRole, seesPersonal, type GarageContext } from "./ui";
 
 // Eén punt op de kaart: een volle locatie van een eigen wijk, of een openbare van een andere wijk.
 type Item = {
@@ -29,6 +30,9 @@ type Item = {
   lon: number | null;
   location: GarageLocation | null;
   participants: GarageRegistration[];
+  // Een inschrijving zonder locatie (nog niet goedgekeurd): staat zodra er een betrouwbare positie is op de interne kaart,
+  // nooit automatisch op de openbare.
+  registration: GarageRegistration | null;
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -38,13 +42,15 @@ const GEO_LABELS = { gevonden: "Locatie gevonden", handmatig: "Handmatig aangedu
 
 function markerIcon(item: Item, selected: boolean) {
   const el = document.createElement("span");
-  el.className = `gv-marker${selected ? " is-selected" : ""}${item.location ? "" : " is-other"}`;
+  const toCheck = item.registration?.status === "te_controleren";
+  el.className = `gv-marker${selected ? " is-selected" : ""}${item.location || item.registration ? "" : " is-other"}${item.registration ? " is-registration" : ""}${toCheck ? " is-check" : ""}`;
   el.textContent = item.label;
   if (item.color && HEX.test(item.color)) el.style.background = item.color;
-  return L.divIcon({ className: "gv-marker-wrap", html: el, iconSize: [54, 26], iconAnchor: [27, 13], popupAnchor: [0, -14] });
+  return L.divIcon({ className: "gv-marker-wrap", html: el, iconSize: [item.registration ? 62 : 54, 26], iconAnchor: [item.registration ? 31 : 27, 13], popupAnchor: [0, -14] });
 }
 
 function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
+  const person = (r: GarageRegistration) => `${r.firstName} ${r.lastName}`;
   const root = document.createElement("div");
   root.className = "kid-popup";
   const add = (tag: string, text: string, className?: string) => {
@@ -54,10 +60,15 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
     root.append(el);
     return el;
   };
-  add("p", `Nr. ${item.label}`, "kid-popup-nr");
+  add("p", item.registration ? `Inschrijving ${item.registration.reference}` : `Nr. ${item.label}`, "kid-popup-nr");
   add("strong", addressText(item));
   add("p", item.associationName, "kid-popup-muted");
-  if (item.location) {
+  if (item.registration) {
+    const r = item.registration;
+    add("p", `${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek gewenst" : "niet publiek"} · nog geen verkooplocatie`, "kid-popup-count");
+    add("p", `${person(r)} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`, "kid-popup-muted");
+    if (r.geo.detail) add("p", r.geo.detail, "kid-popup-status");
+  } else if (item.location) {
     add("p", `${item.location.approved} goedgekeurde ${item.location.approved === 1 ? "inschrijving" : "inschrijvingen"} · ${item.location.public ? "openbaar op de kaart" : "nog niet openbaar"}`, "kid-popup-count");
     if (item.location.geoStatus) add("p", `${GEO_LABELS[item.location.geoStatus]}${item.location.geoDetail ? ` – ${item.location.geoDetail}` : ""}`, "kid-popup-status");
   } else add("p", "Openbare locatie van een andere wijk.", "kid-popup-muted");
@@ -67,24 +78,33 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
       const li = document.createElement("li");
       const link = document.createElement("a");
       link.href = garageHref("deelnemers", r.id);
-      link.textContent = `${r.firstName} ${r.lastName}`;
-      li.append(link, ` · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`);
+      link.textContent = person(r);
+      li.append(link, ` · ${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek" : "niet publiek"} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`);
       list.append(li);
     }
     root.append(list);
   }
-  if (editable && item.location) {
-    add("p", "Sleep de marker om de locatie te corrigeren.", "kid-popup-muted");
-    const actions = document.createElement("div");
-    actions.className = "kid-popup-actions";
+  const ficheId = item.registration?.id ?? (item.participants.length === 1 ? item.participants[0].id : null);
+  const actions = document.createElement("div");
+  actions.className = "kid-popup-actions";
+  if (ficheId !== null) {
+    const fiche = document.createElement("a");
+    fiche.className = "btn btn-small";
+    fiche.href = garageHref("deelnemers", ficheId);
+    fiche.textContent = "Fiche openen";
+    actions.append(fiche);
+  }
+  const handmatig = item.registration ? item.registration.geo.status === "handmatig" : item.location?.geoStatus === "handmatig";
+  if (editable && (item.location || item.registration)) {
+    add("p", "Sleep de marker om de positie te corrigeren.", "kid-popup-muted");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-small btn-quiet";
-    button.textContent = item.location.geoStatus === "handmatig" ? "Automatisch opnieuw opzoeken" : "Opnieuw opzoeken";
+    button.textContent = handmatig ? "Automatisch opnieuw opzoeken" : "Opnieuw opzoeken";
     button.addEventListener("click", () => again(item));
     actions.append(button);
-    root.append(actions);
   }
+  if (actions.childElementCount) root.append(actions);
   return root;
 }
 
@@ -99,6 +119,9 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [wijk, setWijk] = useState("");
+  const [status, setStatus] = useState<GarageStatus | "">("");
+  const [publicFilter, setPublicFilter] = useState("");
+  const [noPosition, setNoPosition] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [placing, setPlacing] = useState<Item | null>(null);
   const [full, setFull] = useState(false);
@@ -118,7 +141,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       if (!alive.current) return null;
       setData(fresh);
       setRegs(registrations);
-      return fresh;
+      return { fresh, registrations };
     } catch (e) {
       if (alive.current) setError(describeError(e));
       return null;
@@ -168,6 +191,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       lon: l.lon,
       location: l,
       participants: byLocation.get(l.id) ?? [],
+      registration: null,
     }));
     const other: Item[] = data.others.map((o) => ({
       key: `o${o.label}`,
@@ -182,19 +206,54 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       lon: o.lon,
       location: null,
       participants: [],
+      registration: null,
     }));
-    return [...own, ...other];
+    // Inschrijvingen zonder verkooplocatie (nieuw, te controleren, nog niet goedgekeurd): met een betrouwbare positie op de kaart,
+    // zonder in de lijst "zonder positie".
+    const pending: Item[] = regs
+      .filter((r) => r.location === null && r.status !== "geannuleerd")
+      .map((r) => {
+        const sale = r.sale ?? { street: r.street, houseNumber: r.houseNumber, box: r.box };
+        const reliable = geoState(r).reliable;
+        const assoc = associations.find((a) => a.id === r.associationId);
+        return {
+          key: `r${r.id}`,
+          label: `#${r.reference.replace(/^.*-/, "")}`,
+          street: sale.street,
+          number: sale.houseNumber,
+          box: sale.box,
+          associationId: r.associationId,
+          associationName: assoc?.name ?? "Wijk nog te kiezen",
+          color: assoc?.color ?? null,
+          lat: reliable ? r.geo.lat : null,
+          lon: reliable ? r.geo.lon : null,
+          location: null,
+          participants: [],
+          registration: r,
+        };
+      });
+    return [...own, ...pending, ...other];
   }, [data, regs, associations]);
 
   const visible = useMemo(() => {
     const q = fold(query.trim());
     return items.filter((i) => {
       if (wijk && i.associationId !== wijk) return false;
+      if (status) {
+        const statuses = i.registration ? [i.registration.status] : i.participants.map((r) => r.status);
+        if (!statuses.includes(status)) return false;
+      }
+      if (publicFilter) {
+        const isPublic = i.registration ? i.registration.publish && !i.registration.publicationWithdrawnAt : (i.location?.public ?? true);
+        if ((publicFilter === "publiek") !== isPublic) return false;
+      }
+      if (noPosition && onMap(i)) return false;
       if (!q) return true;
       const names = i.participants.map((r) => `${r.firstName} ${r.lastName}`).join(" ");
-      return fold(`${i.label} ${addressText(i)} ${names}`).includes(q);
+      const own = i.registration ? `${i.registration.reference} ${i.registration.firstName} ${i.registration.lastName}` : "";
+      return fold(`${i.label} ${addressText(i)} ${names} ${own}`).includes(q);
     });
-  }, [items, query, wijk]);
+  }, [items, query, wijk, status, publicFilter, noPosition]);
 
   const fit = useCallback((list: Item[]) => {
     const points = list.filter(onMap).map((i) => L.latLng(i.lat!, i.lon!));
@@ -203,12 +262,17 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
 
   const again = useCallback(
     async (item: Item) => {
-      if (!item.location) return;
+      if (!item.location && !item.registration) return;
       map.current?.closePopup();
       setError(null);
       try {
-        if (item.location.geoStatus === "handmatig") await garage.resetPosition(item.location.id);
-        await garage.geocode(year, [item.location.id]);
+        if (item.registration) {
+          if (item.registration.geo.status === "handmatig") await garage.resetRegistrationPosition(item.registration.id);
+          await garage.geocode(year, [], [item.registration.id]);
+        } else if (item.location) {
+          if (item.location.geoStatus === "handmatig") await garage.resetPosition(item.location.id);
+          await garage.geocode(year, [item.location.id]);
+        }
         await load();
       } catch (e) {
         setError(describeError(e));
@@ -217,7 +281,10 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     [year, load],
   );
 
-  const editableOf = useCallback((i: Item) => i.location !== null && canEditAssociation(me, i.associationId), [me]);
+  const editableOf = useCallback(
+    (i: Item) => (i.location !== null || i.registration !== null) && (i.associationId === null ? isMainRole(me) : canEditAssociation(me, i.associationId)),
+    [me],
+  );
 
   // Markers opnieuw tekenen bij andere gegevens of filters.
   useEffect(() => {
@@ -238,13 +305,15 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         .bindPopup(() => popupOf(item, editable, (i) => void again(i)), { maxWidth: 320 })
         .on("click", () => setSelected(item.key))
         .addTo(group);
-      if (editable && item.location) {
-        const locationId = item.location.id;
+      if (editable && (item.location || item.registration)) {
+        const locationId = item.location?.id ?? null;
+        const registrationId = item.registration?.id ?? null;
         marker.on("dragend", async () => {
           const at = marker.getLatLng();
           setError(null);
           try {
-            await garage.setPosition(locationId, at.lat, at.lng);
+            if (registrationId !== null) await garage.setRegistrationPosition(registrationId, at.lat, at.lng);
+            else if (locationId !== null) await garage.setPosition(locationId, at.lat, at.lng);
           } catch (e) {
             setError(describeError(e));
           }
@@ -274,14 +343,16 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   // Een locatie zonder positie met de hand aanduiden: de volgende klik op de kaart.
   useEffect(() => {
     const m = map.current;
-    if (!m || !placing?.location) return;
+    if (!m || !(placing?.location || placing?.registration)) return;
     const container = m.getContainer();
     container.classList.add("is-placing");
-    const locationId = placing.location.id;
+    const locationId = placing.location?.id ?? null;
+    const registrationId = placing.registration?.id ?? null;
     const click = async (e: L.LeafletMouseEvent) => {
       setPlacing(null);
       try {
-        await garage.setPosition(locationId, e.latlng.lat, e.latlng.lng);
+        if (registrationId !== null) await garage.setRegistrationPosition(registrationId, e.latlng.lat, e.latlng.lng);
+        else if (locationId !== null) await garage.setPosition(locationId, e.latlng.lat, e.latlng.lng);
         await load();
       } catch (err) {
         setError(describeError(err));
@@ -304,7 +375,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   }, [full]);
 
   // Alle nog niet opgezochte adressen van de eigen wijken opzoeken, in kleine porties.
-  const todo = items.filter((i) => i.location && i.location.geoStatus === null && editableOf(i)).length;
+  const todo = items.filter((i) => editableOf(i) && (i.location ? i.location.geoStatus === null : i.registration !== null && i.registration.geo.status === null)).length;
   async function lookupAll() {
     const mine = ++run.current;
     setError(null);
@@ -313,7 +384,9 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         const result = await garage.geocode(year);
         if (mine !== run.current || !alive.current) return;
         const fresh = await load();
-        const left = fresh?.locations.filter((l) => l.geoStatus === null).length ?? 0;
+        const left =
+          (fresh?.fresh.locations.filter((l) => l.geoStatus === null).length ?? 0) +
+          (fresh?.registrations.filter((r) => r.location === null && r.status !== "geannuleerd" && r.geo.status === null).length ?? 0);
         setProgress(left ? `Adressen opzoeken bij Digitaal Vlaanderen… nog ${left}` : null);
         if (!result.remaining || !left) break;
         if (result.failed && !result.checked) throw new Error("De geolocatiedienst gaf geen antwoord.");
@@ -389,6 +462,31 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
             ))}
           </select>
         </label>
+        {personal && (
+          <label className="field">
+            <span>Status</span>
+            <select value={status} onChange={(e) => setStatus(e.target.value as GarageStatus | "")}>
+              <option value="">Alle</option>
+              {GARAGE_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {STATUS_LABELS[st]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="field">
+          <span>Publicatie</span>
+          <select value={publicFilter} onChange={(e) => setPublicFilter(e.target.value)}>
+            <option value="">Alle</option>
+            <option value="publiek">Publiek</option>
+            <option value="niet">Niet publiek</option>
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={noPosition} onChange={(e) => setNoPosition(e.target.checked)} />
+          <span>Alleen zonder betrouwbare positie</span>
+        </label>
         {todo > 0 && (
           <button type="button" className="btn btn-small" onClick={() => void lookupAll()} disabled={!!progress}>
             <Search size={15} aria-hidden="true" />
@@ -399,7 +497,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
 
       {placing && (
         <p className="note map-placing" role="status">
-          Klik op de kaart op de juiste plaats voor nr. {placing.label}, {addressText(placing)}.{" "}
+          Klik op de kaart op de juiste plaats voor {placing.registration ? `inschrijving ${placing.registration.reference}` : `nr. ${placing.label}`}, {addressText(placing)}.{" "}
           <button type="button" className="btn btn-small btn-quiet" onClick={() => setPlacing(null)}>
             Annuleren
           </button>
@@ -426,6 +524,14 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
                 {a.name}
               </span>
             ))}
+            <span>
+              <i className="gv-legend-dot is-check" aria-hidden="true" />
+              Oranje rand: te controleren
+            </span>
+            <span>
+              <i className="gv-legend-dot is-registration" aria-hidden="true" />
+              Stippellijn: inschrijving zonder verkooplocatie (nog niet goedgekeurd)
+            </span>
             <span>Gedimde markers: openbare locaties van een andere wijk</span>
           </div>
         </div>
@@ -435,7 +541,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
             {visible.length === items.length ? `${items.length} ${items.length === 1 ? "locatie" : "locaties"}` : `${visible.length} van ${items.length} locaties`}
           </p>
           {items.length === 0 && data ? (
-            <p className="empty">Nog geen goedgekeurde verkooplocaties.</p>
+            <p className="empty">Nog geen verkooplocaties of inschrijvingen met een positie.</p>
           ) : (
             <ol className="address-list">
               {visible.map((i) => (
@@ -448,14 +554,15 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
                       <strong>{addressText(i)}</strong>
                       <small>
                         {i.associationName}
+                        {i.registration && ` · ${i.registration.reference} · ${STATUS_LABELS[i.registration.status]}${personal ? ` · ${i.registration.firstName} ${i.registration.lastName}` : ""}`}
                         {i.participants.length > 0 && ` · ${i.participants.map((r) => `${r.firstName} ${r.lastName}`).join(", ")}`}
                       </small>
                     </span>
-                    {!onMap(i) && <span className="badge badge-warn">Geen positie</span>}
+                    {!onMap(i) && <span className="badge badge-warn">Geen betrouwbare positie</span>}
                   </button>
                   {i.key === selected && !onMap(i) && editableOf(i) && (
                     <div className="address-detail">
-                      {i.location?.geoDetail && <p className="muted small">{i.location.geoDetail}</p>}
+                      {(i.location?.geoDetail ?? i.registration?.geo.detail) && <p className="muted small">{i.location?.geoDetail ?? i.registration?.geo.detail}</p>}
                       <div className="actions">
                         <button type="button" className="btn btn-small" onClick={() => setPlacing(i)}>
                           <LocateFixed size={15} aria-hidden="true" />
@@ -471,9 +578,57 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
               ))}
             </ol>
           )}
-          {withoutPosition.length > 0 && <p className="muted small">{withoutPosition.length} zonder positie op de kaart.</p>}
+          {withoutPosition.length > 0 && <p className="muted small">{withoutPosition.length} zonder betrouwbare positie: zie het overzicht onder de kaart.</p>}
         </div>
       </div>
+
+      {withoutPosition.length > 0 && (
+        <section className="gv-nopos" aria-labelledby="gk-nopos">
+          <h3 id="gk-nopos">Zonder betrouwbare positie ({withoutPosition.length})</h3>
+          <p className="muted small">
+            Het adres is nog niet opgezocht, werd niet gevonden of de dienst gaf geen betrouwbare plaats. Zoek opnieuw op of duid de plaats zelf aan op de kaart;
+            zonder positie komt een verkooplocatie niet op de kaart.
+          </p>
+          <ul className="gv-rows">
+            {withoutPosition.map((i) => {
+              const geoText = i.registration ? geoState(i.registration).text : i.location?.geoStatus ? (GEO_LABELS[i.location.geoStatus] ?? "") : "Nog niet opgezocht";
+              const ficheId = i.registration?.id ?? (i.participants.length === 1 ? i.participants[0].id : null);
+              return (
+                <li key={i.key} className="gv-row">
+                  <div className="gv-row-main">
+                    <div className="gv-row-head">
+                      <strong>{addressText(i)}</strong>
+                      <span className="muted small">{i.registration ? i.registration.reference : `Nr. ${i.label}`}</span>
+                      {i.registration && <span className="badge badge-muted">{STATUS_LABELS[i.registration.status]}</span>}
+                    </div>
+                    <span className="gv-row-sub muted small">
+                      {i.associationName} · {geoText}
+                    </span>
+                  </div>
+                  <div className="actions gv-row-actions">
+                    {editableOf(i) && (
+                      <>
+                        <button type="button" className="btn btn-small" onClick={() => setPlacing(i)}>
+                          <LocateFixed size={15} aria-hidden="true" />
+                          Aanduiden op de kaart
+                        </button>
+                        <button type="button" className="btn btn-small btn-quiet" onClick={() => void again(i)}>
+                          Opnieuw opzoeken
+                        </button>
+                      </>
+                    )}
+                    {ficheId !== null && (
+                      <a className="btn btn-small btn-quiet" href={garageHref("deelnemers", ficheId)}>
+                        Fiche openen
+                      </a>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {data && visible.length > 0 && (
         <div className="gv-counts">

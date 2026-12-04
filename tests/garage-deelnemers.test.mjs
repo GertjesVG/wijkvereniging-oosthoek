@@ -15,6 +15,9 @@ import { createSession, createUserSession } from "../server/toegang.ts";
 import { duplicateMap, saleKeyOf } from "../server/garage.ts";
 import { handleGaragePublic } from "../server/garage-publiek.ts";
 import { GARAGE_LINKS, linkPage } from "../garage-links.mjs";
+import { routeUrl } from "../src/garage/publiek/route.ts";
+import { DRAFT_TEXT, REGISTRATION_QR_URL } from "../src/garage/flyer/gegevens.ts";
+import { allowedDownloads, buildModel, downloadAllowed, drawDetail, drawFront, drawList, layoutList, registrationQrSvg, SIZES } from "../src/garage/flyer/maak.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -634,4 +637,70 @@ test("permanente links: /garageverkoop/inschrijven en /garageverkoop/qr gaan naa
     assert.match(html, new RegExp(`<a href="${escape(link.target)}">`), "ook zonder script bruikbaar");
     assert.ok(!/\b20\d\d\b/.test(html), "geen jaartal: de link werkt ook in de toekomst");
   }
+});
+
+// ---------- Flyer: ontwerp tot de datum bevestigd is; QR naar de permanente link ----------
+
+// Een tekenvlak dat alleen noteert wat er getekend wordt.
+function recorder() {
+  const texts = [];
+  const surface = { text: (x, top, size, text) => texts.push(text), rect() {}, line() {}, circle() {}, image() {} };
+  return { surface, texts };
+}
+
+test("flyer: zolang de datum niet bevestigd is staat op elke pagina de ontwerpvermelding en is er geen drukklare download", () => {
+  const associations = [
+    { id: "oosthoek", name: "Wijkvereniging Oosthoek", color: "#24583d", logo: null },
+    { id: "hemelrijk", name: "Wijk Hemelrijk", color: "#1f7aab", logo: null },
+  ];
+  const location = { label: "O-001", street: "Zandstraat", number: "12", box: null, association: "Wijkvereniging Oosthoek", color: "#24583d", categories: [], lat: 51.33, lon: 4.87 };
+  const event = { year: 2027, title: "Garageverkoop 2027", eventDate: "2027-05-02", startTime: "09:00", endTime: "16:00", texts: {}, priceText: null, associations };
+  const pagesOf = (model) => {
+    const size = SIZES.A4;
+    const list = layoutList(model, size);
+    const assets = { logos: [], overview: null, details: [] };
+    const out = [];
+    for (const draw of [
+      (s) => drawFront(s, model, assets, size, 1, 3),
+      (s) => drawList(s, model, size, list.pages[0], list, 2, 3, true),
+      (s) => drawDetail(s, model, model.groups[0], null, size, 3, 3),
+    ]) {
+      const r = recorder();
+      draw(r.surface);
+      out.push(r.texts);
+    }
+    return out;
+  };
+  const draft = buildModel({ event: { ...event, draft: true }, locations: [location] });
+  assert.equal(draft.draft, true);
+  for (const texts of pagesOf(draft)) assert.ok(texts.some((t) => t.includes(DRAFT_TEXT)), "elke pagina van een ontwerp heeft de vermelding");
+  assert.equal(downloadAllowed(draft), false);
+  assert.deepEqual(allowedDownloads(draft), ["pdf-a4"], "alleen een ontwerp-pdf");
+  const final = buildModel({ event: { ...event, draft: false }, locations: [location] });
+  const noFlag = buildModel({ event, locations: [location] });
+  for (const model of [final, noFlag]) {
+    assert.equal(model.draft, false);
+    for (const texts of pagesOf(model)) assert.ok(!texts.some((t) => t.includes("ONTWERP")), "een bevestigde flyer heeft geen ontwerpmerk");
+    assert.equal(downloadAllowed(model), true);
+    assert.equal(allowedDownloads(model).length, 6);
+  }
+  // Generatiedatum en versie staan op elke pagina (voettekst).
+  for (const texts of pagesOf(final)) assert.ok(texts.some((t) => /Gemaakt .* versie [0-9A-F]{6}/.test(t)), "generatiedatum en versie");
+});
+
+test("flyer: de inschrijf-QR verwijst naar de permanente link zonder jaartal", () => {
+  assert.equal(REGISTRATION_QR_URL, "https://wijkvereniging-oosthoek.pages.dev/garageverkoop/qr");
+  assert.ok(!/20\d\d/.test(REGISTRATION_QR_URL));
+  const svg = registrationQrSvg();
+  assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+  assert.ok(svg.includes("<path d=\"M"), "met QR-modules");
+  assert.ok(GARAGE_LINKS.some((l) => REGISTRATION_QR_URL.endsWith(`/${l.path}`) && l.target.includes("bron=qr")), "de link bestaat en geeft herkomst qr mee");
+});
+
+test("navigatieknop op de openbare kaart: een link met alleen de coordinaten of het adres, nooit een naam", () => {
+  const at = routeUrl({ label: "O-001", street: "Zandstraat", number: "12", box: null, association: "x", color: "#24583d", categories: [], lat: 51.33, lon: 4.87 });
+  assert.equal(new URL(at).searchParams.get("destination"), "51.33,4.87");
+  const without = routeUrl({ label: "O-002", street: "Zandstraat", number: "12", box: "3", association: "x", color: "#24583d", categories: [], lat: null, lon: null });
+  assert.match(decodeURIComponent(without), /Zandstraat 12.*2340 Beerse/);
+  assert.ok(!/GV27|@/.test(at + without));
 });

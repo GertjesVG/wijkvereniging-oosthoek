@@ -7,7 +7,7 @@ import { garage, type RegistrationPatch } from "../../garage/client";
 import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
 import { addressOf } from "./GarageInschrijvingen";
-import { STATUS_LABELS, StatusBadge, associationName, fold, useLoad, type GarageContext } from "./ui";
+import { GEO_LABELS, MailBadge, STATUS_LABELS, StatusBadge, associationName, canEditAssociation, fold, geoState, isMainRole, sourceText, useLoad, type GarageContext } from "./ui";
 
 const GarageCommunicatie = lazy(() => import("./GarageCommunicatie"));
 
@@ -116,6 +116,98 @@ function Picker({ ctx }: { ctx: GarageContext }) {
   );
 }
 
+// Positie van het verkoopadres: zien, opnieuw opzoeken of met de hand aanduiden (zelfde rechten als de locatie).
+function PositionPanel({ ctx, reg, onChange }: { ctx: GarageContext; reg: GarageRegistration; onChange: (r: GarageRegistration) => void }) {
+  const { me, event } = ctx;
+  const geo = geoState(reg);
+  const [lat, setLat] = useState(reg.geo.lat !== null ? String(reg.geo.lat) : "");
+  const [lon, setLon] = useState(reg.geo.lon !== null ? String(reg.geo.lon) : "");
+  const action = useAction();
+  const mayEdit = reg.status !== "geannuleerd" && (reg.associationId === null ? isMainRole(me) : canEditAssociation(me, reg.associationId));
+  const latNumber = Number(lat.replace(",", "."));
+  const lonNumber = Number(lon.replace(",", "."));
+  const valid = lat.trim() !== "" && lon.trim() !== "" && Number.isFinite(latNumber) && Number.isFinite(lonNumber) && Math.abs(latNumber) <= 90 && Math.abs(lonNumber) <= 180;
+  const refresh = async () => {
+    const updated = await action.run(() => garage.registration(reg.id));
+    if (updated) onChange(updated);
+  };
+  // Eerst de wijziging, daarna de inschrijving opnieuw laden (de server berekent de kaartstatus).
+  const act = async (work: () => Promise<unknown>) => {
+    const ok = await action.run(async () => {
+      await work();
+      return true;
+    });
+    if (ok) await refresh();
+  };
+  return (
+    <section className="panel" aria-labelledby="gdn-pos">
+      <h2 id="gdn-pos">Positie op de kaart</h2>
+      <p className="muted small">
+        Positie van het verkoopadres. Ze staat alleen op de interne kaart; de openbare kaart toont enkel goedgekeurde locaties met publicatietoestemming.
+      </p>
+      <p>
+        <span className={`badge badge-${geo.tone}`}>{geo.text}</span>{" "}
+        {reg.geo.status && <span className="muted small">{GEO_LABELS[reg.geo.status]}</span>}
+        {reg.geo.detail && <span className="muted small"> · {reg.geo.detail}</span>}
+      </p>
+      {reg.geo.lat !== null && reg.geo.lon !== null && (
+        <p className="small">
+          {reg.geo.lat.toFixed(6)}, {reg.geo.lon.toFixed(6)} ·{" "}
+          <a href={`https://www.openstreetmap.org/?mlat=${reg.geo.lat}&mlon=${reg.geo.lon}#map=18/${reg.geo.lat}/${reg.geo.lon}`} target="_blank" rel="noreferrer">
+            Bekijken op OpenStreetMap
+          </a>
+        </p>
+      )}
+      {mayEdit && (
+        <div className="gv-inline">
+          <label className="field gv-short">
+            <span>Breedtegraad</span>
+            <input inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="51.3" />
+          </label>
+          <label className="field gv-short">
+            <span>Lengtegraad</span>
+            <input inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} placeholder="4.8" />
+          </label>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={action.busy || !valid}
+            onClick={() => void act(() => garage.setRegistrationPosition(reg.id, latNumber, lonNumber))}
+          >
+            Positie opslaan
+          </button>
+          <button
+            type="button"
+            className="btn btn-small btn-quiet"
+            disabled={action.busy}
+            onClick={() => void act(() => garage.geocode(event!.year, [], [reg.id]))}
+          >
+            Opnieuw opzoeken
+          </button>
+          {reg.geo.status && (
+            <button
+              type="button"
+              className="btn btn-small btn-quiet"
+              disabled={action.busy}
+              onClick={() =>
+                void act(async () => {
+                  await garage.resetRegistrationPosition(reg.id);
+                  setLat("");
+                  setLon("");
+                })
+              }
+            >
+              Positie wissen
+            </button>
+          )}
+        </div>
+      )}
+      {mayEdit && <p className="muted small">Je kunt de plaats ook op de interne kaart aanduiden (Kaart, lijst "Zonder betrouwbare positie").</p>}
+      <ErrorNote>{action.error}</ErrorNote>
+    </section>
+  );
+}
+
 function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
   const { events, associations } = ctx;
   const load = useLoad(() => garage.registration(id), [id]);
@@ -183,7 +275,20 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
           <div>
             <dt>Ingeschreven op</dt>
             <dd>
-              {formatDateTime(reg.createdAt)} · {reg.source === "handmatig" ? "handmatig" : reg.source === "qr" ? "via QR-code" : "via de website"}
+              {formatDateTime(reg.createdAt)} · {sourceText(reg)}
+            </dd>
+          </div>
+          <div>
+            <dt>Bevestigingsmail</dt>
+            <dd>
+              <MailBadge mail={reg.mail} />
+            </dd>
+          </div>
+          <div>
+            <dt>Kaartstatus</dt>
+            <dd>
+              <span className={`badge badge-${geoState(reg).tone}`}>{geoState(reg).text}</span>
+              {reg.location ? ` · locatie ${reg.location.label}` : ""}
             </dd>
           </div>
           <div>
@@ -226,6 +331,12 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
             </div>
           )}
         </dl>
+        {reg.duplicates.length > 0 && (
+          <p className="note gv-check" role="status">
+            <strong>Zelfde verkoopadres</strong> als{" "}
+            <strong>{reg.duplicates.join(", ")}</strong>. Mogelijk een dubbele inschrijving: controleer en annuleer er zelf een als het zo is; er wordt niets automatisch verwijderd.
+          </p>
+        )}
         {reg.status === "te_controleren" && (
           <p className="note gv-check">
             <strong>Te controleren.</strong> {reg.associationReason ?? "De wijk staat niet vast."} Kies hieronder de wijk en keur daarna goed.
@@ -356,6 +467,8 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
         </div>
         <ErrorNote>{action.error}</ErrorNote>
       </form>
+
+      <PositionPanel ctx={ctx} reg={reg} onChange={(r) => load.setData(r)} />
 
       <section className="panel" aria-labelledby="gdn-comm">
         <h2 id="gdn-comm">Communicatiehistoriek</h2>

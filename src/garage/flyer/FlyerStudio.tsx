@@ -1,9 +1,9 @@
 // Voorvertoning en downloads van de flyer en kaarten Garageverkoop. Gebruikt door de generator in het beheer
 // (FlyerGenerator.tsx) en door de wijkwebsite (downloadbare flyer). Alles gebeurt in de browser, uit de openbare dataset.
 import { useEffect, useRef, useState } from "react";
-import { Download, FileText, Image as ImageIcon, Map as MapIcon, RefreshCw } from "lucide-react";
-import { compose, download, renderPage, type Composition, type Download as DownloadKind } from "./maak";
-import type { PublicDataset } from "./gegevens";
+import { Download, FileText, Image as ImageIcon, Map as MapIcon, QrCode, RefreshCw } from "lucide-react";
+import { allowedDownloads, compose, download, downloadRegistrationQr, renderPage, type Composition, type Download as DownloadKind } from "./maak";
+import { DRAFT_TEXT, REGISTRATION_QR_URL, type PublicDataset } from "./gegevens";
 import "./flyer.css";
 
 const PREVIEW_PX_PER_PT = 1.15;
@@ -82,8 +82,24 @@ export default function FlyerStudio({
   }
 
   const empty = dataset.locations.length === 0;
+  const draft = dataset.event.draft === true;
+  const allowed = allowedDownloads({ draft });
+  async function qr(kind: "png" | "svg") {
+    setError(null);
+    try {
+      await downloadRegistrationQr(kind);
+    } catch {
+      setError("De QR-code kon niet gemaakt worden. Probeer het opnieuw.");
+    }
+  }
   return (
     <div className="flyer-studio">
+      {draft && (
+        <p className="flyer-note flyer-note-error" role="status">
+          <strong>{DRAFT_TEXT}.</strong> De datum is nog niet bevestigd of het jaar is nog niet gepland. Je ziet een ontwerp met een rode vermelding op elke pagina;
+          drukklare bestanden (A3, dubbelzijdig, PNG, adressenlijst, detailkaarten) kunnen pas na bevestiging van de datum. Een ontwerp-pdf (A4) kan je wel bewaren om voor te leggen.
+        </p>
+      )}
       {!dataset.published && mode === "beheer" && (
         <p className="flyer-note flyer-note-warn" role="status">
           <strong>Nog niet gepubliceerd.</strong> Dit is wat de openbare kaart zou tonen zodra ze gepubliceerd is. Publiceer de kaart in het beheer vóór je de flyer
@@ -148,16 +164,51 @@ export default function FlyerStudio({
             <h3>Downloaden</h3>
             <div className="flyer-grid">
               {BUTTONS.map(({ kind, label, hint, icon: Icon }) => (
-                <button type="button" className="flyer-btn" key={kind} disabled={busy !== null || composing} aria-busy={busy === kind} onClick={() => run(kind)}>
+                <button
+                  type="button"
+                  className="flyer-btn"
+                  key={kind}
+                  disabled={busy !== null || composing || !allowed.includes(kind)}
+                  aria-busy={busy === kind}
+                  title={allowed.includes(kind) ? undefined : "Pas mogelijk als de datum bevestigd is"}
+                  onClick={() => run(kind)}
+                >
                   {busy === kind ? <RefreshCw size={17} aria-hidden="true" /> : <Icon size={17} aria-hidden="true" />}
                   <span>
-                    <strong>{label}</strong>
-                    <small>{hint}</small>
+                    <strong>{draft && kind === "pdf-a4" ? "Ontwerp-PDF A4" : label}</strong>
+                    <small>{draft && kind === "pdf-a4" ? "Met ontwerpvermelding, niet drukklaar" : hint}</small>
                   </span>
                   <Download size={15} aria-hidden="true" />
                 </button>
               ))}
             </div>
+            {mode === "beheer" && (
+              <div className="flyer-qr">
+                <h3>QR-code voor inschrijven</h3>
+                <p className="flyer-hint">
+                  Verwijst naar <code>{REGISTRATION_QR_URL}</code>: die link leidt altijd naar de inschrijfpagina van het actuele jaar, ook voor een code die nu al gedrukt wordt.
+                  Gebruik de SVG voor drukwerk en de PNG voor mail of een tekstverwerker.
+                </p>
+                <div className="flyer-grid">
+                  <button type="button" className="flyer-btn" onClick={() => void qr("svg")}>
+                    <QrCode size={17} aria-hidden="true" />
+                    <span>
+                      <strong>QR-code (SVG)</strong>
+                      <small>Vector, scherp op elke grootte</small>
+                    </span>
+                    <Download size={15} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="flyer-btn" onClick={() => void qr("png")}>
+                    <QrCode size={17} aria-hidden="true" />
+                    <span>
+                      <strong>QR-code (PNG)</strong>
+                      <small>1200 × 1200 pixels</small>
+                    </span>
+                    <Download size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="flyer-hint">
               Een afgedrukte, uitgedeelde of gedeelde flyer kan achteraf niet meer ingetrokken worden. Maak ze dus pas als de lijst klopt.
             </p>

@@ -16,6 +16,7 @@ import type {
   GarageAdminMap,
   GarageDashboard,
   GarageEvent,
+  GarageParticipantList,
   GarageRegistration,
   GarageStatus,
   GeocodeResult,
@@ -33,6 +34,10 @@ export type EventPatch = Partial<{
   // Belgische tijd, zoals een datetime-local-veld ("2027-05-01T00:00"); null = geen periode.
   period: { opensAt: string; closesAt: string } | null;
   mapPublishAt: string | null;
+  // Moment (Belgische tijd) waarop de flyer vanzelf openbaar wordt; null = alleen handmatig.
+  flyerPublishAt: string | null;
+  // De hoofdbeheerder bevestigt de datum; zonder bevestiging kan het jaar niet op "gepland".
+  dateConfirmed: boolean;
   status: "concept" | "gepland" | "afgesloten";
   autoOpen: boolean;
   autoClose: boolean;
@@ -122,8 +127,16 @@ export const garage = {
   cancelRegistration: (id: number) => request<GarageRegistration>("POST", `${GARAGE}/inschrijvingen/${id}/annuleren`),
   withdrawRegistration: (id: number) => request<GarageRegistration>("POST", `${GARAGE}/inschrijvingen/${id}/intrekken`),
   map: (year: number) => request<GarageAdminMap>("GET", `${GARAGE}/evenementen/${year}/kaart`),
-  // ids leeg = alle locaties die nog niet opgezocht zijn (hooguit 8 per aanvraag).
-  geocode: (year: number, ids: number[] = []) => request<GeocodeResult>("POST", `${GARAGE}/evenementen/${year}/opzoeken`, { ids }),
+  // ids en registrationIds leeg = alle adressen die nog niet opgezocht zijn (hooguit 8 per aanvraag).
+  geocode: (year: number, ids: number[] = [], registrationIds: number[] = []) =>
+    request<GeocodeResult>("POST", `${GARAGE}/evenementen/${year}/opzoeken`, { ids, registrationIds }),
+  // Positie van het verkoopadres van één inschrijving (ook voor nog niet goedgekeurde); reset = terug naar "niet gecontroleerd".
+  setRegistrationPosition: (id: number, lat: number, lon: number) =>
+    request<void>("POST", `${GARAGE}/inschrijvingen/${id}/positie`, { lat, lon }),
+  resetRegistrationPosition: (id: number) => request<void>("POST", `${GARAGE}/inschrijvingen/${id}/positie`, { reset: true }),
+  // Interne deelnemerslijst (zelfde rechten als de export); wijk leeg = alle wijken die je mag zien.
+  participantList: (year: number, association?: string) =>
+    request<GarageParticipantList>("GET", `${GARAGE}/evenementen/${year}/deelnemerslijst${association ? `?wijk=${enc(association)}` : ""}`),
   setPosition: (locationId: number, lat: number, lon: number) =>
     request<void>("POST", `${GARAGE}/locaties/${locationId}/positie`, { lat, lon }),
   resetPosition: (locationId: number) => request<void>("POST", `${GARAGE}/locaties/${locationId}/positie`, { reset: true }),

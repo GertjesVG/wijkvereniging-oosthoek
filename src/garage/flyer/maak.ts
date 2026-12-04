@@ -12,11 +12,13 @@
 // Bewust niet hergebruikt uit src/beheer/routes/tekenen.ts en exporten.ts: die trekken Leaflet en de routebestanden (route-kaart.json)
 // mee in de publieke website. De pdf-schrijver (src/route/pdf.ts) en de QR (src/qr.ts) zijn wel dezelfde.
 import { PdfDocument, fit, wrap, type PdfImage, type PdfPage, type Rgb } from "../../route/pdf.ts";
-import { qrDrawing } from "../../qr.ts";
+import { qrDrawing, qrSvg } from "../../qr.ts";
 import type { PublicMapLocation } from "../api.ts";
 import {
+  DRAFT_TEXT,
   MAP_ATTRIBUTION,
   MAP_URL,
+  REGISTRATION_QR_URL,
   addressText,
   associationColors,
   dateLong,
@@ -49,6 +51,8 @@ const YELLOW: Rgb = [245, 206, 55];
 const MUTED: Rgb = [82, 97, 106];
 const LINE: Rgb = [217, 223, 212];
 const WHITE: Rgb = [255, 255, 255];
+const RED: Rgb = [179, 38, 30];
+const PINK: Rgb = [248, 214, 211];
 
 // ---------- Model (zuiver) ----------
 
@@ -71,6 +75,9 @@ export type FlyerModel = {
   contact: string | null;
   sponsors: string | null;
   qrUrl: string;
+  // Ontwerp: de datum is niet bevestigd of het jaar is niet gepland. Elke pagina krijgt dan een rode ontwerpvermelding en er is
+  // geen drukklare download (zie downloadAllowed).
+  draft: boolean;
 };
 
 const paragraphs = (value: string | undefined) =>
@@ -103,8 +110,12 @@ export function buildModel(input: FlyerInput): FlyerModel {
     contact: paragraphs(event.texts.contact).join(" ") || null,
     sponsors: paragraphs(event.texts.sponsors).join(" · ") || null,
     qrUrl: MAP_URL,
+    draft: input.event.draft === true,
   };
 }
+
+// Een drukklare flyer bestaat pas met een bevestigde datum in een gepland jaar. Een ontwerp mag je alleen bekijken.
+export const downloadAllowed = (model: Pick<FlyerModel, "draft">) => !model.draft;
 
 // ---------- Indeling (zuiver) ----------
 
@@ -512,12 +523,31 @@ function logoBox(s: Surface, logo: Logo, x: number, y: number, w: number, h: num
   }
 }
 
+// Ontwerpmerk, in twee lagen: een groot lichtrood "ONTWERP" op de witte achtergrond (vóór de inhoud, zodat niets verdwijnt) en
+// een rode balk met de vermelding bovenaan en onderaan (na de inhoud). Geen draaiing of doorzichtigheid: dat kennen PDF en canvas
+// hier niet. Niets doen als de flyer bevestigd is.
+function draftBackground(s: Surface, model: FlyerModel, size: PageSize) {
+  if (!model.draft) return;
+  const k = size.width / 595;
+  s.text(size.width / 2, size.height / 2 + 34 * k, 104 * k, "ONTWERP", { bold: true, color: PINK, align: "center" });
+}
+function draftBands(s: Surface, model: FlyerModel, size: PageSize) {
+  if (!model.draft) return;
+  const k = size.width / 595;
+  const h = 15 * k;
+  for (const top of [0, size.height - 46 * k]) {
+    s.rect(0, top, size.width, h, { fill: RED });
+    s.text(size.width / 2, top + 10.6 * k, 8.6 * k, `${DRAFT_TEXT} · niet drukken of verspreiden`, { bold: true, color: WHITE, align: "center" });
+  }
+}
+
 function footer(s: Surface, model: FlyerModel, size: PageSize, n: number, total: number) {
+  draftBands(s, model, size);
   const k = size.width / 595;
   const m = 28 * k;
   const y = size.height - 30 * k;
   s.line(m, y, size.width - m, y, LINE, 0.8);
-  const text = `Gemaakt ${model.generated} · versie ${model.version} · ${MAP_ATTRIBUTION}`;
+  const text = `${model.draft ? "ONTWERP · " : ""}Gemaakt ${model.generated} · versie ${model.version} · ${MAP_ATTRIBUTION}`;
   s.text(m, y + 14 * k, 6.8 * k, fit(text, 6.8 * k, size.width - 2 * m - 70 * k), { color: MUTED });
   s.text(size.width - m, y + 14 * k, 6.8 * k, `Pagina ${n} van ${total}`, { color: MUTED, align: "right" });
 }
@@ -536,6 +566,7 @@ export function drawFront(s: Surface, model: FlyerModel, assets: Assets, size: P
   const L = frontLayout(maps, size);
   const m = L.margin;
   s.rect(0, 0, size.width, size.height, { fill: WHITE });
+  draftBackground(s, model, size);
   // Kop: logo's, titel, datum en uren, aantal locaties.
   s.rect(0, 0, size.width, L.header.h, { fill: GREEN });
   s.rect(0, L.header.h, size.width, 4 * k, { fill: YELLOW });
@@ -612,6 +643,7 @@ export function drawList(s: Surface, model: FlyerModel, size: PageSize, list: Li
   const k = size.width / 595;
   const m = 28 * k;
   s.rect(0, 0, size.width, size.height, { fill: WHITE });
+  draftBackground(s, model, size);
   slimHeader(s, model, size, `Adressenlijst · ${[model.dateLine, model.hoursLine].filter(Boolean).join(" · ")}`);
   const gap = 18 * k;
   const colW = (size.width - 2 * m - gap * (layout.columns - 1)) / layout.columns;
@@ -645,6 +677,7 @@ export function drawDetail(s: Surface, model: FlyerModel, group: ModelGroup, bit
   const k = size.width / 595;
   const m = 28 * k;
   s.rect(0, 0, size.width, size.height, { fill: WHITE });
+  draftBackground(s, model, size);
   slimHeader(s, model, size, `Detailkaart ${group.association.name} · ${group.locations.length} ${group.locations.length === 1 ? "locatie" : "locaties"}`);
   const y = 68 * k;
   const h = size.height - y - 42 * k;
@@ -874,14 +907,22 @@ const toBlob = (canvas: HTMLCanvasElement) => new Promise<Blob | null>((resolve)
 
 export type Download = "pdf-a4" | "pdf-a3" | "pdf-dubbel" | "png" | "lijst" | "detail";
 
+// Welke downloads mag een ontwerp (datum niet bevestigd of jaar niet gepland) hebben? Alleen één A4-ontwerp-pdf met de
+// rode ontwerpvermelding op elke pagina, om te bekijken of voor te leggen; geen drukklare bestanden.
+export const allowedDownloads = (model: Pick<FlyerModel, "draft">): Download[] =>
+  downloadAllowed(model) ? ["pdf-a4", "pdf-a3", "pdf-dubbel", "png", "lijst", "detail"] : ["pdf-a4"];
+
 // Maakt het gevraagde bestand en bewaart het. Voor PNG en detailkaarten een hoge resolutie (300 dpi op A4).
 export async function download(input: FlyerInput, kind: Download, tiles: boolean): Promise<string[]> {
   const base = fileBase(input.event.year);
+  const draft = input.event.draft === true;
+  if (!allowedDownloads({ draft }).includes(kind)) throw new Error("Een ontwerp kan alleen als ontwerp-pdf (A4) gedownload worden: de datum is nog niet bevestigd.");
   if (kind === "pdf-a4" || kind === "pdf-a3" || kind === "pdf-dubbel" || kind === "lijst") {
     const size = kind === "pdf-a3" ? "A3" : "A4";
     const comp = await compose(input, { size, pxPerPt: 3, tiles });
     const pdf = buildPdf(comp, kind === "pdf-dubbel" ? "dubbel" : kind === "lijst" ? "lijst" : "flyer");
-    save(pdf, "application/pdf", `${base}-${kind === "lijst" ? "adressenlijst" : kind === "pdf-dubbel" ? "dubbelzijdig-a4" : size.toLowerCase()}.pdf`);
+    const name = kind === "lijst" ? "adressenlijst" : kind === "pdf-dubbel" ? "dubbelzijdig-a4" : size.toLowerCase();
+    save(pdf, "application/pdf", `${base}${draft ? "-ONTWERP" : ""}-${name}.pdf`);
     return comp.warnings;
   }
   const comp = await compose(input, { size: "A4", pxPerPt: 300 / 72, tiles });
@@ -898,4 +939,37 @@ export async function download(input: FlyerInput, kind: Download, tiles: boolean
     }
   }
   return comp.warnings;
+}
+
+// ---------- Afdrukbare QR-code voor inschrijven ----------
+
+// De QR-code naar de permanente inschrijflink (REGISTRATION_QR_URL), als SVG (vector, voor drukwerk) en PNG (voor mail of
+// kantoorsoftware). Zuiver deel: de SVG-tekst; de PNG wordt in de browser getekend.
+export function registrationQrSvg(): string {
+  return qrSvg(qrDrawing(REGISTRATION_QR_URL));
+}
+
+async function registrationQrPng(px = 1200): Promise<Blob | null> {
+  const q = qrDrawing(REGISTRATION_QR_URL);
+  const canvas = canvasOf(px, px);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const cell = px / q.size;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, px, px);
+  ctx.fillStyle = css(NAVY);
+  // Hele pixels per module: scherpe randen zonder dubbele naden.
+  for (const m of q.path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+    const x0 = Math.round(Number(m[1]) * cell);
+    const y0 = Math.round(Number(m[2]) * cell);
+    ctx.fillRect(x0, y0, Math.round((Number(m[1]) + 1) * cell) - x0, Math.round((Number(m[2]) + 1) * cell) - y0);
+  }
+  return toBlob(canvas);
+}
+
+export async function downloadRegistrationQr(kind: "png" | "svg") {
+  if (kind === "svg") return save(registrationQrSvg(), "image/svg+xml", "garageverkoop-inschrijven-qr.svg");
+  const blob = await registrationQrPng();
+  if (!blob) throw new Error("De QR-code kon niet getekend worden.");
+  save(blob, "image/png", "garageverkoop-inschrijven-qr.png");
 }

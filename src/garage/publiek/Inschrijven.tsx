@@ -1,11 +1,13 @@
-// #/garageverkoop/inschrijven (ook het QR-doel van de flyer; "?bron=qr" = bron qr). Velden en bevestigingen volgen
+// #/garageverkoop/inschrijven (ook het QR-doel van de flyer; "?bron=qr" = bron qr, "?bron=link" = de permanente garageverkooplink). Velden en bevestigingen volgen
 // opdracht §7 en de server (cleanRegistration in server/garage.ts, GarageRegistrationRequest in src/garage/api.ts).
 // De wijk bepaalt de server uit het verkoopadres; bij twijfel kijkt een beheerder het na.
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { event as org } from "../../content/event";
 import { privacyHref } from "../../content/wijk";
-import type { GarageRegistrationRequest, GarageRegistrationResponse, PublicGarage } from "../api";
+import type { GarageRegistrationRequest, GarageRegistrationResponse, GarageSourceDetail, PublicGarage } from "../api";
+import { STRATEN_BEERSE } from "../straten-beerse";
+import { officialStreet } from "../wijk";
 import { sendRegistration, type ApiProblem } from "./api";
 import { BackLink, Paragraphs, registrationLine } from "./gedeeld";
 import Turnstile from "./Turnstile";
@@ -78,6 +80,19 @@ const FIELD_OF: Record<string, keyof Values> = {
   publish: "publish",
 };
 
+// Straten kies je uit de officiële lijst van Beerse (een zoekveld met suggesties); de server weigert wat er niet in staat.
+const STREET_HINT = "Begin te typen en kies je straat uit de lijst van Beerse.";
+const STREET_ERROR = "Kies een straat uit de lijst van Beerse.";
+function StreetList() {
+  return (
+    <datalist id="gv-straten">
+      {STRATEN_BEERSE.map((name) => (
+        <option key={name} value={name} />
+      ))}
+    </datalist>
+  );
+}
+
 export const parseCategories = (text: string) =>
   text
     .split(/[,;\n]/)
@@ -143,7 +158,7 @@ function Done({ result, garage }: { result: GarageRegistrationResponse; garage: 
   );
 }
 
-function Form({ garage, source }: { garage: PublicGarage; source: "website" | "qr" }) {
+function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: "website" | "qr"; sourceDetail?: GarageSourceDetail }) {
   const [values, setValues] = useState<Values>(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
@@ -171,13 +186,15 @@ function Form({ garage, source }: { garage: PublicGarage; source: "website" | "q
     const next: Record<string, string> = {};
     const need = (key: keyof Values, text: string) => !String(values[key]).trim() && (next[key] = text);
     need("firstName", "Vul je voornaam in.");
-    need("lastName", "Vul je achternaam in.");
+    need("lastName", "Vul je familienaam in.");
     need("email", "Vul je e-mailadres in.");
-    need("street", "Vul de straat in.");
+    need("street", "Kies je straat.");
     need("houseNumber", "Vul het huisnummer in.");
+    if (values.street.trim() && !officialStreet(STRATEN_BEERSE, values.street)) next.street = STREET_ERROR;
     if (values.otherAddress) {
-      need("saleStreet", "Vul de straat van het verkoopadres in.");
+      need("saleStreet", "Kies de straat van het verkoopadres.");
       need("saleNumber", "Vul het huisnummer van het verkoopadres in.");
+      if (values.saleStreet.trim() && !officialStreet(STRATEN_BEERSE, values.saleStreet)) next.saleStreet = STREET_ERROR;
     }
     if (!values.conditions) next.conditions = "Aanvaard de deelnamevoorwaarden om in te schrijven.";
     if (!values.privacy) next.privacy = "Bevestig dat je de privacyverklaring gelezen hebt.";
@@ -206,6 +223,7 @@ function Form({ garage, source }: { garage: PublicGarage; source: "website" | "q
       conditionsVersion: conditions.version,
       addressNoticeVersion: values.publish ? (notice?.version ?? null) : null,
       source,
+      ...(sourceDetail ? { sourceDetail } : {}),
       turnstileToken: token,
       website,
     };
@@ -261,8 +279,8 @@ function Form({ garage, source }: { garage: PublicGarage; source: "website" | "q
       <fieldset>
         <legend>Je adres</legend>
         <div className="gv-row gv-row-address">
-          <Field id="gv-street" label="Straat" error={errors.street}>
-            <input {...input("street", { autoComplete: "address-line1", required: true, maxLength: 100 })} />
+          <Field id="gv-street" label="Straat" error={errors.street} hint={STREET_HINT}>
+            <input {...input("street", { autoComplete: "off", list: "gv-straten", required: true, maxLength: 100 })} />
           </Field>
           <Field id="gv-houseNumber" label="Huisnummer" error={errors.houseNumber}>
             <input {...input("houseNumber", { required: true, maxLength: 20, inputMode: "text" })} />
@@ -271,15 +289,16 @@ function Form({ garage, source }: { garage: PublicGarage; source: "website" | "q
             <input {...input("box", { maxLength: 10 })} />
           </Field>
         </div>
-        <p className="gv-small">We bepalen zelf bij welke wijk je adres hoort. Is dat niet zeker, dan kijkt een beheerder het na.</p>
+        <StreetList />
+        <p className="gv-small">We bepalen zelf bij welke wijk het adres van je verkoop hoort. Is dat niet zeker, dan kijkt een beheerder het na.</p>
         <label className="gv-check">
           <input type="checkbox" checked={values.otherAddress} onChange={(e) => set("otherAddress", e.target.checked)} />
           <span>Ik verkoop op een ander adres dan mijn woonadres</span>
         </label>
         {values.otherAddress && (
           <div className="gv-row gv-row-address">
-            <Field id="gv-saleStreet" label="Straat van het verkoopadres" error={errors.saleStreet}>
-              <input {...input("saleStreet", { maxLength: 100 })} />
+            <Field id="gv-saleStreet" label="Straat van het verkoopadres" error={errors.saleStreet} hint={STREET_HINT}>
+              <input {...input("saleStreet", { autoComplete: "off", list: "gv-straten", maxLength: 100 })} />
             </Field>
             <Field id="gv-saleNumber" label="Huisnummer" error={errors.saleNumber}>
               <input {...input("saleNumber", { maxLength: 20 })} />
@@ -414,7 +433,10 @@ function Form({ garage, source }: { garage: PublicGarage; source: "website" | "q
 
 export default function Inschrijven({ garage }: { garage: PublicGarage }) {
   // "#/garageverkoop/inschrijven?bron=qr": de QR-code op flyers en affiches.
-  const source = /(?:^|[?&])bron=qr(?:&|$)/.test(location.hash.split("?")[1] ?? "") ? "qr" : "website";
+  // "?bron=link": de permanente garageverkooplink (/garageverkoop/inschrijven); die blijft herkomst "website", met detail "link".
+  const query = location.hash.split("?")[1] ?? "";
+  const source = /(?:^|[?&])bron=qr(?:&|$)/.test(query) ? "qr" : "website";
+  const sourceDetail: GarageSourceDetail | undefined = source === "website" && /(?:^|[?&])bron=link(?:&|$)/.test(query) ? "link" : undefined;
   const open = garage.registration === "open" && garage.year !== null && garage.turnstileSiteKey !== null && garage.conditions !== null;
   return (
     <article className="section activity gv-page">
@@ -424,7 +446,7 @@ export default function Inschrijven({ garage }: { garage: PublicGarage }) {
         <h1 className="gv-h1">Inschrijven</h1>
         <p className="lead">{garage.year === null ? "Datum volgt" : garage.title}</p>
         {open ? (
-          <Form garage={garage} source={source} />
+          <Form garage={garage} source={source} sourceDetail={sourceDetail} />
         ) : (
           <div className="gv-banner" role="status">
             <p>

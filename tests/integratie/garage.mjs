@@ -52,14 +52,22 @@ const result = (street, number, lat, lon) => ({
 const fakeGeo = createServer((req, res) => {
   const q = new URL(req.url, "http://x").searchParams.get("q") ?? "";
   geoCalls.push(q);
-  // Alleen Zandstraat 12 en Stadionlaan 3 zijn exact bekend; Steenovensstraat 47 geeft alleen een buur terug.
-  const list = q.startsWith("Zandstraat 12,")
-    ? [result("Zandstraat", "12", 51.3301, 4.8702)]
-    : q.startsWith("Stadionlaan 3,")
-      ? [result("Stadionlaan", "3", 51.3151, 4.8302)]
-      : q.startsWith("Steenovensstraat 47,")
-        ? [result("Steenovensstraat", "49", 51.33, 4.88)]
-        : [];
+  // Alleen deze adressen zijn exact bekend (de inschrijving controleert het huisnummer bij het register); Steenovensstraat 47
+  // geeft alleen een buur terug, alle andere adressen bestaan niet.
+  const known = {
+    "Zandstraat 12": [51.3301, 4.8702],
+    "Stadionlaan 3": [51.3151, 4.8302],
+    "Nieuwe Dreef 2": [51.3202, 4.8403],
+    "Brugstraat 50": [51.3253, 4.8504],
+    "Opstal 7": [51.3354, 4.8605],
+    "Veldstraat 8": [51.3405, 4.8706],
+  };
+  const hit = Object.keys(known).find((a) => q.startsWith(`${a},`));
+  const list = hit
+    ? [result(hit.slice(0, hit.lastIndexOf(" ")), hit.slice(hit.lastIndexOf(" ") + 1), known[hit][0], known[hit][1])]
+    : q.startsWith("Steenovensstraat 47,")
+      ? [result("Steenovensstraat", "49", 51.33, 4.88)]
+      : [];
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify({ LocationResult: list }));
 });
@@ -219,8 +227,14 @@ try {
     assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027 })).status, 409);
     assert.equal((await call("GET", "/api/garageverkoop")).data.year, null, "een concept is niet openbaar");
     const period = { opensAt: toBrusselsInput(new Date(Date.now() - 86400_000).toISOString()), closesAt: toBrusselsInput(new Date(Date.now() + 30 * 86400_000).toISOString()) };
+    // Een voorlopige datum kan niet openbaar: eerst bevestigen (alleen de hoofdbeheerder).
+    const early = await g("main", "PATCH", "/evenementen/2027", { eventDate: "2027-05-02", status: "gepland" });
+    assert.equal(early.status, 400, "gepland zonder bevestigde datum wordt geweigerd");
+    assert.match(JSON.stringify(early.data), /datum/);
+    assert.equal((await g("main", "GET", "/evenementen")).data.find((e) => e.year === 2027).status, "concept");
     const res = await g("main", "PATCH", "/evenementen/2027", {
       eventDate: "2027-05-02",
+      dateConfirmed: true,
       startTime: "09:00",
       endTime: "16:00",
       period,
@@ -300,7 +314,7 @@ try {
     assert.equal(all.length, 7);
     const c = all.find((r) => r.reference === reg.c.reference);
     assert.deepEqual([c.status, c.associationId], ["te_controleren", null]);
-    assert.match(c.associationReason, /Steenovensstraat/);
+    assert.match(c.associationReason, /Huisnummer niet gevonden in het officiële adressenregister/);
     for (const r of all) reg[Object.keys(reg).find((k) => reg[k].reference === r.reference)].id = r.id;
     const own = await g("hemelrijk", "GET", "/evenementen/2027/inschrijvingen");
     assert.equal(own.status, 200);
@@ -383,7 +397,8 @@ try {
     assert.equal((await g("lezer", "POST", "/evenementen/2027/opzoeken", {})).status, 403);
     const res = await g("main", "POST", "/evenementen/2027/opzoeken", {});
     assert.equal(res.status, 200, JSON.stringify(res.data));
-    assert.deepEqual(res.data, { checked: 5, failed: 0, remaining: 0 });
+    // De positie van de goedgekeurde inschrijvingen gaat bij het goedkeuren mee naar de locatie; alleen O-002 (een buur is geen treffer) moet nog opgezocht worden.
+    assert.deepEqual(res.data, { checked: 1, failed: 0, remaining: 0 });
     assert.ok(geoCalls.every((q) => !people.some((p) => q.includes(p.lastName) || q.includes(p.email))), "naar de dienst gaat alleen het adres");
     const own = (await g("main", "GET", "/evenementen/2027/kaart")).data.locations;
     const by = Object.fromEntries(own.map((l) => [l.label, l]));
@@ -393,6 +408,26 @@ try {
     assert.equal((await g("hemelrijk", "POST", `/locaties/${by["H-002"].id}/positie`, { lat: 51.316, lon: 4.831 })).status, 204);
     const pub = (await call("GET", "/api/garageverkoop/2027/kaart")).data;
     assert.deepEqual(pub.find((l) => l.label === "H-002").lat, 51.316);
+  });
+
+  await step("positie per inschrijving, deelnemerslijst met de rechten van de export", async () => {
+    const f = (await g("main", "GET", `/inschrijvingen/${reg.f.id}`)).data;
+    assert.deepEqual([f.geo.status, f.geo.lat, f.sourceDetail, f.duplicates], ["gevonden", 51.3354, null, []], "nog niet goedgekeurd, wel een betrouwbare positie");
+    assert.equal((await g("hemelrijk", "POST", `/inschrijvingen/${reg.f.id}/positie`, { lat: 51.3, lon: 4.8 })).status, 403, "andere wijk");
+    assert.equal((await g("main", "POST", `/inschrijvingen/${reg.f.id}/positie`, { lat: 51.3361, lon: 4.8611 })).status, 204);
+    const moved = (await g("main", "GET", `/inschrijvingen/${reg.f.id}`)).data;
+    assert.deepEqual([moved.geo.status, moved.geo.lat, moved.geo.lon], ["handmatig", 51.3361, 4.8611]);
+    const own = await g("hemelrijk", "GET", "/evenementen/2027/deelnemerslijst");
+    assert.equal(own.status, 200);
+    assert.deepEqual(own.data.rows.map((r) => r.reference).sort(), [reg.b, reg.d, reg.e].map((r) => r.reference).sort());
+    assert.equal(own.data.associations.length, 1);
+    assert.equal(own.data.draft, false);
+    assert.equal((await g("hemelrijk", "GET", "/evenementen/2027/deelnemerslijst?wijk=oosthoek")).status, 403);
+    assert.equal((await g("lezer", "GET", "/evenementen/2027/deelnemerslijst")).status, 403);
+    const all = (await g("main", "GET", "/evenementen/2027/deelnemerslijst")).data;
+    assert.equal(all.rows.length, 7);
+    assert.match(all.version, /^[0-9A-Fa-f]{6}$/);
+    assert.ok((await g("main", "GET", "/logboek")).data.some((e) => e.action === "deelnemerslijst"));
   });
 
   await step("intrekken: antwoord altijd gelijk; de locatie verdwijnt meteen van de kaart", async () => {
