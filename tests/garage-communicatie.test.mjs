@@ -381,7 +381,11 @@ test("inschrijvingsbevestiging: confirm_mail uit = geen bericht; aan = één kee
   assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "niet opnieuw");
   // Zonder wijk: wacht. Krijgt ze later Hemelrijk, dan volgt haar bevestiging (van na de goedkeuring) alsnog.
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE registration_id = ?").get(noWijk.id).n, 0);
+  // Een wijk maar nog "te controleren" (bv. een adres buiten de indeling): nog geen wijkgebonden mail (review A3).
   sqlite.prepare("UPDATE garage_registrations SET association_id = 'hemelrijk' WHERE id = ?").run(noWijk.id);
+  assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "te controleren: wacht, ook met een wijk");
+  // Nagekeken (status nieuw): nu volgt de bevestiging.
+  sqlite.prepare("UPDATE garage_registrations SET status = 'nieuw' WHERE id = ?").run(noWijk.id);
   assert.deepEqual((await claimNewsletters(env, 50, HEMELRIJK)).map((j) => j.to), [noWijk.email]);
   // Dezelfde persoon schrijft nog eens in: een eigen bevestiging met het eigen nummer (nooit twee van dezelfde inschrijving).
   const dup = reg("hemelrijk", "nieuw", later(), fresh2.email);
@@ -422,8 +426,10 @@ test("E-mailverbindingen: koppelsleutel één keer getoond, alleen de hash bewaa
   assert.equal(list.status, 200);
   const byId = (answer) => Object.fromEntries(answer.connections.map((c) => [c.associationId, c]));
   const seen = byId(list.data);
-  assert.deepEqual([seen.oosthoek.central, seen.oosthoek.canManage, seen.oosthoek.state], [true, false, "niet_verbonden"]);
+  assert.deepEqual(Object.keys(seen), ["hemelrijk"], "Hemelrijk ziet alleen de eigen verbinding, niet die van Oosthoek");
   assert.deepEqual([seen.hemelrijk.central, seen.hemelrijk.canManage, seen.hemelrijk.keySet, seen.hemelrijk.state], [false, true, false, "niet_verbonden"]);
+  const all = byId((await who("hoofd").raw("GET", "garage/mailverbindingen")).data);
+  assert.deepEqual([all.oosthoek.central, all.oosthoek.canManage, all.oosthoek.state], [true, true, "niet_verbonden"]);
   assert.ok(list.data.connections.every((c) => c.technical === undefined), "technische details alleen voor de hoofdbeheerder");
   assert.equal((await who("lezer").raw("GET", "garage/mailverbindingen")).status, 403);
   assert.equal((await who("hemelrijk").raw("PATCH", "garage/mailverbindingen/oosthoek", { sending: false })).status, 403);

@@ -9,18 +9,19 @@
  * dus niet als open mailrelais misbruikt worden.
  *
  * WAT GERT DOET BIJ EEN NIEUWE VERSIE VAN DEZE CODE (Oosthoek, vzwoosthoek@gmail.com) — niet dringend: de website werkt
- * ook met de vorige versie; deze versie meldt daarnaast het dagquotum en het account in Garageverkoop › E-mailverbindingen:
+ * ook met de vorige versie; deze versie meldt daarnaast het dagquotum en het account in Garageverkoop › Communicatie › E-mailverbinding:
  *   1. Open script.google.com met vzwoosthoek@gmail.com en open het bestaande project.
  *   2. Vervang de volledige inhoud van Code.gs door deze code en klik op Opslaan.
- *   3. Kies bovenaan de functie verwerkWachtrij en klik één keer op Uitvoeren. Google vraagt mogelijk één extra
- *      toestemming (het e-mailadres van het account zien, om het in het beheer te tonen); bevestig die. Zonder deze stap
- *      kan de tijdtrigger blijven haperen.
+ *   3. VERPLICHT, meteen na het opslaan: kies bovenaan de functie verwerkWachtrij en klik één keer op Uitvoeren. Google
+ *      vraagt één extra toestemming (het e-mailadres van het account zien, om het in het beheer te tonen); bevestig die.
+ *      Zonder deze stap weigert Google de tijdtrigger en vertrekt er GEEN enkele mail meer, ook geen Sinterklaasmail.
+ *      Controle: na 5 minuten staat Oosthoek in Garageverkoop › Communicatie › E-mailverbinding op "Verbonden".
  *   4. installeerTrigger alleen uitvoeren als er nog geen tijdtrigger is (Triggers, klokpictogram links). Er moet
  *      precies één trigger zijn: verwerkWachtrij, elke 5 minuten.
  * De scripteigenschappen blijven ongewijzigd.
  *
  * EEN ANDERE WIJK KOPPELEN (bv. Hemelrijk; de wijk doet dit zelf, met haar eigen Gmail-account):
- *   1. In het beheer: Garageverkoop › E-mailverbindingen › de wijk › "Koppelsleutel maken". De sleutel verschijnt één
+ *   1. In het beheer: Garageverkoop › Communicatie › E-mailverbinding › "Koppelsleutel maken". De sleutel verschijnt één
  *      keer: kopieer hem meteen (hij wordt nergens bewaard; kwijt = een nieuwe maken).
  *   2. Ga met het Gmail-account van de wijk naar script.google.com en maak een nieuw project.
  *   3. Plak deze volledige code in Code.gs en klik op Opslaan.

@@ -348,7 +348,7 @@ try {
     const hem = list.connections.find((c) => c.associationId === "hemelrijk");
     assert.deepEqual([hem.state, hem.account, hem.canManage, hem.technical], ["verbonden", "hemelrijk.test@example.org", true, undefined]);
     assert.equal(hem.counts.aanvaard, 2);
-    assert.equal(list.connections.find((c) => c.associationId === "oosthoek").canManage, false);
+    assert.equal(list.connections.find((c) => c.associationId === "oosthoek"), undefined, "Hemelrijk ziet de verbinding van Oosthoek niet");
     // Dagquotum op: alleen een statusmelding (max 0), niets ophalen.
     assert.deepEqual(await claimWith(hemelrijkSleutel, { max: 0, quota: 0 }), []);
     const after = (await call("GET", "/api/beheer/garage/mailverbindingen", undefined, "main")).data.connections.find((c) => c.associationId === "hemelrijk");

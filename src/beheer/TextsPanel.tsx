@@ -267,7 +267,7 @@ export function TextsPanel({ scope = "sinterklaas" }: { scope?: "sinterklaas" | 
           {scope === "wijk" && (
             <p className="muted small">
               Dit zijn de algemene teksten van de wijkwebsite. De Sinterklaasteksten staan bij Sinterklaas › Sinterklaasteksten; datum, uren,
-              voorwaarden en teksten van een Garageverkoop pas je aan bij Garageverkoop › Evenementinstellingen.
+              voorwaarden en teksten van een Garageverkoop pas je aan bij Garageverkoop › Instellingen.
             </p>
           )}
         </div>

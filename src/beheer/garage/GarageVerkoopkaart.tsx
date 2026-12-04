@@ -49,7 +49,7 @@ export function GarageVerkoopkaart({ ctx }: { ctx: GarageContext }) {
           </div>
         </dl>
         <ErrorNote>{dash.error}</ErrorNote>
-        {e.status !== "gepland" && <p className="note">De kaart is pas openbaar als het jaar op Gepland staat (Evenementinstellingen).</p>}
+        {e.status !== "gepland" && <p className="note">De kaart is pas openbaar als het jaar op Gepland staat (Instellingen › Evenement).</p>}
         {totals.noPosition > 0 && <p className="note">{totals.noPosition} locatie(s) hebben nog geen positie op de kaart; die staan niet op de kaart tot ze opgezocht of aangeduid zijn.</p>}
 
         {!main && <p className="note">{readOnlyNote}</p>}
@@ -90,7 +90,7 @@ export function GarageVerkoopkaart({ ctx }: { ctx: GarageContext }) {
         <p className="muted">
           Flyer {e.flyerPublishedAt ? <span className="badge badge-ok">Gepubliceerd op {formatDateTime(e.flyerPublishedAt)}</span> : <span className="badge badge-muted">Niet gepubliceerd</span>}
         </p>
-        <p className="muted small">De flyer maak je bij Flyer- en kaartgenerator. Gepubliceerd betekent dat bezoekers hem op de evenementpagina kunnen downloaden.</p>
+        <p className="muted small">De flyer maak je bij het tabblad Flyer en QR-code. Gepubliceerd betekent dat bezoekers hem op de evenementpagina kunnen downloaden.</p>
         {main && (
           <div className="actions">
             {e.flyerPublishedAt ? (

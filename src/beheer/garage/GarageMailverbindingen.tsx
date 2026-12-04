@@ -200,7 +200,7 @@ function ConnectionCard({ connection, main, onChange }: { connection: MailConnec
             <label className="field gv-wide">
               <span>Handtekening onder de mails van {name}</span>
               <textarea rows={4} maxLength={500} value={signature} onChange={(e) => setSignature(e.target.value)} placeholder={`bv. Het bestuur van ${c.name}`} />
-              <small className="muted">Hoogstens 500 tekens. Naam, logo en contactgegevens komen uit Deelnemende wijken.</small>
+              <small className="muted">Hoogstens 500 tekens. Naam, logo en contactgegevens komen uit Instellingen › Wijken.</small>
             </label>
             <div className="gv-save">
               <button type="submit" className="btn btn-small" disabled={settings.busy || signature.trim() === (c.signature ?? "")}>
