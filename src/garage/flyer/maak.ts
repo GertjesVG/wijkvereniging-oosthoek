@@ -591,8 +591,13 @@ export function drawFront(s: Surface, model: FlyerModel, assets: Assets, size: P
   const right = size.width - m - 96 * k;
   const titleLines = wrap(model.title, 23 * k, right - x, true).slice(0, 2);
   titleLines.forEach((line, i) => s.text(x, 36 * k + i * 25 * k, 23 * k, line, { bold: true, color: WHITE }));
-  const sub = [model.dateLine, model.hoursLine].filter(Boolean).join(" · ");
-  s.text(x, 36 * k + titleLines.length * 25 * k + 4 * k, 12 * k, fit(sub, 12 * k, right - x, true), { bold: true, color: YELLOW });
+  // Datum en uren op één regel; past dat niet (twee logo's), dan elk op een eigen regel: nooit een afgekapte eindtijd.
+  const parts = [model.dateLine, model.hoursLine].filter(Boolean) as string[];
+  const sub = parts.join(" · ");
+  const subLines = titleLines.length === 1 && parts.length === 2 && fit(sub, 12 * k, right - x, true) !== sub ? parts : [sub];
+  subLines.forEach((line, i) =>
+    s.text(x, 36 * k + titleLines.length * 25 * k + 4 * k + i * 15 * k, 12 * k, fit(line, 12 * k, right - x, true), { bold: true, color: YELLOW }),
+  );
   s.text(size.width - m, 44 * k, 34 * k, String(model.count), { bold: true, color: YELLOW, align: "right" });
   s.text(size.width - m, 60 * k, 9.5 * k, model.count === 1 ? "verkooplocatie" : "verkooplocaties", { color: WHITE, align: "right" });
 
@@ -618,7 +623,11 @@ export function drawFront(s: Surface, model: FlyerModel, assets: Assets, size: P
   const qr = 104 * k;
   drawQr(s, b.x, b.y + 4 * k, qr, model.qrUrl);
   s.text(b.x + qr / 2, b.y + qr + 17 * k, 7.6 * k, "Scan: de actuele kaart", { bold: true, align: "center", color: NAVY });
-  s.text(b.x + qr / 2, b.y + qr + 27 * k, 6.2 * k, fit(model.qrUrl.replace(/^https?:\/\//, ""), 6.2 * k, qr + 20 * k), { align: "center", color: MUTED });
+  // Het webadres volledig, zodat het over te typen is: past het niet op één regel, dan de site en het pad op twee regels.
+  const shown = model.qrUrl.replace(/^https?:\/\//, "");
+  const cut = shown.indexOf("/");
+  const urlLines = fit(shown, 6.2 * k, qr + 20 * k) !== shown && cut > 0 ? [shown.slice(0, cut), shown.slice(cut)] : [shown];
+  urlLines.forEach((line, i) => s.text(b.x + qr / 2, b.y + qr + 27 * k + i * 8 * k, 6.2 * k, fit(line, 6.2 * k, qr + 20 * k), { align: "center", color: MUTED }));
   const cx = b.x + qr + 18 * k;
   const cw = 150 * k;
   s.text(cx, b.y + 12 * k, 8 * k, "LEGENDE", { bold: true, color: GREEN });

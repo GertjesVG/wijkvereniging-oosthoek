@@ -813,6 +813,26 @@ test("twee soorten flyer: inschrijvingsflyer (formulier, periode, geen adressen)
   assert.equal(momentText("2027-04-10T21:59:00.000Z"), "zaterdag 10 april 2027, 23.59 uur");
 });
 
+test("bezoekersflyer, voorkant met twee wijken: datum, uren en het webadres onder de QR staan er volledig (niets afgekapt)", () => {
+  // Browsercontrole 05-12-2026: met twee logo's werd de kop "… van 9.00 uur tot 16.00…" en het adres onder de QR "…/#/garag…".
+  const associations = [
+    { id: "oosthoek", name: "Wijkvereniging Oosthoek", color: "#24583d", logo: null },
+    { id: "hemelrijk", name: "Wijk Hemelrijk", color: "#1f7aab", logo: null },
+  ];
+  const location = { label: "O-001", street: "Zandstraat", number: "12", box: null, association: "Wijkvereniging Oosthoek", color: "#24583d", categories: [], lat: 51.33, lon: 4.87 };
+  const event = { year: 2027, title: "Garageverkoop 2027", eventDate: "2027-04-24", startTime: "09:00", endTime: "16:00", texts: {}, priceText: null, associations };
+  const model = buildModel({ event, locations: [location] });
+  const logos = associations.map((a) => ({ name: a.name, color: a.color, bitmap: null }));
+  for (const size of [SIZES.A4, SIZES.A3]) {
+    const r = recorder();
+    drawFront(r.surface, model, { logos, overview: null, details: [] }, size, 1, 1);
+    assert.ok(!r.texts.some((t) => t.endsWith("…")), `niets afgekapt: ${r.texts.filter((t) => t.endsWith("…")).join(" | ")}`);
+    const all = r.texts.join("\n");
+    assert.ok(all.includes("zaterdag 24 april 2027") && all.includes("van 9.00 uur tot 16.00 uur"), "datum en volledige uren");
+    assert.ok(r.texts.join("").includes(MAP_URL.replace(/^https?:\/\//, "")), "het volledige webadres van de kaart, over hooguit twee regels");
+  }
+});
+
 test("inschrijven voorbij: pas na het einde van de periode en als de inschrijving niet meer openstaat", () => {
   const e = { status: "gepland", event_date: "2027-04-24", reg_opens_at: "2027-02-01T08:00:00.000Z", reg_closes_at: "2027-04-10T21:59:00.000Z", conditions_text: "x", conditions_version: "1", auto_open: 1, auto_close: 1 };
   assert.equal(registrationEnded(e, "2027-03-01T00:00:00.000Z"), false, "tijdens de periode");
