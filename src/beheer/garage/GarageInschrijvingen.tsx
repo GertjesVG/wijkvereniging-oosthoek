@@ -400,7 +400,7 @@ export function GarageInschrijvingen({ ctx, initialStatus, openId = null }: { ct
           {shown.length === 0 ? (
             <p className="empty">{items.length === 0 ? "Nog geen inschrijvingen." : "Geen inschrijvingen gevonden met deze filters."}</p>
           ) : (
-            <ul className="registrations">
+            <ul className="registrations gv-reglist">
               {shown.map((r) => {
                 const pub = publication(r);
                 const geo = geoState(r);

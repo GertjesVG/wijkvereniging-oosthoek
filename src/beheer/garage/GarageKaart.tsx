@@ -49,10 +49,47 @@ function markerIcon(item: Item, selected: boolean) {
   return L.divIcon({ className: "gv-marker-wrap", html: el, iconSize: [item.registration ? 62 : 54, 26], iconAnchor: [item.registration ? 31 : 27, 13], popupAnchor: [0, -14] });
 }
 
+// Eén deelnemer in de ballon: naam vet (bij meerdere een link naar de fiche), status, bellen en mailen met één tik,
+// wat er verkocht wordt en het woonadres als dat niet het verkoopadres is.
+function personOf(r: GarageRegistration, link: boolean) {
+  const el = document.createElement("div");
+  el.className = "gv-popup-person";
+  const name = document.createElement("strong");
+  name.textContent = `${r.firstName} ${r.lastName}`;
+  if (link) {
+    const a = document.createElement("a");
+    a.href = garageHref("deelnemers", r.id);
+    a.append(name);
+    el.append(a);
+  } else el.append(name);
+  const line = (text: string, className = "kid-popup-muted") => {
+    const p = document.createElement("p");
+    p.className = className;
+    p.textContent = text;
+    el.append(p);
+    return p;
+  };
+  line(`${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "mag op de openbare kaart" : "niet publiek"}`);
+  const contact = line("", "gv-popup-contact");
+  if (r.phone) {
+    const tel = document.createElement("a");
+    tel.href = `tel:${r.phone.replace(/[^\d+]/g, "")}`;
+    tel.textContent = r.phone;
+    contact.append(tel);
+  }
+  if (r.email) {
+    const mail = document.createElement("a");
+    mail.href = `mailto:${r.email}`;
+    mail.textContent = r.email;
+    contact.append(mail);
+  }
+  if (!contact.childElementCount) contact.remove();
+  if (r.categories.length) line(`Verkoopt: ${r.categories.join(", ")}`);
+  if (r.sale) line(`Woont: ${addressText({ street: r.street, number: r.houseNumber, box: r.box })}`);
+  return el;
+}
+
 function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
-  const person = (r: GarageRegistration) => `${r.firstName} ${r.lastName}`;
-  // De kaart toont het verkoopadres; woont de deelnemer elders, dan staat dat woonadres erbij.
-  const home = (r: GarageRegistration) => (r.sale ? `woont ${addressText({ street: r.street, number: r.houseNumber, box: r.box })}` : null);
   const root = document.createElement("div");
   root.className = "kid-popup";
   const add = (tag: string, text: string, className?: string) => {
@@ -67,26 +104,16 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
   add("p", item.associationName, "kid-popup-muted");
   if (item.registration) {
     const r = item.registration;
-    add("p", `${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek gewenst" : "niet publiek"} · nog geen verkooplocatie`, "kid-popup-count");
-    add("p", `${person(r)} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}`, "kid-popup-muted");
-    if (home(r)) add("p", home(r)!, "kid-popup-muted");
-    if (r.geo.detail) add("p", r.geo.detail, "kid-popup-status");
+    add("p", "Nog niet goedgekeurd: nog geen deelnemersnummer.", "kid-popup-count");
+    root.append(personOf(r, false));
+    if (r.geo.status === "niet_gevonden" && r.geo.detail) add("p", r.geo.detail, "kid-popup-status is-niet_gevonden");
   } else if (item.location) {
     add("p", `${item.location.approved} goedgekeurde ${item.location.approved === 1 ? "inschrijving" : "inschrijvingen"} · ${item.location.public ? "openbaar op de kaart" : "nog niet openbaar"}`, "kid-popup-count");
-    if (item.location.geoStatus) add("p", `${GEO_LABELS[item.location.geoStatus]}${item.location.geoDetail ? ` – ${item.location.geoDetail}` : ""}`, "kid-popup-status");
+    const geo = item.location.geoStatus;
+    if (geo === "handmatig") add("p", GEO_LABELS.handmatig, "kid-popup-status");
+    if (geo === "niet_gevonden") add("p", `${GEO_LABELS.niet_gevonden}${item.location.geoDetail ? ` – ${item.location.geoDetail}` : ""}`, "kid-popup-status is-niet_gevonden");
   } else add("p", "Openbare locatie van een andere wijk.", "kid-popup-muted");
-  if (item.participants.length) {
-    const list = document.createElement("ul");
-    for (const r of item.participants) {
-      const li = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = garageHref("deelnemers", r.id);
-      link.textContent = person(r);
-      li.append(link, ` · ${STATUS_LABELS[r.status]} · ${r.publish && !r.publicationWithdrawnAt ? "publiek" : "niet publiek"} · ${r.email}${r.phone ? ` · ${r.phone}` : ""}${home(r) ? ` · ${home(r)}` : ""}`);
-      list.append(li);
-    }
-    root.append(list);
-  }
+  for (const r of item.participants) root.append(personOf(r, item.participants.length > 1));
   const ficheId = item.registration?.id ?? (item.participants.length === 1 ? item.participants[0].id : null);
   const actions = document.createElement("div");
   actions.className = "kid-popup-actions";
@@ -112,16 +139,21 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
 }
 
 export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
-  const { me, event, associations } = ctx;
+  const { me, event, associations, colorOf } = ctx;
   const year = event!.year;
   const personal = seesPersonal(me);
+  // De wijken die dit jaar meedoen. De hoofdbeheerder kiest de wijk bovenaan (Beide wijken / Oosthoek / Hemelrijk);
+  // een wijkbeheerder kiest hier zelf welke wijk hij op de gezamenlijke kaart wil zien.
+  const taking = associations.filter((a) => event!.associations.some((x) => x.id === a.id && x.active));
+  const scopeBar = isMainRole(me) && taking.length > 1;
   const [data, setData] = useState<{ locations: GarageLocation[]; others: PublicMapLocation[] } | null>(null);
   const [regs, setRegs] = useState<GarageRegistration[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [wijk, setWijk] = useState("");
+  const [ownWijk, setWijk] = useState("");
+  const wijk = scopeBar ? ctx.scope : ownWijk;
   const [status, setStatus] = useState<GarageStatus | "">("");
   const [publicFilter, setPublicFilter] = useState("");
   const [noPosition, setNoPosition] = useState(false);
@@ -189,28 +221,31 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       box: l.box,
       associationId: l.associationId,
       associationName: associations.find((a) => a.id === l.associationId)?.name ?? l.associationId,
-      color: associations.find((a) => a.id === l.associationId)?.color ?? null,
+      color: colorOf(l.associationId),
       lat: l.lat,
       lon: l.lon,
       location: l,
       participants: byLocation.get(l.id) ?? [],
       registration: null,
     }));
-    const other: Item[] = data.others.map((o) => ({
-      key: `o${o.label}`,
-      label: o.label,
-      street: o.street,
-      number: o.number,
-      box: o.box,
-      associationId: associations.find((a) => a.name === o.association)?.id ?? null,
-      associationName: o.association,
-      color: o.color,
-      lat: o.lat,
-      lon: o.lon,
-      location: null,
-      participants: [],
-      registration: null,
-    }));
+    const other: Item[] = data.others.map((o) => {
+      const id = associations.find((a) => a.name === o.association)?.id ?? null;
+      return {
+        key: `o${o.label}`,
+        label: o.label,
+        street: o.street,
+        number: o.number,
+        box: o.box,
+        associationId: id,
+        associationName: o.association,
+        color: id ? colorOf(id) : o.color,
+        lat: o.lat,
+        lon: o.lon,
+        location: null,
+        participants: [],
+        registration: null,
+      };
+    });
     // Inschrijvingen zonder verkooplocatie (nieuw, te controleren, nog niet goedgekeurd): met een betrouwbare positie op de kaart,
     // zonder in de lijst "zonder positie".
     const pending: Item[] = regs
@@ -227,7 +262,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
           box: sale.box,
           associationId: r.associationId,
           associationName: assoc?.name ?? "Wijk nog te kiezen",
-          color: assoc?.color ?? null,
+          color: colorOf(r.associationId),
           lat: reliable ? r.geo.lat : null,
           lon: reliable ? r.geo.lon : null,
           location: null,
@@ -236,7 +271,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         };
       });
     return [...own, ...pending, ...other];
-  }, [data, regs, associations]);
+  }, [data, regs, associations, colorOf]);
 
   const visible = useMemo(() => {
     const q = fold(query.trim());
@@ -390,9 +425,9 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         const left =
           (fresh?.fresh.locations.filter((l) => l.geoStatus === null).length ?? 0) +
           (fresh?.registrations.filter((r) => r.location === null && r.status !== "geannuleerd" && r.geo.status === null).length ?? 0);
-        setProgress(left ? `Adressen opzoeken bij Digitaal Vlaanderen… nog ${left}` : null);
+        setProgress(left ? `Adressen opzoeken… nog ${left}` : null);
         if (!result.remaining || !left) break;
-        if (result.failed && !result.checked) throw new Error("De geolocatiedienst gaf geen antwoord.");
+        if (result.failed && !result.checked) throw new Error("Het opzoeken van de adressen lukte nu niet. Probeer het later opnieuw.");
       }
     } catch (e) {
       if (mine === run.current && alive.current) setError(describeError(e));
@@ -434,11 +469,11 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   }, [visible]);
 
   const withoutPosition = visible.filter((i) => !onMap(i));
-  const legend = associations.filter((a) => a.color && HEX.test(a.color));
+  const legend = taking.length ? taking : associations;
 
   return (
     <section className="panel map-panel" aria-labelledby="gk-title">
-      <PanelHead id="gk-title" title="Deelnemers op kaart" hint="Eén marker per verkooplocatie, met het deelnemersnummer. Locaties: Adressenregister via de geolocatiedienst van Digitaal Vlaanderen.">
+      <PanelHead id="gk-title" title="Deelnemers op kaart" hint="Eén marker per verkooplocatie, met het deelnemersnummer in de kleur van de wijk. Klik op een marker voor de gegevens.">
         <button type="button" className="btn btn-small btn-quiet" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} aria-hidden="true" />
           Vernieuwen
@@ -454,17 +489,19 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
           <span>Zoeken op {personal ? "naam, adres of nummer" : "adres of nummer"}</span>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="bv. O-012 of Hemelrijkstraat" autoComplete="off" />
         </label>
-        <label className="field">
-          <span>Wijk</span>
-          <select value={wijk} onChange={(e) => setWijk(e.target.value)}>
-            <option value="">Alle wijken</option>
-            {associations.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!scopeBar && (
+          <label className="field">
+            <span>Wijk</span>
+            <select value={wijk} onChange={(e) => setWijk(e.target.value)}>
+              <option value="">Alle wijken</option>
+              {legend.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {personal && (
           <label className="field">
             <span>Status</span>
@@ -523,7 +560,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
           <div className="map-legend">
             {legend.map((a) => (
               <span key={a.id}>
-                <i className="gv-legend-dot" style={{ background: a.color! }} aria-hidden="true" />
+                <i className="gv-legend-dot" style={{ background: colorOf(a.id) }} aria-hidden="true" />
                 {a.name}
               </span>
             ))}

@@ -727,14 +727,16 @@ const LOGO = "/sinterklaas/assets/oosthoek-logo-2026.webp";
 function Navigation({ route, me, open, onClose }: { route: Route; me: AdminMe; open: boolean; onClose: () => void }) {
   const groups = menuFor(me.role);
   const sub = subNavOf(route, me.role);
+  // Een wijkbeheerder van een andere wijk (bv. Hemelrijk) ziet de naam van de eigen wijk, zonder het Oosthoek-logo.
+  const ownWijk = me.role !== "hoofdbeheerder" && me.associationId !== null && me.associationId !== "oosthoek" ? me.associationName : null;
   return (
     <>
       <div className={`nav-backdrop ${open ? "is-open" : ""}`} onClick={onClose} aria-hidden="true" />
       <nav id="side-nav" className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van het beheer">
         <div className="side-nav-brand">
-          <img src={LOGO} alt="" width="44" height="48" />
+          {!ownWijk && <img src={LOGO} alt="" width="44" height="48" />}
           <span>
-            <strong>Wijkvereniging Oosthoek</strong>
+            <strong>{ownWijk ?? "Wijkvereniging Oosthoek"}</strong>
             <small>Beheeromgeving</small>
           </span>
           <button type="button" className="side-nav-close" onClick={onClose} aria-label="Menu sluiten">
@@ -826,8 +828,9 @@ function Dashboard({
     return () => window.removeEventListener("hashchange", change);
   }, [me.role]);
   useEffect(() => {
-    document.title = `${routeTitle(route)} · Beheer Oosthoek`;
-  }, [route]);
+    const otherWijk = me.role !== "hoofdbeheerder" && me.associationId !== null && me.associationId !== "oosthoek";
+    document.title = `${routeTitle(route)} · Beheer ${otherWijk && me.associationName ? me.associationName : "Oosthoek"}`;
+  }, [route, me]);
   // Het schuifmenu op tablet en smartphone sluit met Escape.
   useEffect(() => {
     if (!menuOpen) return;
