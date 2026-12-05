@@ -20,6 +20,7 @@ import { DRAFT_TEXT, REGISTRATION_QR_URL, REGISTRATION_URL, type PublicDataset }
 import "./flyer.css";
 
 const PREVIEW_PX_PER_PT = 1.15;
+const SOCIAL_PREVIEW_PX_PER_PT = 1;
 
 const BUTTONS: { kind: DownloadKind; label: string; hint: string; icon: typeof FileText }[] = [
   { kind: "pdf-a4", label: "PDF A4", hint: "Voorkant, adressenlijst en detailkaarten", icon: FileText },
@@ -33,7 +34,8 @@ const BUTTONS: { kind: DownloadKind; label: string; hint: string; icon: typeof F
 const REGISTRATION_BUTTONS: { kind: RegistrationDownload; label: string; hint: string; icon: typeof FileText }[] = [
   { kind: "inschrijving-a4", label: "PDF A4", hint: "Inschrijvingsflyer om te drukken", icon: FileText },
   { kind: "inschrijving-a3", label: "PDF A3", hint: "Hetzelfde op affichegrootte", icon: FileText },
-  { kind: "inschrijving-png", label: "PNG hoge resolutie", hint: "Om te delen (mail, Facebook, WhatsApp)", icon: ImageIcon },
+  { kind: "inschrijving-png", label: "PNG hoge resolutie", hint: "De A4-flyer als afbeelding (mail, WhatsApp)", icon: ImageIcon },
+  { kind: "inschrijving-social", label: "Sociale media (PNG)", hint: "1080 × 1350 pixels, staand: Facebook, Instagram", icon: ImageIcon },
 ];
 
 // Twee soorten flyer uit dezelfde generator (besluit Gert 05-12-2026): de bezoekersflyer (kaart, adressen en nummers; QR
@@ -59,6 +61,7 @@ export default function FlyerStudio({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [composing, setComposing] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
+  const socialCanvas = useRef<HTMLDivElement>(null);
   const input = { event: dataset.event, locations: dataset.locations };
   const [kind, setKind] = useState<FlyerKind>("bezoekers");
   const [reg, setReg] = useState<RegistrationComposition | null>(null);
@@ -78,11 +81,16 @@ export default function FlyerStudio({
 
   useEffect(() => {
     const box = canvas.current;
-    if (!box || !registration || !reg) return;
+    const socialBox = socialCanvas.current;
+    if (!box || !socialBox || !registration || !reg) return;
     const drawn = renderPage(reg.page, PREVIEW_PX_PER_PT);
     drawn.setAttribute("role", "img");
-    drawn.setAttribute("aria-label", "Voorvertoning: inschrijvingsflyer");
+    drawn.setAttribute("aria-label", "Voorvertoning: inschrijvingsflyer A4");
     box.replaceChildren(drawn);
+    const social = renderPage(reg.social, SOCIAL_PREVIEW_PX_PER_PT);
+    social.setAttribute("role", "img");
+    social.setAttribute("aria-label", "Voorvertoning: beeld voor sociale media");
+    socialBox.replaceChildren(social);
   }, [registration, reg]);
 
   async function runRegistration(which: RegistrationDownload) {
@@ -166,7 +174,8 @@ export default function FlyerStudio({
         {kindSwitch}
         <p className="flyer-hint">
           Voor wie wil verkopen: de QR-code leidt rechtstreeks naar het inschrijfformulier (<code>{REGISTRATION_QR_URL}</code>). Met de logo's van de wijken, de datum
-          zodra die bevestigd is, en de inschrijvingsperiode. Geen kaart en geen adressen.
+          en de uren uit de instellingen, de regels in het kort en de contactgegevens van de wijken. Een A4-flyer om te drukken en een beeld voor sociale media. Geen
+          kaart en geen adressen.
         </p>
         {dataset.event.registrationEnded === true && (
           <p className="flyer-note flyer-note-warn" role="status">
@@ -175,12 +184,20 @@ export default function FlyerStudio({
         )}
         {draft && dataset.event.registrationEnded !== true && (
           <p className="flyer-note flyer-note-error" role="status">
-            <strong>{DRAFT_TEXT}.</strong> Zolang de datum niet bevestigd is, kan je alleen een ontwerp-pdf (A4) met de rode ontwerpvermelding bewaren.
+            <strong>{DRAFT_TEXT}.</strong> Zolang de datum niet bevestigd is, kan je alleen een ontwerp-pdf (A4) en een ontwerpbeeld voor sociale media bewaren, met de rode
+            ontwerpvermelding: om voor te leggen, niet om te drukken of te verspreiden.
           </p>
         )}
-        <div className="flyer-preview" aria-busy={!reg}>
-          {!reg && <p className="flyer-loading">De voorvertoning wordt gemaakt…</p>}
-          <div ref={canvas} className={reg ? "flyer-canvas" : "flyer-canvas is-busy"} />
+        <div className="flyer-previews">
+          <figure className="flyer-preview" aria-busy={!reg}>
+            <figcaption>A4-flyer</figcaption>
+            {!reg && <p className="flyer-loading">De voorvertoning wordt gemaakt…</p>}
+            <div ref={canvas} className={reg ? "flyer-canvas" : "flyer-canvas is-busy"} />
+          </figure>
+          <figure className="flyer-preview" aria-busy={!reg}>
+            <figcaption>Sociale media (1080 × 1350)</figcaption>
+            <div ref={socialCanvas} className={reg ? "flyer-canvas" : "flyer-canvas is-busy"} />
+          </figure>
         </div>
         {reg && <p className="flyer-version">Gemaakt {reg.model.generated} · inschrijvingsflyer</p>}
         <div className="flyer-downloads">
@@ -197,8 +214,8 @@ export default function FlyerStudio({
               >
                 <Icon size={17} aria-hidden="true" />
                 <span>
-                  <strong>{draft && which === "inschrijving-a4" ? "Ontwerp-PDF A4" : label}</strong>
-                  <small>{draft && which === "inschrijving-a4" ? "Met ontwerpvermelding, niet drukklaar" : hint}</small>
+                  <strong>{draft && which === "inschrijving-a4" ? "Ontwerp-PDF A4" : draft && which === "inschrijving-social" ? "Ontwerpbeeld sociale media" : label}</strong>
+                  <small>{draft && (which === "inschrijving-a4" || which === "inschrijving-social") ? "Met ontwerpvermelding, om voor te leggen" : hint}</small>
                 </span>
                 <Download size={15} aria-hidden="true" />
               </button>

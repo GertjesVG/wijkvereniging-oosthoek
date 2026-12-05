@@ -11,15 +11,17 @@
 //
 // Bewust niet hergebruikt uit src/beheer/routes/tekenen.ts en exporten.ts: die trekken Leaflet en de routebestanden (route-kaart.json)
 // mee in de publieke website. De pdf-schrijver (src/route/pdf.ts) en de QR (src/qr.ts) zijn wel dezelfde.
-import { PdfDocument, fit, wrap, type PdfImage, type PdfPage, type Rgb } from "../../route/pdf.ts";
+import { PdfDocument, fit, textWidth, wrap, type PdfImage, type PdfPage, type Rgb } from "../../route/pdf.ts";
 import { qrDrawing, qrSvg } from "../../qr.ts";
 import type { PublicMapLocation } from "../api.ts";
+import { FLYER_RULES, GARAGE_PHONES, contactLines } from "../teksten.ts";
 import {
   DRAFT_TEXT,
   MAP_ATTRIBUTION,
   MAP_URL,
   REGISTRATION_QR_URL,
   REGISTRATION_URL,
+  WEBSITE_URL,
   addressText,
   associationColors,
   dateLong,
@@ -36,13 +38,31 @@ import {
 
 export type Bitmap = HTMLCanvasElement | HTMLImageElement;
 export type TextOpts = { bold?: boolean; color?: Rgb; align?: "left" | "center" | "right" };
+export type ShapeOpts = { fill?: Rgb; stroke?: Rgb; lineWidth?: number };
 // Alles in punten (1/72 inch) vanaf linksboven, zoals PdfPage.
 export interface Surface {
   text(x: number, top: number, size: number, text: string, opts?: TextOpts): void;
-  rect(x: number, top: number, w: number, h: number, opts: { fill?: Rgb; stroke?: Rgb; lineWidth?: number }): void;
+  rect(x: number, top: number, w: number, h: number, opts: ShapeOpts): void;
   line(x1: number, y1: number, x2: number, y2: number, stroke: Rgb, lineWidth?: number, dash?: number[]): void;
   circle(cx: number, cy: number, r: number, fill: Rgb, stroke?: Rgb): void;
   image(img: Bitmap, x: number, top: number, w: number, h: number): void;
+  // Afgeronde rechthoek (inschrijvingsflyer).
+  roundRect(x: number, top: number, w: number, h: number, radius: number, opts: ShapeOpts): void;
+  // Foto die het vak vult (bijgesneden, verhouding behouden) met afgeronde hoeken.
+  photo(img: Bitmap, x: number, top: number, w: number, h: number, radius: number): void;
+}
+
+const bitmapSize = (img: Bitmap) => ({
+  w: "naturalWidth" in img ? img.naturalWidth : img.width,
+  h: "naturalHeight" in img ? img.naturalHeight : img.height,
+});
+
+// Bijsnijden zonder vervorming (cover): de afbeelding vult het vak, gecentreerd; wat uitsteekt valt weg.
+export function coverBox(bw: number, bh: number, box: { x: number; top: number; w: number; h: number }) {
+  const r = Math.max(box.w / bw, box.h / bh);
+  const w = bw * r;
+  const h = bh * r;
+  return { x: box.x + (box.w - w) / 2, top: box.top + (box.h - h) / 2, w, h };
 }
 
 export const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
@@ -85,7 +105,19 @@ export type FlyerModel = {
   registrationEnded: boolean;
   priceText: string | null;
   sellerInfo: string[];
+  // Inschrijvingsflyer: de deelnemende wijken in het kort met de gemeente ("Oosthoek & Hemelrijk – Beerse"), de algemene
+  // contactadressen van de wijken (alleen ingevulde; komen alleen in het beheer mee) en of er al een datum is.
+  subtitle: string;
+  contacts: { name: string; email: string }[];
+  dateKnown: boolean;
 };
+
+// "Wijkvereniging Oosthoek" → "Oosthoek", "Wijk Hemelrijk" → "Hemelrijk"; een naam zonder zo'n voorvoegsel blijft volledig.
+export const shortName = (name: string) => name.replace(/^\s*(vzw\s+)?(wijkvereniging|wijkcomit[eé]|wijk)\s+/i, "").trim() || name.trim();
+// "A", "A & B", "A, B & C".
+export const joinNames = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`);
+// Alle wijken liggen in Beerse: de adrescontrole aanvaardt alleen postcode 2340 Beerse (server/locaties.ts).
+const PLACE = "Beerse";
 
 const paragraphs = (value: string | undefined) =>
   (value ?? "")
@@ -122,6 +154,9 @@ export function buildModel(input: FlyerInput): FlyerModel {
     registrationEnded: event.registrationEnded === true,
     priceText: event.priceText,
     sellerInfo: paragraphs(event.texts.verkopersinfo),
+    subtitle: event.associations.length ? `${joinNames(event.associations.map((a) => shortName(a.name)))} – ${PLACE}` : PLACE,
+    contacts: contactLines(event.associations.map((a) => ({ name: shortName(a.name), email: a.email }))),
+    dateKnown: dateLong(event.eventDate) !== "Datum volgt",
   };
 }
 
@@ -708,103 +743,462 @@ export function drawDetail(s: Surface, model: FlyerModel, group: ModelGroup, bit
 
 // ---------- Samenstellen ----------
 
-// ---------- Inschrijvingsflyer (besluit Gert 05-12-2026) ----------
-// Tweede soort flyer uit dezelfde generator, voor wie wil verkopen: QR-code rechtstreeks naar het inschrijfformulier (de
-// permanente link REGISTRATION_QR_URL), datum en uren zodra bevestigd, de logo's van de wijken, de inschrijvingsperiode en
-// praktische informatie. Geen kaart en geen adressen. De bezoekersflyer (drawFront) verwijst alleen naar de kaart.
+// ---------- Inschrijvingsflyer (besluit Gert 05-12-2026; ontwerp naar het flyervoorbeeld van Gert van 05-12-2026) ----------
+// Tweede soort flyer uit dezelfde generator, voor wie wil verkopen, in twee vormen: A4/A3 om te drukken en een staande
+// afbeelding voor sociale media (1080 × 1350 pixels, 4:5). Inhoud, allemaal uit de instellingen: de logo's van de wijken even
+// groot, titel en wijken, datum en uren (voorlopig zolang het een ontwerp is), de sfeerfoto, een grote QR-code rechtstreeks naar
+// het inschrijfformulier (de permanente link REGISTRATION_QR_URL, een echte code uit src/qr.ts), de regels in het kort, wat er
+// na de inschrijving gebeurt en de contactgegevens. Geen kaart en geen adressen. Van het voorbeeldbeeld zijn alleen de opbouw en
+// de sfeer overgenomen, nooit de QR-code of de logo's. De bezoekersflyer (drawFront) verwijst alleen naar de kaart.
 
-const LIGHT_YELLOW: Rgb = [253, 243, 200];
+const BLUE: Rgb = [27, 94, 160];
+const GOLD: Rgb = [214, 160, 18];
+const tint = (c: Rgb, t: number): Rgb => c.map((v) => Math.round(v + (255 - v) * t)) as Rgb;
+const PALE_GREEN = tint(GREEN, 0.9);
+const PALE_BLUE = tint(BLUE, 0.9);
+const PALE_YELLOW: Rgb = [254, 245, 207];
 
-export const REGISTRATION_STEPS = [
-  `Scan de QR-code of surf naar ${REGISTRATION_URL.replace(/^https?:\/\//, "")}.`,
-  "Vul je naam, je e-mailadres en het adres waar je verkoopt in. Je wijk wordt automatisch bepaald.",
-  "Je ziet meteen een bevestiging op het scherm. Daarna keurt je wijkvereniging je deelname goed.",
-];
+export const INVITATION = "Doe mee aan onze gezellige garageverkoop en schrijf je eenvoudig online in.";
+export const AFTER_REGISTRATION = "Je krijgt een bevestigingsmail met de praktische info en de regels.";
+export const FOOTER_TEXT = "Meer info en inschrijven via de website van Wijkvereniging Oosthoek.";
+// Sociale media: staand 4:5, getekend op 540 × 675 punten en bewaard op 2 pixels per punt (1080 × 1350).
+export const SOCIAL: PageSize = { width: 540, height: 675 };
+export const SOCIAL_PX_PER_PT = 2;
+// De sfeerfoto (public/assets, online onder /sinterklaas/ zoals het logo).
+const PHOTO = "/sinterklaas/assets/oosthoek-garageverkoop.webp";
+const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-export function drawRegistration(s: Surface, model: FlyerModel, logos: Logo[], size: PageSize) {
-  const k = size.width / 595;
-  const W = size.width;
-  const m = 40 * k;
-  s.rect(0, 0, W, size.height, { fill: WHITE });
-  draftBackground(s, model, size);
-  // Kop: logo's van de wijken en de titel.
-  const headH = 166 * k;
-  s.rect(0, 0, W, headH, { fill: GREEN });
-  s.rect(0, headH, W, 5 * k, { fill: YELLOW });
-  const lw = 96 * k;
-  const lh = 70 * k;
-  const gap = 14 * k;
-  let lx = (W - (logos.length * lw + Math.max(0, logos.length - 1) * gap)) / 2;
-  for (const logo of logos) {
-    logoBox(s, logo, lx, 22 * k, lw, lh, k);
-    lx += lw + gap;
-  }
-  const titleLines = wrap(model.title, 24 * k, W - 2 * m, true).slice(0, 2);
-  titleLines.forEach((line, i) => s.text(W / 2, (titleLines.length > 1 ? 122 : 132) * k + i * 26 * k, 24 * k, line, { bold: true, color: WHITE, align: "center" }));
-
-  let y = headH + 40 * k;
-  s.text(W / 2, y, 22 * k, "Schrijf je in als verkoper", { bold: true, color: GREEN, align: "center" });
-  y += 28 * k;
-  const when = [model.dateLine, model.hoursLine].filter(Boolean).join(" · ");
-  s.text(W / 2, y, 14 * k, fit(when, 14 * k, W - 2 * m, true), { bold: true, color: NAVY, align: "center" });
-  // Inschrijvingsperiode.
-  y += 18 * k;
-  const boxH = 50 * k;
-  s.rect(m, y, W - 2 * m, boxH, { fill: LIGHT_YELLOW });
-  s.text(W / 2, y + 15 * k, 8 * k, "INSCHRIJVEN", { bold: true, color: GREEN, align: "center" });
-  const period = model.periodLine ? `Inschrijven kan ${model.periodLine}.` : "De inschrijvingsperiode wordt nog bekendgemaakt.";
-  wrap(period, 10.5 * k, W - 2 * m - 20 * k, true)
-    .slice(0, 2)
-    .forEach((line, i) => s.text(W / 2, y + 30 * k + i * 13 * k, 10.5 * k, line, { bold: true, color: NAVY, align: "center" }));
-  // QR-code naar het formulier.
-  y += boxH + 16 * k;
-  const qr = 196 * k;
-  drawQr(s, (W - qr) / 2, y, qr, REGISTRATION_QR_URL);
-  y += qr + 20 * k;
-  s.text(W / 2, y, 13 * k, "Scan de code en schrijf je in", { bold: true, color: NAVY, align: "center" });
-  y += 15 * k;
-  s.text(W / 2, y, 9 * k, REGISTRATION_URL.replace(/^https?:\/\//, ""), { color: MUTED, align: "center" });
-  // Zo werkt het.
-  y += 30 * k;
-  const bottom = size.height - 52 * k;
-  s.text(m, y, 8.5 * k, "ZO WERKT HET", { bold: true, color: GREEN });
-  y += 15 * k;
-  REGISTRATION_STEPS.forEach((step, i) => {
-    s.text(m, y, 9.5 * k, `${i + 1}.`, { bold: true, color: GREEN });
-    y = paragraph(s, m + 16 * k, y, W - 2 * m - 16 * k, 9.5 * k, step, 12.5 * k, 2) + 3 * k;
-  });
-  // Praktisch: info voor verkopers (anders de praktische info), prijs en contact.
-  const info = [...(model.sellerInfo.length ? model.sellerInfo : model.practical), ...(model.priceText ? [`Deelname: ${model.priceText}`] : [])];
-  if (info.length && y < bottom - 30 * k) {
-    y += 12 * k;
-    s.text(m, y, 8.5 * k, "PRAKTISCH", { bold: true, color: GREEN });
-    y += 15 * k;
-    for (const text of info) {
-      if (y > bottom - 14 * k) break;
-      y = paragraph(s, m, y, W - 2 * m, 9 * k, text, 11.5 * k, Math.max(1, Math.floor((bottom - y) / (11.5 * k)))) + 4 * k;
-    }
-  }
-  if (model.contact && y < bottom - 4 * k) paragraph(s, m, y + 2 * k, W - 2 * m, 8 * k, model.contact, 10 * k, 2, { color: MUTED });
-  // Voettekst zonder kaartvermelding of versie van de adressen (er staan geen adressen op).
-  draftBands(s, model, size);
-  const fy = size.height - 30 * k;
-  s.line(28 * k, fy, W - 28 * k, fy, LINE, 0.8);
-  s.text(28 * k, fy + 14 * k, 6.8 * k, `${model.draft ? "ONTWERP · " : ""}Inschrijvingsflyer · gemaakt ${model.generated}`, { color: MUTED });
+// Grootste lettergrootte tussen min en max waarbij de tekst in `width` past.
+function fitSize(text: string, max: number, min: number, width: number, bold = false) {
+  const w = textWidth(text, 1, bold);
+  return Math.max(min, Math.min(max, w > 0 ? width / w : max));
 }
 
-export type RegistrationDownload = "inschrijving-a4" | "inschrijving-a3" | "inschrijving-png";
+// Afbreken over hooguit `max` regels die ongeveer even lang zijn (geen los woord op de laatste regel).
+export function balancedWrap(text: string, size: number, width: number, bold = false, max = 2) {
+  const lines = wrap(text, size, width, bold);
+  if (lines.length < 2 || lines.length > max) return lines.slice(0, max);
+  let w = textWidth(text, size, bold) / lines.length;
+  while (w < width && wrap(text, size, w, bold).length > lines.length) w += 2;
+  return wrap(text, size, Math.min(w, width), bold);
+}
 
-// Een inschrijvingsflyer heeft geen zin meer als het inschrijven voorbij is; een ontwerp alleen als A4-ontwerp-pdf.
+// Korte lijntjes als zonnestralen rond (cx, cy), tussen straal r1 en r2, onder de gegeven hoeken (graden, 0 = rechts, 90 = onder).
+function rays(s: Surface, cx: number, cy: number, r1: number, r2: number, degrees: number[], color: Rgb, width: number) {
+  for (const d of degrees) {
+    const a = (d * Math.PI) / 180;
+    s.line(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, cx + Math.cos(a) * r2, cy + Math.sin(a) * r2, color, width);
+  }
+}
+
+// Speelse bogen in de hoeken: grote cirkels grotendeels buiten de pagina, een gekleurde telkens deels weer bedekt door een witte
+// (een sikkel). Eerst getekend; de inhoud komt erbovenop.
+function cornerArcs(s: Surface, W: number, k: number) {
+  const w = W / k;
+  const disc = (cx: number, cy: number, r: number, color: Rgb) => s.circle(cx * k, cy * k, r * k, color);
+  // Linksboven: een gele sikkel rond een groene hoek.
+  disc(-30, -30, 150, YELLOW);
+  disc(-130, -130, 275, WHITE);
+  disc(-22, -22, 92, GREEN);
+  // Rechtsboven: een blauwe sikkel met een gele binnenin.
+  disc(w + 30, -30, 150, BLUE);
+  disc(w + 130, -130, 275, WHITE);
+  disc(w + 24, -24, 96, YELLOW);
+  disc(w + 95, -95, 190, WHITE);
+}
+
+// Blauwe voetband met een golvende bovenrand en een gele sikkel erboven, de verwijzing naar de website en huisjes.
+function footerBand(s: Surface, W: number, H: number, k: number, band: number, size: number, generated: string | null) {
+  const w = W / k;
+  const h = H / k;
+  const disc = (cx: number, cy: number, r: number, color: Rgb) => s.circle(cx * k, cy * k, r * k, color);
+  disc(w * 0.62, h + 1150, 1150 + band + 28, YELLOW);
+  disc(w * 0.3, h + 1200, 1200 + band + 16, BLUE);
+  s.rect(0, H - band * k, W, band * k, { fill: BLUE });
+  // Huisjes (lijntekening) rechts.
+  const hx = W - 112 * k;
+  const ground = H - band * k + 40 * k;
+  const house = (x: number, bw: number, bh: number) => {
+    s.rect(x, ground - bh, bw, bh, { stroke: WHITE, lineWidth: 1.3 * k });
+    s.line(x - 3 * k, ground - bh, x + bw / 2, ground - bh - bw * 0.48, WHITE, 1.3 * k);
+    s.line(x + bw / 2, ground - bh - bw * 0.48, x + bw + 3 * k, ground - bh, WHITE, 1.3 * k);
+    s.rect(x + bw * 0.38, ground - bh * 0.55, bw * 0.24, bh * 0.55, { stroke: WHITE, lineWidth: 1.1 * k });
+  };
+  house(hx + 14 * k, 26 * k, 17 * k);
+  house(hx + 50 * k, 32 * k, 21 * k);
+  s.line(hx, ground, hx + 96 * k, ground, WHITE, 1.3 * k);
+  for (const tx of [hx + 4 * k, hx + 91 * k]) {
+    s.line(tx, ground, tx, ground - 9 * k, WHITE, 1.3 * k);
+    s.circle(tx, ground - 13 * k, 5 * k, WHITE);
+  }
+  // Tekst links; past hij niet op één regel, dan over twee.
+  const textW = W - 150 * k;
+  const lines = balancedWrap(FOOTER_TEXT, size * k, textW, true);
+  const lh = size * 1.22 * k;
+  const urlSize = size * 0.8 * k;
+  const first = H - band * k + (band * k - (lines.length * lh + urlSize * 1.3)) / 2 + size * 0.86 * k - 3 * k;
+  lines.forEach((line, i) => s.text(24 * k, first + i * lh, size * k, fit(line, size * k, textW, true), { bold: true, color: WHITE }));
+  s.text(24 * k, first + (lines.length - 1) * lh + urlSize * 1.45, urlSize, shortUrl(WEBSITE_URL), { bold: true, color: YELLOW });
+  if (generated) s.text(W - 10 * k, H - 4 * k, 5.4 * k, `Inschrijvingsflyer · gemaakt ${generated}`, { color: tint(BLUE, 0.55), align: "right" });
+}
+
+// Logo van een wijk in een vak (contain, verhouding behouden); zonder logo de naam in de wijkkleur, mooi gezet in een vak
+// van dezelfde grootte. Zo staan de wijken altijd gelijkwaardig.
+function logoTile(s: Surface, logo: Logo, x: number, y: number, w: number, h: number, k: number) {
+  if (logo.bitmap) {
+    const { w: bw, h: bh } = bitmapSize(logo.bitmap);
+    const r = Math.min(w / bw, h / bh);
+    s.image(logo.bitmap, x + (w - bw * r) / 2, y + (h - bh * r) / 2, bw * r, bh * r);
+    return;
+  }
+  // Het naamvak is ongeveer zo breed als hoog (zoals een logo), gecentreerd in het vak.
+  const color = hexRgb(logo.color);
+  const bw = Math.min(w, h * 1.15);
+  x += (w - bw) / 2;
+  w = bw;
+  s.roundRect(x, y, w, h, 16 * k, { fill: tint(color, 0.9), stroke: color, lineWidth: 1.4 * k });
+  const short = shortName(logo.name);
+  const prefix = logo.name.trim().slice(0, Math.max(0, logo.name.trim().length - short.length)).trim().toUpperCase();
+  const words = short.toUpperCase();
+  const widest = words.split(/\s+/).reduce((a, b) => (textWidth(b, 1, true) > textWidth(a, 1, true) ? b : a), "");
+  const big = fitSize(widest, 22 * k, 9 * k, w - 16 * k, true);
+  const lines = wrap(words, big, w - 16 * k, true).slice(0, 3);
+  const small = 9.5 * k;
+  const blockH = (prefix ? small * 1.5 : 0) + lines.length * big * 1.08;
+  let ty = y + (h - blockH) / 2;
+  if (prefix) {
+    s.text(x + w / 2, ty + small, small, fit(prefix, small, w - 16 * k, true), { bold: true, color, align: "center" });
+    ty += small * 1.5;
+  }
+  lines.forEach((line, i) => s.text(x + w / 2, ty + big * 0.86 + i * big * 1.08, big, line, { bold: true, color, align: "center" }));
+}
+
+// Bovenaan de logo's naast elkaar, even groot; bij twee wijken "In samenwerking met" tussen twee dunne lijnen.
+function logoRow(s: Surface, logos: Logo[], cx: number, top: number, boxW: number, boxH: number, middle: number, size: number, k: number) {
+  const n = logos.length;
+  if (!n) return;
+  const gap = n === 2 ? middle : 24 * k;
+  let x = cx - (n * boxW + (n - 1) * gap) / 2;
+  logos.forEach((logo, i) => {
+    logoTile(s, logo, x, top, boxW, boxH, k);
+    if (i < n - 1) {
+      const mx = x + boxW + gap / 2;
+      const cy = top + boxH / 2;
+      if (n === 2) {
+        for (const lx of [mx - gap / 2 + 6 * k, mx + gap / 2 - 6 * k]) s.line(lx, cy - boxH * 0.34, lx, cy + boxH * 0.34, GREEN, 0.9 * k);
+        s.text(mx, cy - 1 * k, size, "In samenwerking", { bold: true, color: NAVY, align: "center" });
+        s.text(mx, cy + size * 1.25, size, "met", { bold: true, color: NAVY, align: "center" });
+        rays(s, mx, cy + size * 0.3, size * 2.1, size * 2.8, [-125, -90, -55], GOLD, 1.5 * k);
+        rays(s, mx, cy + size * 0.3, size * 2.2, size * 2.9, [55, 90, 125], GOLD, 1.5 * k);
+      } else s.line(mx, top + 12 * k, mx, top + boxH - 12 * k, LINE, 1 * k);
+    }
+    x += boxW + gap;
+  });
+}
+
+// Titelband (wit op blauw, afgerond) met daaronder de gele band met de wijken.
+function titleBlock(s: Surface, model: FlyerModel, cx: number, top: number, w: number, h: number, titleMax: number, subMax: number, k: number) {
+  const x = cx - w / 2;
+  rays(s, x + 8 * k, top + h / 2, h * 0.62, h * 0.9, [150, 180, 210], YELLOW, 2.2 * k);
+  rays(s, x + w - 8 * k, top + h / 2, h * 0.62, h * 0.9, [-30, 0, 30], YELLOW, 2.2 * k);
+  s.roundRect(x, top, w, h, h / 2, { fill: BLUE });
+  const title = model.title.toUpperCase();
+  const ts = fitSize(title, titleMax, titleMax * 0.5, w - h * 1.1, true);
+  s.text(cx, top + h / 2 + ts * 0.36, ts, fit(title, ts, w - h, true), { bold: true, color: WHITE, align: "center" });
+  const ss = fitSize(model.subtitle, subMax, subMax * 0.6, w - h * 1.6, true);
+  const sw = Math.min(w - h, textWidth(model.subtitle, ss, true) + ss * 2.6);
+  const sh = ss * 1.6;
+  const sy = top + h - 3 * k;
+  s.roundRect(cx - sw / 2, sy, sw, sh, sh / 2, { fill: YELLOW });
+  s.text(cx, sy + sh / 2 + ss * 0.36, ss, fit(model.subtitle, ss, sw - ss, true), { bold: true, color: NAVY, align: "center" });
+  return sy + sh;
+}
+
+// De uitnodigende zin op twee ongeveer even lange regels, met een groen streepje eronder; geeft de onderkant terug.
+function invitation(s: Surface, cx: number, baseline: number, width: number, size: number, k: number) {
+  const lines = balancedWrap(INVITATION, size, Math.min(width, textWidth(INVITATION, size, true) * 0.6), true);
+  const lh = size * 1.22;
+  lines.forEach((line, i) => s.text(cx, baseline + i * lh, size, line, { bold: true, color: NAVY, align: "center" }));
+  const under = baseline + (lines.length - 1) * lh + size * 0.5;
+  s.line(cx - 34 * k, under, cx + 34 * k, under, GREEN, 2.4 * k);
+  return under;
+}
+
+// De sfeerfoto met afgeronde hoeken (bijgesneden tot het vak); bij een ontwerp een rode stempel erop.
+function photoBlock(s: Surface, model: FlyerModel, photo: Bitmap | null, x: number, y: number, w: number, h: number, k: number) {
+  const r = 14 * k;
+  if (photo) s.photo(photo, x, y, w, h, r);
+  else {
+    s.roundRect(x, y, w, h, r, { fill: PALE_GREEN });
+    const size = fitSize(model.title, 22 * k, 10 * k, w - 30 * k, true);
+    s.text(x + w / 2, y + h / 2 + size * 0.36, size, fit(model.title, size, w - 20 * k, true), { bold: true, color: GREEN, align: "center" });
+  }
+  if (model.draft) {
+    const size = 11 * k;
+    const sw = textWidth("ONTWERP", size, true) + 18 * k;
+    s.roundRect(x + 10 * k, y + 10 * k, sw, 21 * k, 10.5 * k, { fill: RED });
+    s.text(x + 10 * k + sw / 2, y + 10 * k + 14.6 * k, size, "ONTWERP", { bold: true, color: WHITE, align: "center" });
+  }
+}
+
+function calendarIcon(s: Surface, x: number, y: number, size: number, k: number) {
+  const u = size / 26;
+  s.roundRect(x, y + 3 * u, 26 * u, 23 * u, 4 * u, { fill: WHITE, stroke: NAVY, lineWidth: 1.6 * k });
+  s.roundRect(x, y + 3 * u, 26 * u, 8 * u, 4 * u, { fill: NAVY });
+  s.rect(x, y + 7 * u, 26 * u, 4 * u, { fill: NAVY });
+  for (const rx of [x + 7.5 * u, x + 18.5 * u]) s.line(rx, y, rx, y + 7 * u, NAVY, 2.2 * u);
+  for (let row = 0; row < 2; row++)
+    for (let col = 0; col < 3; col++) s.rect(x + (5 + col * 6) * u, y + (14 + row * 5.5) * u, 3.6 * u, 3.4 * u, { fill: NAVY });
+}
+
+// Geel datumvak met kalendertje: "Voorlopige datum: …" en "De datum kan nog aangepast worden." zolang het een ontwerp is,
+// anders gewoon de datum; de uren alleen als ze ingesteld zijn (niets verzonnen).
+function dateBox(s: Surface, model: FlyerModel, x: number, y: number, w: number, h: number, sizes: { date: number; hours: number; note: number }, k: number) {
+  s.roundRect(x, y, w, h, 12 * k, { fill: PALE_YELLOW, stroke: YELLOW, lineWidth: 1.4 * k });
+  const icon = Math.min(30 * k, h * 0.42);
+  calendarIcon(s, x + 14 * k, y + (h - icon) / 2, icon, k);
+  const tx = x + 14 * k + icon + 12 * k;
+  const tw = x + w - 10 * k - tx;
+  const day = model.dateKnown ? model.dateLine : "Datum volgt";
+  const head = model.dateKnown && model.draft ? `Voorlopige datum: ${day}` : day.charAt(0).toUpperCase() + day.slice(1);
+  const lines: { text: string; size: number; bold: boolean; color: Rgb }[] = [];
+  const ds = fitSize(head, sizes.date, sizes.date * 0.7, tw, true);
+  lines.push({ text: fit(head, ds, tw, true), size: ds, bold: true, color: NAVY });
+  if (model.hoursLine) lines.push({ text: fit(model.hoursLine, sizes.hours, tw, true), size: sizes.hours, bold: true, color: BLUE });
+  if (model.dateKnown && model.draft) lines.push({ text: fit("De datum kan nog aangepast worden.", sizes.note, tw), size: sizes.note, bold: false, color: MUTED });
+  const gap = 5 * k;
+  const total = lines.reduce((sum, l) => sum + l.size, 0) + gap * (lines.length - 1);
+  let ty = y + (h - total) / 2;
+  for (const l of lines) {
+    ty += l.size;
+    s.text(tx, ty - l.size * 0.14, l.size, l.text, { bold: l.bold, color: l.color });
+    ty += gap;
+  }
+}
+
+// Groen omrand vak "Schrijf je in" met de grote QR-code naar het formulier en de korte link; geeft de onderkant terug.
+function qrBox(s: Surface, x: number, y: number, w: number, qr: number, sizes: { head: number; scan: number; link: number }, k: number) {
+  const r = 12 * k;
+  const hh = sizes.head * 2;
+  const link = shortUrl(REGISTRATION_URL);
+  const cut = link.indexOf("/");
+  const linkLines = fit(link, sizes.link, w - 14 * k, true) !== link && cut > 0 ? [link.slice(0, cut), link.slice(cut)] : [link];
+  const qrTop = y + hh + 2 * k;
+  const scanTop = qrTop + qr + sizes.scan * 0.6;
+  const linkTop = scanTop + sizes.scan * 1.25 * 2 + sizes.link * 0.5;
+  const bottom = linkTop + sizes.link * 1.25 * linkLines.length + 6 * k;
+  s.roundRect(x, y, w, bottom - y, r, { fill: WHITE });
+  s.roundRect(x, y, w, hh, r, { fill: GREEN });
+  s.rect(x, y + hh - r, w, r, { fill: GREEN });
+  s.roundRect(x, y, w, bottom - y, r, { stroke: GREEN, lineWidth: 2 * k });
+  s.text(x + w / 2, y + hh / 2 + sizes.head * 0.36, sizes.head, "Schrijf je in", { bold: true, color: WHITE, align: "center" });
+  const half = textWidth("Schrijf je in", sizes.head, true) / 2;
+  rays(s, x + w / 2 - half - 2 * k, y + hh / 2, 5 * k, 12 * k, [150, 180, 210], YELLOW, 1.8 * k);
+  rays(s, x + w / 2 + half + 2 * k, y + hh / 2, 5 * k, 12 * k, [-30, 0, 30], YELLOW, 1.8 * k);
+  drawQr(s, x + (w - qr) / 2, qrTop, qr, REGISTRATION_QR_URL);
+  ["Scan deze QR-code", "om je in te schrijven."].forEach((line, i) =>
+    s.text(x + w / 2, scanTop + sizes.scan + i * sizes.scan * 1.25, sizes.scan, line, { bold: true, color: NAVY, align: "center" }),
+  );
+  linkLines.forEach((line, i) =>
+    s.text(x + w / 2, linkTop + sizes.link + i * sizes.link * 1.25, sizes.link, fit(line, sizes.link, w - 10 * k, true), { bold: true, color: BLUE, align: "center" }),
+  );
+  return bottom;
+}
+
+type Icon = "check" | "mail" | "question";
+function headerIcon(s: Surface, icon: Icon, cx: number, cy: number, color: Rgb, k: number) {
+  s.circle(cx, cy, 9 * k, WHITE);
+  if (icon === "check") {
+    s.line(cx - 4.4 * k, cy + 0.2 * k, cx - 1.2 * k, cy + 3.6 * k, color, 2 * k);
+    s.line(cx - 1.2 * k, cy + 3.6 * k, cx + 4.6 * k, cy - 3.8 * k, color, 2 * k);
+  } else if (icon === "mail") {
+    s.rect(cx - 5.4 * k, cy - 3.8 * k, 10.8 * k, 7.6 * k, { stroke: color, lineWidth: 1.2 * k });
+    s.line(cx - 5.4 * k, cy - 3.8 * k, cx, cy + 0.8 * k, color, 1.2 * k);
+    s.line(cx, cy + 0.8 * k, cx + 5.4 * k, cy - 3.8 * k, color, 1.2 * k);
+  } else s.text(cx, cy + 4.2 * k, 12 * k, "?", { bold: true, color, align: "center" });
+}
+
+// Vak met gekleurde kop (icoon en titel) en lichte inhoud; geeft de bovenkant van de inhoud terug.
+function infoBox(s: Surface, x: number, y: number, w: number, h: number, color: Rgb, pale: Rgb, title: string, icon: Icon, titleColor: Rgb, k: number) {
+  const r = 10 * k;
+  const hh = 26 * k;
+  s.roundRect(x, y, w, h, r, { fill: pale });
+  s.roundRect(x, y, w, hh, r, { fill: color });
+  s.rect(x, y + hh - r, w, r, { fill: color });
+  s.roundRect(x, y, w, h, r, { stroke: color, lineWidth: 1.2 * k });
+  headerIcon(s, icon, x + 18 * k, y + hh / 2, titleColor === WHITE ? color : NAVY, k);
+  s.text(x + 34 * k, y + hh / 2 + 4.5 * k, 12.5 * k, fit(title, 12.5 * k, w - 44 * k, true), { bold: true, color: titleColor });
+  return y + hh;
+}
+
+// Opsomming met bolletjes; kort de laatste regel in als het vak vol is. Geeft de basislijn na de laatste regel terug.
+function bullets(s: Surface, items: string[], x: number, first: number, width: number, bottom: number, size: number, lh: number, dot: Rgb, k: number) {
+  let y = first;
+  const indent = 12 * k;
+  for (const item of items) {
+    const room = Math.floor((bottom - y) / lh) + 1;
+    if (room < 1) break;
+    const lines = wrap(item, size, width - indent);
+    const shown = lines.slice(0, room);
+    if (lines.length > room) shown[room - 1] = fit(`${shown[room - 1]} …`, size, width - indent);
+    s.circle(x + 3.2 * k, y - size * 0.32, 2.6 * k, dot);
+    shown.forEach((line, i) => s.text(x + indent, y + i * lh, size, line, { color: NAVY }));
+    y += shown.length * lh + 3.6 * k;
+    if (lines.length > room) break;
+  }
+  return y;
+}
+
+// Grootste lettergrootte (tussen min en max) waarbij alle punten tussen top en bottom passen (eerste basislijn = top + grootte).
+function bulletSize(items: string[], width: number, top: number, bottom: number, max: number, min: number, k: number) {
+  for (let size = max; size > min; size -= 0.2 * k) {
+    const lines = items.reduce((n, item) => n + wrap(item, size, width - 12 * k).length, 0);
+    if (top + size + (lines - 1) * size * 1.26 + (items.length - 1) * 3.6 * k <= bottom) return size;
+  }
+  return min;
+}
+
+// "Label: waarde" met een vet label; past het niet, dan iets kleiner en desnoods ingekort.
+function labelLine(s: Surface, x: number, y: number, width: number, size: number, label: string, value: string) {
+  const total = textWidth(`${label} `, 1, true) + textWidth(value, 1);
+  const sz = total * size > width ? Math.max(size * 0.82, width / total) : size;
+  s.text(x, y, sz, fit(label, sz, width, true), { bold: true, color: NAVY });
+  const lw = textWidth(`${label} `, sz, true);
+  if (lw < width) s.text(x + lw, y, sz, fit(value, sz, width - lw), { color: NAVY });
+}
+
+// Rode ontwerpbanden bovenaan en onderaan (vermelding + "niet drukken of verspreiden"), na de inhoud getekend.
+function draftStrips(s: Surface, model: FlyerModel, W: number, H: number, h: number, size: number) {
+  if (!model.draft) return;
+  for (const top of [0, H - h]) {
+    s.rect(0, top, W, h, { fill: RED });
+    s.text(W / 2, top + h / 2 + size * 0.36, size, fit(`${DRAFT_TEXT} · niet drukken of verspreiden`, size, W - 20, true), { bold: true, color: WHITE, align: "center" });
+  }
+}
+
+// A4 (en A3, alles schaalt mee): de opbouw van het flyervoorbeeld.
+export function drawRegistration(s: Surface, model: FlyerModel, logos: Logo[], size: PageSize, photo: Bitmap | null = null) {
+  const k = size.width / 595;
+  const W = size.width;
+  const H = size.height;
+  const m = 22 * k;
+  s.rect(0, 0, W, H, { fill: WHITE });
+  cornerArcs(s, W, k);
+  footerBand(s, W, H, k, 60, 12.5, model.generated);
+  logoRow(s, logos, W / 2, 25 * k, 132 * k, 98 * k, 120 * k, 10.5 * k, k);
+  titleBlock(s, model, W / 2, 133 * k, 480 * k, 46 * k, 31 * k, 17 * k, k);
+  const under = invitation(s, W / 2, 225 * k, 470 * k, 15.5 * k, k);
+  // De inschrijvingsperiode (of dat ze nog volgt).
+  const period = model.periodLine ? `Inschrijven kan ${model.periodLine}.` : "De inschrijvingsperiode wordt nog bekendgemaakt.";
+  s.text(W / 2, under + 15.5 * k, 9.5 * k, fit(period, 9.5 * k, W - 2 * m), { color: MUTED, align: "center" });
+
+  // Midden: links de foto met het datumvak, rechts het vak met de QR-code (± 69 mm, de code zelf ± 55 mm).
+  const top = under + 26 * k;
+  const qrW = 212 * k;
+  const qrX = W - m - qrW;
+  const colW = qrX - 12 * k - m;
+  const bottom = qrBox(s, qrX, top, qrW, 196 * k, { head: 17 * k, scan: 10.5 * k, link: 8.5 * k }, k);
+  const dateH = 80 * k;
+  photoBlock(s, model, photo, m, top, colW, bottom - top - dateH - 10 * k, k);
+  dateBox(s, model, m, bottom - dateH, colW, dateH, { date: 13.5 * k, hours: 11 * k, note: 9 * k }, k);
+
+  // Onderaan: regels (links), na je inschrijving en vragen (rechts).
+  const boxTop = bottom + 12 * k;
+  const boxBottom = H - 92 * k;
+  const leftW = 276 * k;
+  const rx = m + leftW + 12 * k;
+  const rw = W - m - rx;
+  const rulesBody = infoBox(s, m, boxTop, leftW, boxBottom - boxTop, GREEN, PALE_GREEN, "Regels in het kort", "check", WHITE, k);
+  const rules = [...(model.sellerInfo.length ? model.sellerInfo : FLYER_RULES), ...(model.priceText ? [`Deelname: ${model.priceText}.`] : [])];
+  const rulesTop = rulesBody + 9 * k;
+  const rs = bulletSize(rules, leftW - 24 * k, rulesTop, boxBottom - 11 * k, 10.4 * k, 7.6 * k, k);
+  bullets(s, rules, m + 12 * k, rulesTop + rs, leftW - 24 * k, boxBottom - 11 * k, rs, rs * 1.26, GREEN, k);
+
+  const afterH = 60 * k;
+  const afterBody = infoBox(s, rx, boxTop, rw, afterH, BLUE, PALE_BLUE, "Na je inschrijving", "mail", WHITE, k);
+  balancedWrap(AFTER_REGISTRATION, 9.6 * k, rw - 24 * k).forEach((line, i) => s.text(rx + 12 * k, afterBody + 15.5 * k + i * 12.2 * k, 9.6 * k, line, { color: NAVY }));
+
+  const qTop = boxTop + afterH + 8 * k;
+  const qBody = infoBox(s, rx, qTop, rw, boxBottom - qTop, YELLOW, PALE_YELLOW, "Vragen?", "question", NAVY, k);
+  questions(s, model, rx + 12 * k, qBody + 8 * k, rw - 24 * k, boxBottom - 10 * k, 10 * k, k);
+
+  draftStrips(s, model, W, H, 16 * k, 8.6 * k);
+}
+
+// Contact: de e-mailadressen van de wijken (alleen ingevulde; anders de contacttekst uit Instellingen) en de vaste
+// telefoonnummers. Met minder plaats wordt de tekst kleiner en staan de regels dichter op elkaar.
+function questions(s: Surface, model: FlyerModel, x: number, top: number, width: number, bottom: number, max: number, k: number) {
+  const pairs = [...model.contacts.map((c) => ({ label: `${c.name}:`, value: c.email })), ...GARAGE_PHONES.map((p) => ({ label: `${p.label}:`, value: p.number }))];
+  const noteOf = (size: number) => (!model.contacts.length && model.contact ? wrap(model.contact, size, width - 12 * k).slice(0, 2) : []);
+  let sz = max;
+  while (sz > 7 * k && top + sz + (pairs.length + noteOf(sz).length - 1) * sz * 1.45 > bottom) sz -= 0.2 * k;
+  const note = noteOf(sz);
+  const lh = sz * 1.45;
+  let y = top + sz;
+  note.forEach((line, i) => {
+    if (i === 0) s.circle(x + 3.2 * k, y - sz * 0.32, 2.6 * k, GOLD);
+    s.text(x + 12 * k, y, sz, line, { color: NAVY });
+    y += lh;
+  });
+  for (const p of pairs) {
+    s.circle(x + 3.2 * k, y - sz * 0.32, 2.6 * k, GOLD);
+    labelLine(s, x + 12 * k, y, width - 12 * k, sz, p.label, p.value);
+    y += lh;
+  }
+}
+
+// Sociale media (staand 4:5): dezelfde stijl, ingekort tot logo's, titel, datum, foto, QR-code en link.
+export function drawRegistrationSocial(s: Surface, model: FlyerModel, logos: Logo[], size: PageSize = SOCIAL, photo: Bitmap | null = null) {
+  const k = size.width / 540;
+  const W = size.width;
+  const H = size.height;
+  const m = 20 * k;
+  s.rect(0, 0, W, H, { fill: WHITE });
+  cornerArcs(s, W, k);
+  footerBand(s, W, H, k, 72, 12.5, null);
+  logoRow(s, logos, W / 2, 24 * k, 118 * k, 88 * k, 110 * k, 10 * k, k);
+  titleBlock(s, model, W / 2, 122 * k, 450 * k, 42 * k, 28 * k, 15.5 * k, k);
+  const under = invitation(s, W / 2, 208 * k, 470 * k, 14 * k, k);
+  const top = under + 14 * k;
+  const qrW = 200 * k;
+  const qrX = W - m - qrW;
+  const colW = qrX - 12 * k - m;
+  const bottom = qrBox(s, qrX, top, qrW, 180 * k, { head: 16 * k, scan: 10 * k, link: 8.2 * k }, k);
+  const dateH = 74 * k;
+  photoBlock(s, model, photo, m, top, colW, bottom - top - dateH - 10 * k, k);
+  dateBox(s, model, m, bottom - dateH, colW, dateH, { date: 13 * k, hours: 10.5 * k, note: 8.6 * k }, k);
+  // Na je inschrijving, op één regel.
+  const sy = bottom + 12 * k;
+  const sh = 32 * k;
+  s.roundRect(m, sy, W - 2 * m, sh, 10 * k, { fill: PALE_BLUE, stroke: BLUE, lineWidth: 1.1 * k });
+  s.circle(m + 18 * k, sy + sh / 2, 10 * k, BLUE);
+  s.rect(m + 12.6 * k, sy + sh / 2 - 3.8 * k, 10.8 * k, 7.6 * k, { stroke: WHITE, lineWidth: 1.2 * k });
+  s.line(m + 12.6 * k, sy + sh / 2 - 3.8 * k, m + 18 * k, sy + sh / 2 + 0.8 * k, WHITE, 1.2 * k);
+  s.line(m + 18 * k, sy + sh / 2 + 0.8 * k, m + 23.4 * k, sy + sh / 2 - 3.8 * k, WHITE, 1.2 * k);
+  labelLine(s, m + 36 * k, sy + sh / 2 + 3.6 * k, W - 2 * m - 46 * k, 10 * k, "Na je inschrijving:", AFTER_REGISTRATION.charAt(0).toLowerCase() + AFTER_REGISTRATION.slice(1));
+  draftStrips(s, model, W, H, 14 * k, 8 * k);
+}
+
+export type RegistrationDownload = "inschrijving-a4" | "inschrijving-a3" | "inschrijving-png" | "inschrijving-social";
+
+// Een inschrijvingsflyer heeft geen zin meer als het inschrijven voorbij is. Een ontwerp alleen als A4-ontwerp-pdf en als
+// ontwerpbeeld voor sociale media (beide met de rode ontwerpvermelding), om voor te leggen; A3 en de drukklare PNG pas na
+// bevestiging van de datum.
 export const allowedRegistrationDownloads = (model: Pick<FlyerModel, "draft" | "registrationEnded">): RegistrationDownload[] =>
-  model.registrationEnded ? [] : model.draft ? ["inschrijving-a4"] : ["inschrijving-a4", "inschrijving-a3", "inschrijving-png"];
+  model.registrationEnded ? [] : model.draft ? ["inschrijving-a4", "inschrijving-social"] : ["inschrijving-a4", "inschrijving-a3", "inschrijving-png", "inschrijving-social"];
 
-export type RegistrationComposition = { model: FlyerModel; page: Page };
+// `page` = de flyer op papier (A4 of A3), `social` = de afbeelding voor sociale media.
+export type RegistrationComposition = { model: FlyerModel; page: Page; social: Page };
 
 export async function composeRegistration(input: FlyerInput, size: "A4" | "A3" = "A4"): Promise<RegistrationComposition> {
   const model = buildModel(input);
-  const logos = await logosOf(model);
+  const [logos, photo] = await Promise.all([logosOf(model), loadImage(PHOTO)]);
   const s = SIZES[size];
-  return { model, page: { id: "inschrijving", label: "Inschrijvingsflyer", width: s.width, height: s.height, draw: (surface) => drawRegistration(surface, model, logos, s) } };
+  return {
+    model,
+    page: { id: "inschrijving", label: "Inschrijvingsflyer", width: s.width, height: s.height, draw: (surface) => drawRegistration(surface, model, logos, s, photo) },
+    social: { id: "inschrijving-social", label: "Sociale media", width: SOCIAL.width, height: SOCIAL.height, draw: (surface) => drawRegistrationSocial(surface, model, logos, SOCIAL, photo) },
+  };
 }
 
 export type Composition = {
@@ -953,6 +1347,31 @@ export class CanvasSurface implements Surface {
   image(img: Bitmap, x: number, top: number, w: number, h: number) {
     this.ctx.drawImage(img, x * this.k, top * this.k, w * this.k, h * this.k);
   }
+  roundRect(x: number, top: number, w: number, h: number, radius: number, opts: ShapeOpts) {
+    const { ctx, k } = this;
+    ctx.beginPath();
+    ctx.roundRect(x * k, top * k, w * k, h * k, Math.max(0, Math.min(radius, w / 2, h / 2)) * k);
+    if (opts.fill) {
+      ctx.fillStyle = css(opts.fill);
+      ctx.fill();
+    }
+    if (opts.stroke) {
+      ctx.strokeStyle = css(opts.stroke);
+      ctx.lineWidth = (opts.lineWidth ?? 1) * k;
+      ctx.stroke();
+    }
+  }
+  photo(img: Bitmap, x: number, top: number, w: number, h: number, radius: number) {
+    const { ctx, k } = this;
+    const { w: bw, h: bh } = bitmapSize(img);
+    const c = coverBox(bw, bh, { x, top, w, h });
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x * k, top * k, w * k, h * k, Math.max(0, Math.min(radius, w / 2, h / 2)) * k);
+    ctx.clip();
+    ctx.drawImage(img, c.x * k, c.top * k, c.w * k, c.h * k);
+    ctx.restore();
+  }
 }
 
 export function renderPage(page: Page, pxPerPt: number): HTMLCanvasElement {
@@ -999,14 +1418,25 @@ class PdfSurface implements Surface {
   circle(cx: number, cy: number, r: number, fill: Rgb, stroke?: Rgb) {
     this.page.circle(cx, cy, r, fill, stroke);
   }
-  image(img: Bitmap, x: number, top: number, w: number, h: number) {
+  private pdfImageOf(img: Bitmap) {
     let pdfImage = this.images.get(img);
     if (!pdfImage) {
       const jpeg = jpegOf(img);
       pdfImage = this.doc.addImage(jpeg.bytes, jpeg.width, jpeg.height);
       this.images.set(img, pdfImage);
     }
-    this.page.image(pdfImage, x, top, w, h);
+    return pdfImage;
+  }
+  image(img: Bitmap, x: number, top: number, w: number, h: number) {
+    this.page.image(this.pdfImageOf(img), x, top, w, h);
+  }
+  roundRect(x: number, top: number, w: number, h: number, radius: number, opts: ShapeOpts) {
+    this.page.roundRect(x, top, w, h, radius, opts);
+  }
+  photo(img: Bitmap, x: number, top: number, w: number, h: number, radius: number) {
+    const { w: bw, h: bh } = bitmapSize(img);
+    const c = coverBox(bw, bh, { x, top, w, h });
+    this.page.imageClipped(this.pdfImageOf(img), c.x, c.top, c.w, c.h, { x, top, w, h, radius });
   }
 }
 
@@ -1023,7 +1453,7 @@ export function buildPdf(comp: Composition, kind: PdfKind): Uint8Array<ArrayBuff
 }
 
 // Inschrijvingsflyer als PDF (één pagina).
-function registrationPdf(comp: RegistrationComposition): Uint8Array<ArrayBuffer> {
+export function registrationPdf(comp: RegistrationComposition): Uint8Array<ArrayBuffer> {
   const doc = new PdfDocument(`${comp.model.title} – inschrijvingsflyer`);
   comp.page.draw(new PdfSurface(doc.addPage({ width: comp.page.width, height: comp.page.height }), doc, new Map()));
   return doc.build();
@@ -1081,8 +1511,18 @@ export async function download(input: FlyerInput, kind: Download, tiles: boolean
 export async function downloadRegistrationFlyer(input: FlyerInput, kind: RegistrationDownload): Promise<void> {
   const model = buildModel(input);
   if (!allowedRegistrationDownloads(model).includes(kind))
-    throw new Error(model.registrationEnded ? "Het inschrijven is voorbij: een inschrijvingsflyer heeft geen zin meer." : "Een ontwerp kan alleen als ontwerp-pdf (A4).");
+    throw new Error(
+      model.registrationEnded
+        ? "Het inschrijven is voorbij: een inschrijvingsflyer heeft geen zin meer."
+        : "Een ontwerp kan alleen als ontwerp-pdf (A4) of als ontwerpbeeld voor sociale media.",
+    );
   const base = `${fileBase(input.event.year)}-inschrijven${model.draft ? "-ONTWERP" : ""}`;
+  if (kind === "inschrijving-social") {
+    const comp = await composeRegistration(input, "A4");
+    const blob = await toBlob(renderPage(comp.social, SOCIAL_PX_PER_PT));
+    if (blob) save(blob, "image/png", `${base}-sociale-media.png`);
+    return;
+  }
   if (kind === "inschrijving-png") {
     const comp = await composeRegistration(input, "A4");
     const blob = await toBlob(renderPage(comp.page, 300 / 72));

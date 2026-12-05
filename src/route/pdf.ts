@@ -86,6 +86,27 @@ const pdfUnicode = (text: string) =>
 
 export type PdfImage = { name: string; jpeg: Uint8Array; width: number; height: number };
 
+// Pad van een afgeronde rechthoek in PDF-coördinaten (linksonder = x, bottom); de straal is hooguit de helft van de kleinste
+// zijde. Toegevoegd voor de inschrijvingsflyer Garageverkoop; de bestaande methoden gebruiken dit niet.
+function roundRectPath(x: number, bottom: number, w: number, h: number, radius: number) {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  const k = 0.5523 * r;
+  const right = x + w;
+  const top = bottom + h;
+  return [
+    `${n(x + r)} ${n(bottom)} m`,
+    `${n(right - r)} ${n(bottom)} l`,
+    `${n(right - r + k)} ${n(bottom)} ${n(right)} ${n(bottom + r - k)} ${n(right)} ${n(bottom + r)} c`,
+    `${n(right)} ${n(top - r)} l`,
+    `${n(right)} ${n(top - r + k)} ${n(right - r + k)} ${n(top)} ${n(right - r)} ${n(top)} c`,
+    `${n(x + r)} ${n(top)} l`,
+    `${n(x + r - k)} ${n(top)} ${n(x)} ${n(top - r + k)} ${n(x)} ${n(top - r)} c`,
+    `${n(x)} ${n(bottom + r)} l`,
+    `${n(x)} ${n(bottom + r - k)} ${n(x + r - k)} ${n(bottom)} ${n(x + r)} ${n(bottom)} c`,
+    "h",
+  ].join(" ");
+}
+
 export class PdfPage {
   readonly width: number;
   readonly height: number;
@@ -129,6 +150,20 @@ export class PdfPage {
   image(img: PdfImage, x: number, top: number, w: number, h: number) {
     this.images.add(img.name);
     this.ops.push(`q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.y(top + h))} cm /${img.name} Do Q`);
+  }
+  // Afgeronde rechthoek met vulling en/of rand (toegevoegd voor de inschrijvingsflyer Garageverkoop).
+  roundRect(x: number, top: number, w: number, h: number, radius: number, opts: { fill?: Rgb; stroke?: Rgb; lineWidth?: number }) {
+    const parts = [`${n(opts.lineWidth ?? 1)} w`];
+    if (opts.fill) parts.push(`${color(opts.fill)} rg`);
+    if (opts.stroke) parts.push(`${color(opts.stroke)} RG`);
+    parts.push(`${roundRectPath(x, this.y(top + h), w, h, radius)} ${opts.fill && opts.stroke ? "B" : opts.fill ? "f" : "S"}`);
+    this.ops.push(`q ${parts.join(" ")} Q`);
+  }
+  // Afbeelding op (x, top, w, h), afgeknipt tot een afgeronde rechthoek `clip`: een foto die zijn vak vult.
+  imageClipped(img: PdfImage, x: number, top: number, w: number, h: number, clip: { x: number; top: number; w: number; h: number; radius: number }) {
+    this.images.add(img.name);
+    const path = roundRectPath(clip.x, this.y(clip.top + clip.h), clip.w, clip.h, clip.radius);
+    this.ops.push(`q ${path} W n ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.y(top + h))} cm /${img.name} Do Q`);
   }
 }
 

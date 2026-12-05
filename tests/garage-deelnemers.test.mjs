@@ -26,10 +26,17 @@ import {
   drawFront,
   drawList,
   drawRegistration,
+  drawRegistrationSocial,
+  joinNames,
   layoutList,
   registrationQrSvg,
+  shortName,
   SIZES,
+  SOCIAL,
 } from "../src/garage/flyer/maak.ts";
+import { textWidth } from "../src/route/pdf.ts";
+import { qrDrawing } from "../src/qr.ts";
+import { FLYER_RULES, GARAGE_PHONES } from "../src/garage/teksten.ts";
 import { registrationEnded } from "../src/garage/regels.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
@@ -730,8 +737,21 @@ test("permanente links: /garageverkoop/inschrijven en /garageverkoop/qr gaan naa
 // Een tekenvlak dat alleen noteert wat er getekend wordt.
 function recorder() {
   const texts = [];
-  const surface = { text: (x, top, size, text) => texts.push(text), rect() {}, line() {}, circle() {}, image() {} };
-  return { surface, texts };
+  const items = [];
+  const rects = [];
+  const surface = {
+    text: (x, top, size, text, opts = {}) => {
+      texts.push(text);
+      items.push({ x, top, size, text, bold: opts.bold === true, align: opts.align ?? "left" });
+    },
+    rect: (x, top, w, h, opts) => rects.push({ x, top, w, h, fill: opts.fill }),
+    line() {},
+    circle() {},
+    image() {},
+    roundRect() {},
+    photo() {},
+  };
+  return { surface, texts, items, rects };
 }
 
 test("flyer: zolang de datum niet bevestigd is staat op elke pagina de ontwerpvermelding en is er geen drukklare download", () => {
@@ -789,20 +809,23 @@ test("twee soorten flyer: inschrijvingsflyer (formulier, periode, geen adressen)
   };
   const model = buildModel({ event, locations: [location] });
   const texts = textsOf(model);
-  assert.ok(texts.includes("Schrijf je in als verkoper"));
-  assert.ok(texts.some((t) => t.includes("zaterdag 24 april 2027")), "datum en uren");
+  assert.ok(texts.includes("Schrijf je in"));
+  assert.ok(texts.includes("GARAGEVERKOOP 2027") && texts.includes("Oosthoek & Hemelrijk – Beerse"), "titel en de wijken in het kort");
+  assert.ok(texts.includes("Zaterdag 24 april 2027") && texts.includes("van 9.00 uur tot 16.00 uur"), "datum en uren");
+  assert.ok(!texts.some((t) => t.includes("Voorlopige datum")), "een bevestigde datum is niet voorlopig");
   assert.ok(texts.some((t) => t.includes("Inschrijven kan van maandag 1 februari 2027, 9.00 uur")), "inschrijvingsperiode in Belgische tijd");
-  assert.ok(texts.includes("wijkvereniging-oosthoek.pages.dev/garageverkoop/inschrijven"), "de permanente link staat erbij");
-  assert.ok(texts.join(" ").includes("Wijkvereniging Oosthoek") && texts.join(" ").includes("Wijk Hemelrijk"), "beide wijken (logo of naam)");
+  assert.ok(texts.join("").includes("wijkvereniging-oosthoek.pages.dev/garageverkoop/inschrijven"), "de permanente link staat erbij (desnoods over twee regels)");
+  assert.ok(texts.includes("OOSTHOEK") && texts.includes("HEMELRIJK"), "beide wijken (zonder logo: de naam in een vak)");
   assert.ok(texts.some((t) => t.includes("Je verkoopt aan je eigen huis.")) && texts.some((t) => t.includes("Deelname: gratis")));
   assert.ok(!texts.some((t) => t.includes("Zandstraat") || t.includes("O-001")), "geen adressen of nummers op de inschrijvingsflyer");
   assert.ok(!texts.some((t) => t.includes("ONTWERP")));
-  assert.deepEqual(allowedRegistrationDownloads(model), ["inschrijving-a4", "inschrijving-a3", "inschrijving-png"]);
-  // Geen periode: "volgt"; ontwerp: rode vermelding en alleen een ontwerp-pdf.
+  assert.deepEqual(allowedRegistrationDownloads(model), ["inschrijving-a4", "inschrijving-a3", "inschrijving-png", "inschrijving-social"]);
+  // Geen periode: "volgt"; ontwerp: rode vermelding, voorlopige datum en alleen een ontwerp-pdf en een ontwerpbeeld voor sociale media.
   const draft = buildModel({ event: { ...event, period: null, draft: true }, locations: [] });
   assert.ok(textsOf(draft).includes("De inschrijvingsperiode wordt nog bekendgemaakt."));
   assert.ok(textsOf(draft).some((t) => t.includes(DRAFT_TEXT)));
-  assert.deepEqual(allowedRegistrationDownloads(draft), ["inschrijving-a4"]);
+  assert.ok(textsOf(draft).includes("Voorlopige datum: zaterdag 24 april 2027") && textsOf(draft).includes("De datum kan nog aangepast worden."));
+  assert.deepEqual(allowedRegistrationDownloads(draft), ["inschrijving-a4", "inschrijving-social"]);
   // Inschrijven voorbij: geen inschrijvingsflyer meer.
   assert.deepEqual(allowedRegistrationDownloads(buildModel({ event: { ...event, registrationEnded: true }, locations: [] })), []);
   // De bezoekersflyer verwijst alleen naar de kaart, nooit naar het formulier.
@@ -811,6 +834,57 @@ test("twee soorten flyer: inschrijvingsflyer (formulier, periode, geen adressen)
   drawFront(front.surface, model, { logos: [], overview: null, details: [] }, SIZES.A4, 1, 1);
   assert.ok(!front.texts.some((t) => t.includes("garageverkoop/qr") || t.includes("garageverkoop/inschrijven") || t.includes("Schrijf je in")));
   assert.equal(momentText("2027-04-10T21:59:00.000Z"), "zaterdag 10 april 2027, 23.59 uur");
+});
+
+test("inschrijvingsflyer A4, A3 en sociale media: inhoud uit de instellingen, contact per wijk, grote QR, niets afgekapt of buiten de pagina", () => {
+  const associations = [
+    { id: "oosthoek", name: "Wijkvereniging Oosthoek", color: "#24583d", logo: null, email: "fictief@oosthoek.test" },
+    { id: "hemelrijk", name: "Wijk Hemelrijk", color: null, logo: null, email: null },
+  ];
+  const event = { year: 2027, title: "Garageverkoop 2027", eventDate: "2027-04-24", startTime: "09:00", endTime: "16:00", texts: {}, priceText: null, associations, draft: true, period: null };
+  const model = buildModel({ event, locations: [] });
+  assert.equal(model.subtitle, "Oosthoek & Hemelrijk – Beerse");
+  assert.deepEqual(model.contacts, [{ name: "Oosthoek", email: "fictief@oosthoek.test" }], "alleen wijken met een ingevuld adres");
+  assert.deepEqual([shortName("Wijkvereniging Oosthoek"), shortName("Wijk Hemelrijk"), shortName("De Kern")], ["Oosthoek", "Hemelrijk", "De Kern"]);
+  assert.equal(joinNames(["A", "B", "C"]), "A, B & C");
+  const logos = model.groups.map((g) => ({ name: g.association.name, color: g.color, bitmap: null }));
+  const qrModules = qrDrawing(REGISTRATION_QR_URL).size;
+  const draws = [
+    ["A4", SIZES.A4, (s) => drawRegistration(s, model, logos, SIZES.A4)],
+    ["A3", SIZES.A3, (s) => drawRegistration(s, model, logos, SIZES.A3)],
+    ["sociaal", SOCIAL, (s) => drawRegistrationSocial(s, model, logos, SOCIAL)],
+  ];
+  for (const [name, size, draw] of draws) {
+    const r = recorder();
+    draw(r.surface);
+    const all = r.texts.join("\n");
+    assert.ok(!r.texts.some((t) => t.endsWith("…")), `${name}: niets afgekapt: ${r.texts.filter((t) => t.endsWith("…")).join(" | ")}`);
+    for (const t of r.items) {
+      const w = textWidth(t.text, t.size, t.bold);
+      const left = t.align === "center" ? t.x - w / 2 : t.align === "right" ? t.x - w : t.x;
+      assert.ok(left >= 0 && left + w <= size.width + 0.01 && t.top <= size.height, `${name}: binnen de pagina: ${t.text}`);
+    }
+    assert.ok(r.texts.includes("GARAGEVERKOOP 2027") && r.texts.includes("Oosthoek & Hemelrijk – Beerse"), `${name}: titel en wijken`);
+    assert.ok(r.texts.includes("Voorlopige datum: zaterdag 24 april 2027") && r.texts.includes("van 9.00 uur tot 16.00 uur"), `${name}: voorlopige datum en uren`);
+    assert.ok(all.includes(DRAFT_TEXT), `${name}: ontwerpvermelding`);
+    assert.ok(r.texts.join("").includes("wijkvereniging-oosthoek.pages.dev/garageverkoop/inschrijven"), `${name}: de korte link`);
+    // De QR-code: een wit vierkant met de stille zone; op papier is de code zelf minstens ± 55 mm.
+    const qr = Math.max(...r.rects.filter((q) => q.w === q.h && q.fill && q.fill.every((c) => c === 255)).map((q) => q.w));
+    if (name !== "sociaal") assert.ok(((qr * (qrModules - 8)) / qrModules / 72) * 25.4 * (595 / size.width) >= 55, `${name}: QR-code groot genoeg (${qr} pt)`);
+    else assert.ok(qr >= 170, "sociaal: QR-code groot");
+    if (name === "sociaal") continue;
+    assert.ok(all.includes("Regels in het kort") && all.includes("Na je inschrijving") && all.includes("Vragen?"));
+    assert.ok(r.texts.includes("Oosthoek:") && r.texts.includes("fictief@oosthoek.test") && !r.texts.includes("Hemelrijk:"), `${name}: alleen ingevulde e-mailadressen`);
+    for (const p of GARAGE_PHONES) assert.ok(r.texts.includes(`${p.label}:`) && r.texts.includes(p.number), `${name}: ${p.label}`);
+    assert.ok(r.texts.join(" ").includes(FLYER_RULES[0]), `${name}: zonder eigen info voor verkopers de korte regels`);
+  }
+  // Zonder datum en uren: niets verzonnen; bevestigd: geen ontwerpmerk.
+  const bare = buildModel({ event: { ...event, eventDate: null, startTime: null, endTime: null, draft: false }, locations: [] });
+  for (const draw of [(s) => drawRegistration(s, bare, logos, SIZES.A4), (s) => drawRegistrationSocial(s, bare, logos, SOCIAL)]) {
+    const r = recorder();
+    draw(r.surface);
+    assert.ok(r.texts.includes("Datum volgt") && !r.texts.some((t) => /Voorlopige|uur\b|ONTWERP/.test(t)), r.texts.join(" | "));
+  }
 });
 
 test("bezoekersflyer, voorkant met twee wijken: datum, uren en het webadres onder de QR staan er volledig (niets afgekapt)", () => {

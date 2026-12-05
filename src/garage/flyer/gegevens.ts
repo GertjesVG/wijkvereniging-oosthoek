@@ -10,7 +10,9 @@ import type { GarageTexts, PublicGarage, PublicMapLocation } from "../api.ts";
 // De enige velden van een openbare locatie (zelfde lijst als PublicMapLocation in src/garage/api.ts).
 export const LOCATION_KEYS = ["association", "box", "categories", "color", "label", "lat", "lon", "number", "street"] as const;
 
-export type FlyerAssociation = { id: string; name: string; color: string | null; logo: string | null };
+// `email`: het algemene contactadres van de wijk (associations.contact_email), alleen in het beheer: FlyerGenerator haalt het
+// uit de wijkenlijst voor het vak "Vragen?" van de inschrijvingsflyer. De openbare dataset stuurt het niet mee.
+export type FlyerAssociation = { id: string; name: string; color: string | null; logo: string | null; email?: string | null };
 
 // Wat van het evenement openbaar is (zelfde velden als GET /api/garageverkoop).
 export type FlyerEvent = {

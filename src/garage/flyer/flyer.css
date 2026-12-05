@@ -107,6 +107,28 @@
   background: #eef0ea;
   overflow: auto;
 }
+/* Inschrijvingsflyer: A4 en het beeld voor sociale media naast elkaar (op een smal scherm onder elkaar). */
+.flyer-previews {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 12px;
+  max-width: 1000px;
+  align-items: start;
+}
+.flyer-previews .flyer-preview {
+  max-width: none;
+}
+.flyer-preview figcaption {
+  margin: 0 0 8px;
+  color: var(--flyer-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .flyer-previews {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .flyer-canvas canvas {
   display: block;
   width: 100%;
