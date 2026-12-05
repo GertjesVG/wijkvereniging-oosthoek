@@ -471,11 +471,13 @@ export default function GarageKaart({ ctx, preview = false }: { ctx: GarageConte
 
   // Aantallen per wijk en per straat, van wat nu getoond wordt.
   const perWijk = useMemo(() => {
-    const rows = new Map<string, { name: string; locations: number; participants: number }>();
+    // own = een wijk waarvan je de inschrijvingen ziet; van een gedeelde wijk ken je alleen de locaties (aantal: "–").
+    const rows = new Map<string, { name: string; locations: number; participants: number; own: boolean }>();
     for (const i of visible) {
-      const row = rows.get(i.associationName) ?? { name: i.associationName, locations: 0, participants: 0 };
+      const row = rows.get(i.associationName) ?? { name: i.associationName, locations: 0, participants: 0, own: false };
       row.locations++;
       row.participants += i.location?.approved ?? 0;
+      row.own ||= i.location !== null || i.registration !== null;
       rows.set(i.associationName, row);
     }
     return [...rows.values()];
@@ -732,7 +734,7 @@ export default function GarageKaart({ ctx, preview = false }: { ctx: GarageConte
                   <tr key={r.name}>
                     <th scope="row">{r.name}</th>
                     <td>{r.locations}</td>
-                    <td>{personal || r.participants ? r.participants : "–"}</td>
+                    <td>{r.own ? r.participants : "–"}</td>
                   </tr>
                 ))}
               </tbody>

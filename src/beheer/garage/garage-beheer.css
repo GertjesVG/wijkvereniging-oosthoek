@@ -142,6 +142,28 @@
   gap: 4px 18px;
   align-self: center;
 }
+/* Communicatie: leesbare keuzelijsten en de statussen naast elkaar op een eigen regel (de algemene .inline-form maakt
+   elk veld 130px breed, wat de sjabloonnaam en de wijknaam afkapte). */
+.gv-new-mail .field {
+  width: auto;
+  min-width: min(220px, 100%);
+}
+.inline-form .gv-status-checks {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gv-status-checks legend {
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
 .gv-form .field small,
 .field small.muted {
   font-size: 0.78rem;

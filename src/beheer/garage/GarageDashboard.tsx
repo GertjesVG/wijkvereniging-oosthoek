@@ -14,16 +14,18 @@ import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, WijkDot, eve
 
 // Wat er hierna van vanzelf of door een beheerder moet gebeuren, uit de instellingen van het jaar.
 function nextAction(event: GarageEvent, now = new Date().toISOString()): string {
-  const steps: { at: string; text: string }[] = [];
+  // label = hoe het moment getoond wordt als het geen uur heeft (bv. de garageverkoop zonder beginuur: alleen de datum).
+  const steps: { at: string; text: string; label?: string }[] = [];
   if (event.status === "gepland") {
     if (event.period) {
       steps.push({ at: event.period.opensAt, text: "Inschrijven opent" }, { at: event.period.closesAt, text: "Inschrijven sluit" });
     }
     if (event.mapPublishAt && !event.mapPublishedAt) steps.push({ at: event.mapPublishAt, text: "De verkoopkaart wordt openbaar" });
   }
-  if (event.eventDate) steps.push({ at: `${event.eventDate}T${event.startTime ?? "00:00"}`, text: "De Garageverkoop zelf" });
+  if (event.eventDate)
+    steps.push({ at: `${event.eventDate}T${event.startTime ?? "00:00"}`, text: "De Garageverkoop zelf", label: event.startTime ? undefined : eventDateText(event) });
   const next = steps.filter((s) => s.at > now).sort((a, b) => a.at.localeCompare(b.at))[0];
-  if (next) return `${next.text}: ${formatDateTime(next.at)}`;
+  if (next) return `${next.text}: ${next.label ?? formatDateTime(next.at)}`;
   if (event.status === "concept") return "Voorbereiden; zodra de datum bevestigd is, zet je het jaar op Gepland bij Instellingen.";
   return "Geen geplande actie meer.";
 }

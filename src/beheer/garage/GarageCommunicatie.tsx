@@ -35,7 +35,7 @@ function scopeText(n: NewsletterSummary) {
 
 function StatusChecks({ value, onChange, disabled }: { value: GarageStatus[]; onChange: (v: GarageStatus[]) => void; disabled?: boolean }) {
   return (
-    <fieldset className="field">
+    <fieldset className="field gv-status-checks">
       <legend>Inschrijvingen met status</legend>
       {GARAGE_RECIPIENT_STATUSES.map((s) => (
         <label key={s} className="check">
@@ -92,7 +92,7 @@ function ScopePanel({ id, options, onSaved }: { id: number; options: GarageCommO
     <section className="panel" aria-labelledby="garage-scope">
       <h3 id="garage-scope">Ontvangers</h3>
       <p className="muted small">Kies voor welke wijk en welke inschrijvingen deze mail is. Kan alleen zolang de mail niet gepland of verstuurd is.</p>
-      <div className="inline-form">
+      <div className="inline-form gv-new-mail">
         <label className="field">
           <span>Voor</span>
           <select value={target} disabled={!editable} onChange={(e) => setTarget(e.target.value)}>
@@ -269,7 +269,7 @@ function Overview({ eventId, mode }: { eventId: string; mode: "overzicht" | "edi
               ))}
             </ul>
           )}
-          <div className="inline-form new-mail">
+          <div className="inline-form new-mail gv-new-mail">
             <label className="field">
               <span>Nieuwe mail: sjabloon</span>
               <select value={template} onChange={(e) => setTemplate(e.target.value as GarageTemplate)}>
@@ -406,7 +406,7 @@ function Participant({ eventId, registrationId }: { eventId: string; registratio
             </>
           )}
           {history.canContact && (
-            <div className="inline-form new-mail">
+            <div className="inline-form new-mail gv-new-mail">
               <label className="field">
                 <span>Bericht aan deze deelnemer: sjabloon</span>
                 <select value={template} onChange={(e) => setTemplate(e.target.value as GarageTemplate)}>

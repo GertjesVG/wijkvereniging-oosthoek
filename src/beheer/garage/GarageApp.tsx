@@ -109,7 +109,7 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
           )}
         </p>
         <div className="garage-pick">
-          {main && taking.length > 1 && scoped.includes(view) && (
+          {event && main && taking.length > 1 && scoped.includes(view) && (
             <div className="stats-period garage-scope" role="group" aria-label="Welke wijk tonen">
               <button type="button" className="btn btn-small" aria-pressed={scope === ""} onClick={() => setScope("")}>
                 Beide wijken
