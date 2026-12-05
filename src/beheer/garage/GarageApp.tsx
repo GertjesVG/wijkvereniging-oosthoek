@@ -12,12 +12,12 @@ import { GarageDashboard } from "./GarageDashboard";
 import { GarageHistoriek } from "./GarageHistoriek";
 import { GarageInschrijvingen } from "./GarageInschrijvingen";
 import { GarageInstellingen } from "./GarageInstellingen";
-import { GarageJaarplanning } from "./GarageJaarplanning";
-import { GarageMailverbindingen } from "./GarageMailverbindingen";
+import { GarageJaarplanning, GeenJaar } from "./GarageJaarplanning";
+import { AutoBevestiging, GarageMailverbindingen } from "./GarageMailverbindingen";
 import { GarageStraten } from "./GarageStraten";
 import { GarageVerkoopkaart } from "./GarageVerkoopkaart";
 import { GarageWijken } from "./GarageWijken";
-import { EVENT_STATUS_LABELS, NO_WIJK_COLOR, NoYear, WijkDot, eventDateText, isMainRole, type GarageContext } from "./ui";
+import { EVENT_STATUS_LABELS, NO_WIJK_COLOR, WijkDot, eventDateText, isMainRole, type GarageContext } from "./ui";
 
 // Leaflet, de flyer en de mailmodule pas laden als ze geopend worden. Communicatie gebruikt dezelfde module als
 // Vereniging › Communicatie (met dit jaar als context); de deelnemersfiche toont de berichten van één deelnemer.
@@ -85,9 +85,9 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
   // De wijken die dit jaar meedoen (zonder jaar: alle actieve wijken).
   const taking = associations.filter((a) => (event ? event.associations.some((x) => x.id === a.id && x.active) : a.active));
   const ctx: GarageContext = { me, event, events, associations, scope, colorOf, selectYear: setYear, onEvent, reloadAssociations, reloadEvents };
-  // Onderdelen die zonder jaar niets te tonen hebben.
+  // Onderdelen die zonder jaar niets te tonen hebben: daar staat dan meteen het formulier om het jaar aan te maken.
   const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "communicatie", "verzendhistoriek", "verkoopkaart", "flyer"];
-  const body = !event && needsYear.includes(view) ? <NoYear main={main} /> : screen(view, ctx, id, query);
+  const body = !event && needsYear.includes(view) ? <GeenJaar ctx={ctx} /> : screen(view, ctx, id, query);
   // De schermen van het gekozen onderdeel (bv. Instellingen: Evenement, Wijken, Straten) als tabbladen.
   const tabs = garageTabsFor(view, me.role);
   // De wijkkeuze geldt voor het overzicht, de inschrijvingen en de kaart.
@@ -173,8 +173,16 @@ function screen(view: GarageView, ctx: GarageContext, id: number | null, query: 
     case "mail":
       return <GarageMailverbindingen ctx={ctx} />;
     case "communicatie":
+      return (
+        event && (
+          <>
+            <AutoBevestiging ctx={ctx} />
+            {lazyView(<GarageCommunicatie key={`${event.id}-${view}`} eventId={event.id} mode="overzicht" />)}
+          </>
+        )
+      );
     case "verzendhistoriek":
-      return event && lazyView(<GarageCommunicatie key={`${event.id}-${view}`} eventId={event.id} mode={view === "verzendhistoriek" ? "historiek" : "overzicht"} />);
+      return event && lazyView(<GarageCommunicatie key={`${event.id}-${view}`} eventId={event.id} mode="historiek" />);
     case "inschrijvingen":
       return <GarageInschrijvingen ctx={ctx} initialStatus={query.get("status")} />;
     case "deelnemers":

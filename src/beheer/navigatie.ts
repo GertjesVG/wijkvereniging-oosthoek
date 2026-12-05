@@ -112,54 +112,49 @@ export type GarageView =
 type GarageTab = { view: GarageView; label: string; roles: AdminRole[]; hidden?: true };
 type GarageSection = { label: string; hint: string; tabs: GarageTab[] };
 
-// Garageverkoop in zeven vaste onderdelen (opdracht 04-12-2026 §4), in deze volgorde. Een onderdeel met meer dan één
-// scherm toont die als tabbladen bovenaan de pagina (garageTabsFor); het menu toont alleen de zeven onderdelen. Een rol
-// ziet een onderdeel als ze minstens één van zijn schermen mag; het menu wijst dan naar het eerste dat ze mag.
-// Communicatie staat hier voor wie alleen de garageverkoop beheert (Hemelrijk); de hoofdbeheerder vindt dezelfde mails ook
-// in Vereniging › Communicatie, naast die van de andere evenementen.
+// Garageverkoop in zes vaste onderdelen (opdracht 05-12-2026 "praktische afwerking" §2), in deze volgorde. Een onderdeel
+// met meer dan één scherm toont die als tabbladen bovenaan de pagina (garageTabsFor); het menu toont alleen de zes
+// onderdelen. Een rol ziet een onderdeel als ze minstens één van zijn schermen mag; het menu wijst dan naar het eerste dat
+// ze mag. Elk scherm staat op één plaats: de publieke kaart is een voorvertoning naast de interne kaart, de jaren en de
+// historiek staan bij Instellingen. Communicatie staat hier voor wie alleen de garageverkoop beheert (Hemelrijk); de
+// hoofdbeheerder vindt dezelfde mails ook in Vereniging › Communicatie, naast die van de andere evenementen.
 export const GARAGE_NAV: GarageSection[] = [
-  { label: "Overzicht", hint: "Tellingen, voortgang en wat aandacht vraagt", tabs: [{ view: "dashboard", label: "Overzicht", roles: EVERYONE }] },
+  { label: "Overzicht", hint: "Inschrijvingen per wijk, datum, status en wat aandacht vraagt", tabs: [{ view: "dashboard", label: "Overzicht", roles: EVERYONE }] },
   {
     label: "Inschrijvingen",
-    hint: "Zoeken, controleren, goedkeuren, toevoegen en exporteren",
+    hint: "Zoeken, filteren, toevoegen, aanpassen en exporteren",
     tabs: [
       { view: "inschrijvingen", label: "Inschrijvingen", roles: MANAGERS },
       { view: "deelnemers", label: "Deelnemersfiche", roles: MANAGERS, hidden: true },
     ],
   },
-  { label: "Deelnemers op kaart", hint: "Waar de deelnemers verkopen; locaties controleren", tabs: [{ view: "kaart", label: "Deelnemers op kaart", roles: MANAGERS }] },
+  {
+    label: "Kaart",
+    hint: "De verkooplocaties van beide wijken en de voorvertoning van de publieke kaart",
+    tabs: [
+      { view: "kaart", label: "Interne kaart", roles: MANAGERS },
+      { view: "verkoopkaart", label: "Publieke kaart (voorvertoning)", roles: EVERYONE },
+    ],
+  },
   {
     label: "Communicatie",
-    hint: "Mails aan de deelnemers en de e-mailverbinding van je wijk",
+    hint: "Bevestigingen, praktische info, herinneringen en de Gmail van je wijk",
     tabs: [
       { view: "communicatie", label: "Berichten", roles: MANAGERS },
       { view: "verzendhistoriek", label: "Verzendhistoriek", roles: MANAGERS },
-      { view: "mail", label: "E-mailverbinding", roles: MANAGERS },
+      { view: "mail", label: "Gmail-verbinding", roles: MANAGERS },
     ],
   },
-  {
-    label: "Publieke kaart en flyer",
-    hint: "Wat bezoekers zien, de flyer en de QR-code",
-    tabs: [
-      { view: "verkoopkaart", label: "Publieke kaart", roles: EVERYONE },
-      { view: "flyer", label: "Flyer en QR-code", roles: EVERYONE },
-    ],
-  },
-  {
-    label: "Jaarplanning",
-    hint: "Alle jaren, een nieuw jaar voorbereiden en vorige jaren",
-    tabs: [
-      { view: "planning", label: "Jaren", roles: MANAGERS },
-      { view: "historiek", label: "Historiek", roles: EVERYONE },
-    ],
-  },
+  { label: "Flyer en QR-code", hint: "Inschrijvings- en bezoekersflyer met hun QR-codes", tabs: [{ view: "flyer", label: "Flyer en QR-code", roles: EVERYONE }] },
   {
     label: "Instellingen",
-    hint: "Datum, uren, voorwaarden, wijken en straten",
+    hint: "Datum, inschrijven, voorwaarden, publicatie, wijken, straten en jaren",
     tabs: [
       { view: "instellingen", label: "Evenement", roles: MANAGERS },
       { view: "wijken", label: "Wijken", roles: MANAGERS },
       { view: "straten", label: "Straten", roles: MANAGERS },
+      { view: "planning", label: "Jaarplanning", roles: MANAGERS },
+      { view: "historiek", label: "Historiek", roles: EVERYONE },
     ],
   },
 ];

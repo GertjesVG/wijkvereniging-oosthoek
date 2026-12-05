@@ -1,6 +1,8 @@
-// Garageverkoop › Deelnemers op kaart (opdracht §9): de verkooplocaties per wijk, genummerd en gekleurd. Een marker slepen
-// is een handmatige correctie. Namen en contactgegevens in de ballon verschijnen alleen voor wie ze mag zien: de server
-// levert ze alleen voor de eigen wijken (of alle wijken met het extra recht). Locaties van andere wijken zijn de openbare.
+// Garageverkoop › Kaart › Interne kaart: de verkooplocaties per wijk, genummerd en gekleurd; bij het openen staan beide
+// wijken (of de gekozen wijk) in beeld, ook zonder inschrijvingen. Een marker slepen is een handmatige correctie. Namen en
+// contactgegevens in de ballon verschijnen alleen voor wie ze mag zien: de server levert ze alleen voor de eigen wijken (of
+// alle wijken met het extra recht). Van een andere wijk alleen de gedeelde locaties (zelfde regels als de openbare kaart,
+// ook al vóór die online staat), zonder namen.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -9,7 +11,7 @@ import { LocateFixed, Maximize2, Minimize2, RefreshCw, Search } from "lucide-rea
 import type { GarageLocation, GarageRegistration, GarageStatus, PublicMapLocation } from "../../garage/api";
 import { GARAGE_STATUSES } from "../../garage/regels";
 import { garage } from "../../garage/client";
-import { routeBounds } from "../../gps/routeLagen";
+import { wijkenBounds } from "../../garage/wijk";
 import { describeError } from "../client";
 import { osmTiles } from "../kaart";
 import { garageHref } from "../navigatie";
@@ -30,6 +32,8 @@ type Item = {
   lon: number | null;
   location: GarageLocation | null;
   participants: GarageRegistration[];
+  // Wat er te koop is (voorvertoning van de publieke kaart).
+  categories: string[];
   // Een inschrijving zonder locatie (nog niet goedgekeurd): staat zodra er een betrouwbare positie is op de interne kaart,
   // nooit automatisch op de openbare.
   registration: GarageRegistration | null;
@@ -40,10 +44,10 @@ const addressText = (i: Pick<Item, "street" | "number" | "box">) => `${i.street}
 const onMap = (i: Item) => i.lat !== null && i.lon !== null;
 const GEO_LABELS = { gevonden: "Locatie gevonden", handmatig: "Handmatig aangeduid", niet_gevonden: "Niet gevonden" } as const;
 
-function markerIcon(item: Item, selected: boolean) {
+function markerIcon(item: Item, selected: boolean, preview = false) {
   const el = document.createElement("span");
   const toCheck = item.registration?.status === "te_controleren";
-  el.className = `gv-marker${selected ? " is-selected" : ""}${item.location || item.registration ? "" : " is-other"}${item.registration ? " is-registration" : ""}${toCheck ? " is-check" : ""}`;
+  el.className = `gv-marker${selected ? " is-selected" : ""}${item.location || item.registration || preview ? "" : " is-other"}${item.registration ? " is-registration" : ""}${toCheck ? " is-check" : ""}`;
   el.textContent = item.label;
   if (item.color && HEX.test(item.color)) el.style.background = item.color;
   return L.divIcon({ className: "gv-marker-wrap", html: el, iconSize: [item.registration ? 62 : 54, 26], iconAnchor: [item.registration ? 31 : 27, 13], popupAnchor: [0, -14] });
@@ -89,7 +93,7 @@ function personOf(r: GarageRegistration, link: boolean) {
   return el;
 }
 
-function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
+function popupOf(item: Item, editable: boolean, again: (item: Item) => void, preview: boolean) {
   const root = document.createElement("div");
   root.className = "kid-popup";
   const add = (tag: string, text: string, className?: string) => {
@@ -112,7 +116,9 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
     const geo = item.location.geoStatus;
     if (geo === "handmatig") add("p", GEO_LABELS.handmatig, "kid-popup-status");
     if (geo === "niet_gevonden") add("p", `${GEO_LABELS.niet_gevonden}${item.location.geoDetail ? ` – ${item.location.geoDetail}` : ""}`, "kid-popup-status is-niet_gevonden");
-  } else add("p", "Openbare locatie van een andere wijk.", "kid-popup-muted");
+  } else if (preview) {
+    if (item.categories.length) add("p", `Te koop: ${item.categories.join(", ")}`, "kid-popup-count");
+  } else add("p", "Gedeelde verkooplocatie van een andere wijk (zonder namen).", "kid-popup-muted");
   for (const r of item.participants) root.append(personOf(r, item.participants.length > 1));
   const ficheId = item.registration?.id ?? (item.participants.length === 1 ? item.participants[0].id : null);
   const actions = document.createElement("div");
@@ -138,10 +144,12 @@ function popupOf(item: Item, editable: boolean, again: (item: Item) => void) {
   return root;
 }
 
-export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
+// preview = de voorvertoning van de publieke kaart: dezelfde kaart, met alleen wat bezoekers zouden zien (nummer, adres, wijk,
+// wat er te koop is), ook vóór de publicatie; geen namen, geen bewerken.
+export default function GarageKaart({ ctx, preview = false }: { ctx: GarageContext; preview?: boolean }) {
   const { me, event, associations, colorOf } = ctx;
   const year = event!.year;
-  const personal = seesPersonal(me);
+  const personal = !preview && seesPersonal(me);
   // De wijken die dit jaar meedoen. De hoofdbeheerder kiest de wijk bovenaan (Beide wijken / Oosthoek / Hemelrijk);
   // een wijkbeheerder kiest hier zelf welke wijk hij op de gezamenlijke kaart wil zien.
   const taking = associations.filter((a) => event!.associations.some((x) => x.id === a.id && x.active));
@@ -172,7 +180,10 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     setLoading(true);
     setError(null);
     try {
-      const [fresh, registrations] = await Promise.all([garage.map(year), personal ? garage.registrations(year) : Promise.resolve([])]);
+      const [fresh, registrations] = await Promise.all([
+        preview ? garage.publicMap(year).then((d) => ({ locations: [] as GarageLocation[], others: d.locations })) : garage.map(year),
+        personal ? garage.registrations(year) : Promise.resolve([]),
+      ]);
       if (!alive.current) return null;
       setData(fresh);
       setRegs(registrations);
@@ -183,7 +194,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [year, personal]);
+  }, [year, personal, preview]);
 
   useEffect(() => {
     alive.current = true;
@@ -200,7 +211,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     const created = L.map(box.current, { zoomSnap: 0.5, scrollWheelZoom: true });
     osmTiles().addTo(created);
     layer.current = L.layerGroup().addTo(created);
-    created.fitBounds(routeBounds, { padding: [18, 18] });
+    created.fitBounds(wijkenBounds(), { padding: [18, 18] });
     map.current = created;
     return () => {
       created.remove();
@@ -226,6 +237,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       lon: l.lon,
       location: l,
       participants: byLocation.get(l.id) ?? [],
+      categories: [],
       registration: null,
     }));
     const other: Item[] = data.others.map((o) => {
@@ -243,6 +255,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         lon: o.lon,
         location: null,
         participants: [],
+        categories: o.categories,
         registration: null,
       };
     });
@@ -267,6 +280,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
           lon: reliable ? r.geo.lon : null,
           location: null,
           participants: [],
+          categories: r.categories,
           registration: r,
         };
       });
@@ -293,10 +307,17 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     });
   }, [items, query, wijk, status, publicFilter, noPosition]);
 
-  const fit = useCallback((list: Item[]) => {
-    const points = list.filter(onMap).map((i) => L.latLng(i.lat!, i.lon!));
-    map.current?.fitBounds(points.length ? L.latLngBounds(points) : routeBounds, { padding: [40, 40], maxZoom: 17 });
-  }, []);
+  // Zonder zoekterm: de gekozen wijk (of beide wijken) volledig in beeld, plus wat erbuiten ligt. Met een zoekterm: de treffers.
+  const fit = useCallback(
+    (list: Item[], searching = false) => {
+      const points = list.filter(onMap).map((i) => L.latLng(i.lat!, i.lon!));
+      const area = L.latLngBounds(wijkenBounds(wijk ? [wijk] : taking.map((a) => a.id)));
+      const bounds = searching && points.length ? L.latLngBounds(points) : points.reduce((b, p) => b.extend(p), area);
+      map.current?.fitBounds(bounds, { padding: [30, 30], maxZoom: 17 });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wijk, taking.map((a) => a.id).join()],
+  );
 
   const again = useCallback(
     async (item: Item) => {
@@ -320,8 +341,8 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   );
 
   const editableOf = useCallback(
-    (i: Item) => (i.location !== null || i.registration !== null) && (i.associationId === null ? isMainRole(me) : canEditAssociation(me, i.associationId)),
-    [me],
+    (i: Item) => !preview && (i.location !== null || i.registration !== null) && (i.associationId === null ? isMainRole(me) : canEditAssociation(me, i.associationId)),
+    [me, preview],
   );
 
   // Markers opnieuw tekenen bij andere gegevens of filters.
@@ -334,14 +355,14 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       if (!onMap(item)) continue;
       const editable = editableOf(item);
       const marker = L.marker([item.lat!, item.lon!], {
-        icon: markerIcon(item, false),
+        icon: markerIcon(item, false, preview),
         title: `Nr. ${item.label} · ${addressText(item)}`,
         alt: `Nr. ${item.label}, ${addressText(item)}`,
         draggable: editable,
         riseOnHover: true,
       })
         // Ruimte bovenaan voor de knoppen "Alles tonen" en "Volledig scherm", zodat de ballon er niet onder schuift.
-        .bindPopup(() => popupOf(item, editable, (i) => void again(i)), { maxWidth: 320, autoPanPaddingTopLeft: L.point(12, 60), autoPanPaddingBottomRight: L.point(12, 40) })
+        .bindPopup(() => popupOf(item, editable, (i) => void again(i), preview), { maxWidth: 320, autoPanPaddingTopLeft: L.point(12, 60), autoPanPaddingBottomRight: L.point(12, 40) })
         .on("click", () => setSelected(item.key))
         .addTo(group);
       if (editable && (item.location || item.registration)) {
@@ -367,7 +388,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     for (const item of visible) {
       const marker = markers.current.get(item.key);
       if (!marker) continue;
-      marker.setIcon(markerIcon(item, item.key === selected));
+      marker.setIcon(markerIcon(item, item.key === selected, preview));
       marker.setZIndexOffset(item.key === selected ? 1000 : 0);
     }
   }, [selected, visible]);
@@ -375,7 +396,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
   // Automatisch inzoomen op de getoonde locaties: bij de eerste lading en als zoekterm of wijk verandert.
   const loaded = data !== null;
   useEffect(() => {
-    if (loaded) fit(visible);
+    if (loaded) fit(visible, query.trim() !== "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, query, wijk]);
 
@@ -477,10 +498,14 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     <section className="panel map-panel" aria-labelledby="gk-title">
       <PanelHead
         id="gk-title"
-        title="Deelnemers op kaart"
-        hint={`Eén marker per verkooplocatie, met het deelnemersnummer in de kleur van de wijk. Klik op een marker voor de gegevens.${
-          isMainRole(me) ? "" : " Locaties van de andere wijk verschijnen zodra de openbare kaart online staat."
-        }`}
+        title={preview ? "Publieke kaart: voorvertoning" : "Interne kaart"}
+        hint={
+          preview
+            ? "Zo zien bezoekers de kaart zodra ze gepubliceerd is: alleen nummer, adres, wijk en wat er te koop is, nooit namen. Alleen goedgekeurde deelnemers die toestemming gaven, staan erop."
+            : `Alleen voor het bestuur. Eén marker per verkooplocatie, met het nummer in de kleur van de wijk; klik op een marker voor de gegevens.${
+                isMainRole(me) ? "" : " Van de andere wijk zie je de goedgekeurde locaties die op de kaart mogen, zonder namen."
+              }`
+        }
       >
         <button type="button" className="btn btn-small btn-quiet" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} aria-hidden="true" />
@@ -490,7 +515,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
       <ErrorNote>{error}</ErrorNote>
       {!data && !error && <p className="muted">Locaties laden…</p>}
       {progress && <p className="note" role="status">{progress}</p>}
-      {!personal && data && <p className="note">Je ziet alleen de openbare locaties, zonder gegevens van deelnemers.</p>}
+      {!preview && !personal && data && <p className="note">Je ziet alleen de openbare locaties, zonder gegevens van deelnemers.</p>}
 
       <div className="filters map-filters">
         <label className="field search">
@@ -523,6 +548,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
             </select>
           </label>
         )}
+        {!preview && (
         <label className="field">
           <span>Publicatie</span>
           <select value={publicFilter} onChange={(e) => setPublicFilter(e.target.value)}>
@@ -531,10 +557,13 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
             <option value="niet">Niet publiek</option>
           </select>
         </label>
+        )}
+        {!preview && (
         <label className="check">
           <input type="checkbox" checked={noPosition} onChange={(e) => setNoPosition(e.target.checked)} />
           <span>Alleen zonder betrouwbare positie</span>
         </label>
+        )}
         {todo > 0 && (
           <button type="button" className="btn btn-small" onClick={() => void lookupAll()} disabled={!!progress}>
             <Search size={15} aria-hidden="true" />
@@ -572,15 +601,19 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
                 {a.name}
               </span>
             ))}
-            <span>
-              <i className="gv-legend-dot is-check" aria-hidden="true" />
-              Oranje rand: te controleren
-            </span>
-            <span>
-              <i className="gv-legend-dot is-registration" aria-hidden="true" />
-              Stippellijn: inschrijving zonder verkooplocatie (nog niet goedgekeurd)
-            </span>
-            <span>Gedimde markers: openbare locaties van een andere wijk</span>
+            {!preview && (
+              <>
+                <span>
+                  <i className="gv-legend-dot is-check" aria-hidden="true" />
+                  Oranje rand: te controleren
+                </span>
+                <span>
+                  <i className="gv-legend-dot is-registration" aria-hidden="true" />
+                  Stippellijn: inschrijving zonder verkooplocatie (nog niet goedgekeurd)
+                </span>
+                {!isMainRole(me) && <span>Gedimde markers: locaties van de andere wijk</span>}
+              </>
+            )}
           </div>
         </div>
 
@@ -589,7 +622,11 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
             {visible.length === items.length ? `${items.length} ${items.length === 1 ? "locatie" : "locaties"}` : `${visible.length} van ${items.length} locaties`}
           </p>
           {items.length === 0 && data ? (
-            <p className="empty">Nog geen verkooplocaties of inschrijvingen met een positie.</p>
+            <p className="empty">
+              {preview
+                ? "Nog geen locaties voor de publieke kaart: die komen er zodra deelnemers goedgekeurd zijn."
+                : "Nog geen inschrijvingen. Nieuwe deelnemers verschijnen hier vanzelf zodra hun adres gevonden is."}
+            </p>
           ) : (
             <ol className="address-list">
               {visible.map((i) => (
@@ -626,11 +663,11 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
               ))}
             </ol>
           )}
-          {withoutPosition.length > 0 && <p className="muted small">{withoutPosition.length} zonder betrouwbare positie: zie het overzicht onder de kaart.</p>}
+          {!preview && withoutPosition.length > 0 && <p className="muted small">{withoutPosition.length} zonder betrouwbare positie: zie het overzicht onder de kaart.</p>}
         </div>
       </div>
 
-      {withoutPosition.length > 0 && (
+      {!preview && withoutPosition.length > 0 && (
         <section className="gv-nopos" aria-labelledby="gk-nopos">
           <h3 id="gk-nopos">Zonder betrouwbare positie ({withoutPosition.length})</h3>
           <p className="muted small">
@@ -678,7 +715,7 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         </section>
       )}
 
-      {data && visible.length > 0 && (
+      {!preview && data && visible.length > 0 && (
         <div className="gv-counts">
           <div>
             <h3>Per wijk</h3>

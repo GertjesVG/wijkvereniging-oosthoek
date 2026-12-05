@@ -186,24 +186,6 @@ export function PanelHead({ id, title, hint, children }: { id: string; title: st
   );
 }
 
-// Voor schermen die een Garageverkoopjaar nodig hebben terwijl er nog geen bestaat.
-export function NoYear({ main }: { main: boolean }) {
-  return (
-    <section className="panel">
-      <p className="empty">
-        Er is nog geen Garageverkoopjaar.{" "}
-        {main ? (
-          <>
-            Maak er een aan bij <a href="#garage/planning">Jaarplanning</a>.
-          </>
-        ) : (
-          "Een hoofdbeheerder maakt het eerste jaar aan."
-        )}
-      </p>
-    </section>
-  );
-}
-
 export const readOnlyNote = "Alleen een hoofdbeheerder kan dit wijzigen.";
 
 // Kleur voor "wijk nog te kiezen".

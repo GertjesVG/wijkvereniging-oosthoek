@@ -621,55 +621,8 @@
 tr.is-dim {
   opacity: 0.45;
 }
-.gv-progress {
-  margin: 16px 0 4px;
-}
-.gv-progress p {
-  margin: 0 0 6px;
-}
-.gv-progress-bar {
-  display: flex;
-  height: 14px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #e4ebe2;
-  border: 1px solid var(--line);
-}
-.gv-progress-bar i {
-  display: block;
-  height: 100%;
-}
-.gv-progress-bar i + i {
-  border-left: 2px solid #fff;
-}
-.gv-progress + .sint-subtitle {
-  margin-top: 18px;
-}
 .gv-alerts {
   margin-top: 16px;
-}
-.gv-dash-box {
-  margin-top: 12px;
-}
-.gv-dash-map {
-  height: 420px;
-}
-.gv-perwijk th[scope="row"] {
-  white-space: nowrap;
-}
-/* Kolomkoppen mogen op twee regels, zodat de tabel op een gewoon scherm in de breedte past. */
-.gv-perwijk th,
-.gv-perwijk td {
-  padding: 7px 8px;
-}
-.gv-perwijk thead th {
-  white-space: normal;
-  vertical-align: bottom;
-  min-width: 4.5em;
-}
-.gv-perwijk td[colspan] {
-  white-space: normal;
-  text-align: left;
 }
 .gv-legend-dot {
   box-shadow: 0 0 0 1px #0003;
@@ -751,9 +704,6 @@ tr.is-dim {
 }
 
 @media (max-width: 640px) {
-  .gv-dash-map {
-    height: 320px;
-  }
   .gv-reglist .reg-ref {
     display: flex;
     flex-wrap: wrap;
@@ -766,4 +716,12 @@ tr.is-dim {
   .garage-scope {
     width: 100%;
   }
+}
+
+/* Kaart › Publieke kaart (voorvertoning) en Communicatie › automatische bevestigingen. */
+.gv-preview-head p {
+  margin: 0 0 10px;
+}
+.gv-auto .panel-top {
+  margin-bottom: 8px;
 }

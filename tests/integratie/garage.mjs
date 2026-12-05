@@ -220,10 +220,16 @@ try {
     assert.equal((await g("main", "GET", "/straten/test?straat=Stadionlaan&huisnummer=3")).data.associationId, "hemelrijk");
   });
 
-  await step("nieuw jaar = concept zonder datum, prijs of voorwaarden; daarna ingevuld en gepland", async () => {
-    const made = await g("main", "POST", "/evenementen", { jaar: 2027 });
+  await step("nieuw jaar = concept met voorlopige datum, zonder prijs of voorwaarden, inschrijven dicht; daarna ingevuld en gepland", async () => {
+    // Meteen met een voorlopige datum (opdracht 05-12): die moet in hetzelfde jaar liggen en blijft onbevestigd.
+    assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2028-04-22" })).status, 400);
+    assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2027-02-30" })).status, 400);
+    const made = await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2027-04-24" });
     assert.equal(made.status, 201);
-    assert.deepEqual([made.data.status, made.data.eventDate, made.data.priceText, made.data.conditions, made.data.confirmMail], ["concept", null, null, null, false]);
+    assert.deepEqual(
+      [made.data.status, made.data.eventDate, made.data.dateConfirmed, made.data.registration, made.data.priceText, made.data.conditions, made.data.confirmMail],
+      ["concept", "2027-04-24", false, "closed", null, null, false],
+    );
     assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027 })).status, 409);
     assert.equal((await call("GET", "/api/garageverkoop")).data.year, null, "een concept is niet openbaar");
     const period = { opensAt: toBrusselsInput(new Date(Date.now() - 86400_000).toISOString()), closesAt: toBrusselsInput(new Date(Date.now() + 30 * 86400_000).toISOString()) };
@@ -377,6 +383,12 @@ try {
 
   await step("openbare kaart: eerst 404; daarna alleen goedgekeurde, publieke locaties met de toegelaten velden", async () => {
     assert.equal((await call("GET", "/api/garageverkoop/2027/kaart")).status, 404);
+    // Gezamenlijke interne kaart al tijdens de voorbereiding: Hemelrijk ziet de gedeelde locaties van Oosthoek (zelfde regels als
+    // de openbare kaart: goedgekeurd en publiek), zonder namen of contactgegevens, terwijl de openbare kaart nog dicht is.
+    const shared = await g("hemelrijk", "GET", "/evenementen/2027/kaart");
+    assert.equal(shared.status, 200);
+    assert.deepEqual(shared.data.others.map((l) => l.label).sort(), ["O-001", "O-002"]);
+    noPersonalData(JSON.stringify(shared.data.others), "gedeelde locaties andere wijk");
     assert.equal((await g("hemelrijk", "POST", "/evenementen/2027/kaart-publiceren", { published: true })).status, 403);
     assert.equal((await g("main", "POST", "/evenementen/2027/kaart-publiceren", { published: true })).status, 200);
     const map = await call("GET", "/api/garageverkoop/2027/kaart");

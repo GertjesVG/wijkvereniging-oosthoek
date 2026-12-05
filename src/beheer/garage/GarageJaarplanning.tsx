@@ -6,27 +6,78 @@ import { EraseConfirm } from "./GarageDeelnemer";
 import { ErrorNote, useAction } from "../ui";
 import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, eventDateText, isMainRole, readOnlyNote, type GarageContext } from "./ui";
 
-export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
-  const { me, events, event, associations, selectYear, reloadEvents } = ctx;
+// Een nieuw jaar in één stap: jaar + voorlopige datum. Het jaar start als Concept (niet openbaar), met beide actieve wijken,
+// inschrijven dicht (nog geen periode) en automatische mails uit. Alle schermen werken meteen; de datum bevestigen en het jaar
+// openbaar maken blijven aparte stappen bij Instellingen.
+export function NieuwJaar({ ctx, intro }: { ctx: GarageContext; intro?: boolean }) {
+  const { me, events, selectYear, reloadEvents } = ctx;
   const main = isMainRole(me);
-  const next = (events[0]?.year ?? new Date().getFullYear()) + 1;
+  const next = Math.max((events[0]?.year ?? 0) + 1, new Date().getFullYear() + 1);
   const [year, setYear] = useState(String(next));
+  const [date, setDate] = useState("");
   const create = useAction();
   const yearNumber = Number(year);
   const exists = events.some((e) => e.year === yearNumber);
-  const valid = Number.isInteger(yearNumber) && yearNumber >= 2020 && yearNumber <= 2100 && !exists;
+  const validYear = Number.isInteger(yearNumber) && yearNumber >= 2020 && yearNumber <= 2100 && !exists;
+  const dateOk = !date || date.startsWith(`${yearNumber}-`);
+  const valid = validYear && dateOk;
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     if (!valid) return;
-    const created = await create.run(() => garage.createYear(yearNumber));
+    const created = await create.run(() => garage.createYear(yearNumber, date || null));
     if (created) {
-      await reloadEvents();
       selectYear(created.year);
+      await reloadEvents();
       setYear(String(created.year + 1));
-      window.location.hash = "#garage/instellingen";
+      setDate("");
+      window.location.hash = "#garage/dashboard";
     }
   }
+
+  return (
+    <form className="panel gv-form" onSubmit={submit} aria-labelledby="gj-new">
+      <h2 id="gj-new">{intro ? "Start met de Garageverkoop" : "Nieuw jaar voorbereiden"}</h2>
+      {intro && <p>Er is nog geen garageverkoopjaar. Maak het hier aan; daarna zijn alle onderdelen (inschrijvingen, kaart, communicatie, flyer en instellingen) meteen bruikbaar.</p>}
+      <p className="muted small">
+        Het jaar start als <strong>Concept</strong>: bezoekers zien nog niets, inschrijven is dicht en er vertrekken geen automatische mails.{" "}
+        {events.length ? "Uren, teksten, voorwaarden, nummering en deelnemende wijken komen van het jaar ervoor." : "Beide wijken doen mee."} Deelnemers en locaties
+        worden nooit overgenomen. De datum blijft voorlopig tot je ze bevestigt bij Instellingen; je kan ze daar altijd aanpassen.
+      </p>
+      {!main && <p className="note">{readOnlyNote}</p>}
+      <div className="gv-inline">
+        <label className="field gv-short">
+          <span>Jaar</span>
+          <input type="number" inputMode="numeric" min={2020} max={2100} value={year} onChange={(e) => setYear(e.target.value)} disabled={!main || create.busy} />
+        </label>
+        <label className="field">
+          <span>Voorlopige datum (mag leeg)</span>
+          <input type="date" value={date} min={`${yearNumber}-01-01`} max={`${yearNumber}-12-31`} onChange={(e) => setDate(e.target.value)} disabled={!main || create.busy} />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={!main || !valid || create.busy}>
+          {create.busy ? "Bezig…" : `Garageverkoop ${yearNumber || ""} aanmaken`}
+        </button>
+      </div>
+      {exists && <p className="note">Garageverkoop {yearNumber} bestaat al.</p>}
+      {!dateOk && <p className="note">De datum moet in {yearNumber} liggen.</p>}
+      <ErrorNote>{create.error}</ErrorNote>
+    </form>
+  );
+}
+
+// Voor de schermen die een jaar nodig hebben zolang er nog geen bestaat: meteen het formulier (hoofdbeheerder) of een uitleg.
+export function GeenJaar({ ctx }: { ctx: GarageContext }) {
+  if (isMainRole(ctx.me)) return <NieuwJaar ctx={ctx} intro />;
+  return (
+    <section className="panel">
+      <p className="empty">Er is nog geen garageverkoopjaar. De hoofdbeheerder van Oosthoek maakt het aan; daarna zie je hier alles.</p>
+    </section>
+  );
+}
+
+export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
+  const { me, events, event, associations, selectYear } = ctx;
+  const main = isMainRole(me);
 
   const nameOf = (id: string) => associations.find((a) => a.id === id)?.name ?? id;
 
@@ -100,26 +151,7 @@ export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
         </section>
       )}
 
-      <form className="panel gv-form" onSubmit={submit} aria-labelledby="gj-new">
-        <h2 id="gj-new">Nieuw jaar voorbereiden</h2>
-        <p className="muted small">
-          Het nieuwe jaar start als Concept. Het neemt de uren, teksten, voorwaarden, nummering en deelnemende wijken over van{" "}
-          {events.length ? `het jaar ervoor` : "de actieve wijken"}. Datum, inschrijvingsperiode en publicatie vul je zelf in; de datum blijft voorlopig tot de hoofdbeheerder ze bevestigt (pas dan kan het jaar op Gepland en wordt de flyer drukklaar). Inschrijvingen en
-          locaties worden nooit overgenomen: deelnemers schrijven zich elk jaar opnieuw in.
-        </p>
-        {!main && <p className="note">{readOnlyNote}</p>}
-        <div className="gv-inline">
-          <label className="field gv-short">
-            <span>Jaar</span>
-            <input type="number" inputMode="numeric" min={2020} max={2100} value={year} onChange={(e) => setYear(e.target.value)} disabled={!main || create.busy} />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={!main || !valid || create.busy}>
-            {create.busy ? "Bezig…" : `Garageverkoop ${yearNumber || ""} aanmaken`}
-          </button>
-        </div>
-        {exists && <p className="note">Garageverkoop {yearNumber} bestaat al.</p>}
-        <ErrorNote>{create.error}</ErrorNote>
-      </form>
+      <NieuwJaar ctx={ctx} />
     </>
   );
 }

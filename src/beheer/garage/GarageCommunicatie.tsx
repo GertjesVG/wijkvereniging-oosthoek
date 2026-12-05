@@ -181,11 +181,10 @@ function Overview({ eventId, mode }: { eventId: string; mode: "overzicht" | "edi
       {/* Titel en evenementkeuze staan in de centrale module (Communicatie.tsx). */}
       {mode !== "historiek" && (
         <p className="muted small comm-context-note">
-          Elke wijk verstuurt vanuit haar eigen Gmail-account (<a href="#garage/mail">E-mailverbindingen</a>): Oosthoek vanaf{" "}
+          Elke wijk verstuurt vanuit haar eigen Gmail-account (<a href="#garage/mail">Gmail-verbinding</a>): Oosthoek vanaf{" "}
           {SENDER.address}, een andere wijk vanaf haar eigen adres. Een gezamenlijke mail gaat per wijk via de eigen verbinding; is een
           wijk niet verbonden, dan wachten haar mails veilig en vertrekken ze nooit via een andere wijk. Je ziet en mailt alleen de
-          deelnemers waarvoor je bevoegd bent. Automatische ontvangst- en deelnamebevestigingen gaan alleen als de bevestigingsmail in
-          de evenementinstellingen aan staat (standaard uit) én de wijk ze aanzette bij E-mailverbindingen.
+          deelnemers waarvoor je bevoegd bent. Automatische ontvangst- en deelnamebevestigingen: zie de schakelaar bovenaan deze pagina.
         </p>
       )}
       <ErrorNote>{action.error}</ErrorNote>

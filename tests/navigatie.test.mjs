@@ -71,13 +71,13 @@ test("Sinterklaas: alle bestaande onderdelen blijven bestaan, in drie groepen", 
   assert.equal(NAV.flatMap((g) => g.items).find((i) => i.view === "teksten").label, "Sinterklaasteksten");
 });
 
-test("Garageverkoop: zeven vaste onderdelen in de afgesproken volgorde (opdracht §4); alleen lezen ziet er drie", () => {
-  const seven = ["Overzicht", "Inschrijvingen", "Deelnemers op kaart", "Communicatie", "Publieke kaart en flyer", "Jaarplanning", "Instellingen"];
-  assert.deepEqual(garageLabels("hoofdbeheerder"), seven);
-  assert.deepEqual(garageLabels("garage_beheerder"), seven);
-  assert.deepEqual(garageViews("hoofdbeheerder"), ["dashboard", "inschrijvingen", "kaart", "communicatie", "verkoopkaart", "planning", "instellingen"]);
-  assert.deepEqual(garageLabels("alleen_lezen"), ["Overzicht", "Publieke kaart en flyer", "Jaarplanning"]);
-  assert.deepEqual(garageViews("alleen_lezen"), ["dashboard", "verkoopkaart", "historiek"], "Jaarplanning opent voor alleen lezen op de historiek");
+test("Garageverkoop: zes vaste onderdelen in de afgesproken volgorde (opdracht 05-12 §2); alleen lezen ziet er vier", () => {
+  const six = ["Overzicht", "Inschrijvingen", "Kaart", "Communicatie", "Flyer en QR-code", "Instellingen"];
+  assert.deepEqual(garageLabels("hoofdbeheerder"), six);
+  assert.deepEqual(garageLabels("garage_beheerder"), six);
+  assert.deepEqual(garageViews("hoofdbeheerder"), ["dashboard", "inschrijvingen", "kaart", "communicatie", "flyer", "instellingen"]);
+  assert.deepEqual(garageLabels("alleen_lezen"), ["Overzicht", "Kaart", "Flyer en QR-code", "Instellingen"]);
+  assert.deepEqual(garageViews("alleen_lezen"), ["dashboard", "verkoopkaart", "flyer", "historiek"], "alleen lezen: publieke kaart en historiek");
   // Alle vroegere schermen bestaan nog, als tabblad binnen hun onderdeel.
   for (const view of ["dashboard", "instellingen", "planning", "historiek", "wijken", "straten", "mail", "inschrijvingen", "deelnemers", "kaart", "verkoopkaart", "flyer", "communicatie", "verzendhistoriek"])
     assert.ok(allGarageViews.includes(view), view);
@@ -85,11 +85,13 @@ test("Garageverkoop: zeven vaste onderdelen in de afgesproken volgorde (opdracht
 
 test("Garageverkoop: tabbladen binnen een onderdeel, alleen wat de rol mag; het menu duidt het onderdeel aan", () => {
   const labels = (view, role) => garageTabsFor(view, role).map((t) => `${t.label}${t.current ? "*" : ""}`);
-  assert.deepEqual(labels("wijken", "hoofdbeheerder"), ["Evenement", "Wijken*", "Straten"]);
+  assert.deepEqual(labels("wijken", "hoofdbeheerder"), ["Evenement", "Wijken*", "Straten", "Jaarplanning", "Historiek"]);
   assert.deepEqual(labels("deelnemers", "garage_beheerder"), [], "de deelnemersfiche opent in de lijst: geen apart tabblad");
   assert.deepEqual(labels("inschrijvingen", "hoofdbeheerder"), []);
-  assert.deepEqual(labels("mail", "garage_beheerder"), ["Berichten", "Verzendhistoriek", "E-mailverbinding*"]);
-  assert.deepEqual(labels("flyer", "alleen_lezen"), ["Publieke kaart", "Flyer en QR-code*"]);
+  assert.deepEqual(labels("mail", "garage_beheerder"), ["Berichten", "Verzendhistoriek", "Gmail-verbinding*"]);
+  assert.deepEqual(labels("kaart", "garage_beheerder"), ["Interne kaart*", "Publieke kaart (voorvertoning)"]);
+  assert.deepEqual(labels("verkoopkaart", "alleen_lezen"), [], "alleen lezen: alleen de publieke kaart, geen tabbladen");
+  assert.deepEqual(labels("flyer", "alleen_lezen"), []);
   assert.deepEqual(labels("historiek", "alleen_lezen"), [], "maar één scherm: geen tabbladen");
   assert.deepEqual(labels("dashboard", "hoofdbeheerder"), []);
   assert.equal(garageTabsFor("straten", "hoofdbeheerder").find((t) => t.label === "Straten").href, "#garage/straten");
@@ -97,7 +99,9 @@ test("Garageverkoop: tabbladen binnen een onderdeel, alleen wat de rol mag; het 
   assert.deepEqual(current("#garage/straten", "hoofdbeheerder"), ["Instellingen"]);
   assert.deepEqual(current("#garage/deelnemers/12", "garage_beheerder"), ["Inschrijvingen"]);
   assert.deepEqual(current("#garage/verzendhistoriek", "garage_beheerder"), ["Communicatie"]);
-  assert.deepEqual(current("#garage/historiek", "alleen_lezen"), ["Jaarplanning"]);
+  assert.deepEqual(current("#garage/historiek", "alleen_lezen"), ["Instellingen"]);
+  assert.deepEqual(current("#garage/planning", "hoofdbeheerder"), ["Instellingen"]);
+  assert.deepEqual(current("#garage/verkoopkaart", "hoofdbeheerder"), ["Kaart"]);
 });
 
 test("oude adressen blijven werken", () => {
@@ -168,7 +172,7 @@ test("een rol die een onderdeel niet mag, valt terug op haar beginscherm", () =>
 test("paginatitels", () => {
   assert.equal(routeTitle(routeOf("#dashboard", "hoofdbeheerder")), "Dashboard");
   assert.equal(routeTitle(routeOf("#inschrijvingen", "hoofdbeheerder")), "Inschrijvingen · Sinterklaas");
-  assert.equal(routeTitle(routeOf("#garage/kaart", "hoofdbeheerder")), "Deelnemers op kaart · Garageverkoop");
+  assert.equal(routeTitle(routeOf("#garage/kaart", "hoofdbeheerder")), "Interne kaart · Kaart · Garageverkoop");
   assert.equal(routeTitle(routeOf("#garage/wijken", "hoofdbeheerder")), "Wijken · Instellingen · Garageverkoop");
   assert.equal(routeTitle(routeOf("#garage/inschrijvingen", "hoofdbeheerder")), "Inschrijvingen · Garageverkoop");
   assert.equal(routeTitle(routeOf("#gebruikers", "hoofdbeheerder")), "Gebruikersbeheer");

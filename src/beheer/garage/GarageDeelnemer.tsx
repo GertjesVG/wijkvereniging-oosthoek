@@ -116,7 +116,7 @@ export function EraseConfirm({ label, text, erase }: { label: string; text: Reac
 }
 
 // Plaats van het verkoopadres op de interne kaart: in gewone woorden, opnieuw opzoeken of de handmatige plaats wissen. Een
-// verkeerde plaats verbeter je op "Deelnemers op kaart" door de marker te verslepen.
+// verkeerde plaats verbeter je op Kaart › Interne kaart door de marker te verslepen.
 function PositionPart({ ctx, reg, onChange }: { ctx: GarageContext; reg: GarageRegistration; onChange: (r: GarageRegistration) => void }) {
   const { me, event } = ctx;
   const geo = geoState(reg);

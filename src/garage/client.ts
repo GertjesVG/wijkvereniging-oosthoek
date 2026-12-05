@@ -22,6 +22,7 @@ import type {
   GarageStatus,
   GeocodeResult,
   InviteResult,
+  PublicMapLocation,
 } from "./api";
 
 const GARAGE = "/api/beheer/garage";
@@ -112,7 +113,8 @@ export const garage = {
 
   // ----- Evenementen -----
   events: () => request<GarageEvent[]>("GET", `${GARAGE}/evenementen`),
-  createYear: (year: number) => request<GarageEvent>("POST", `${GARAGE}/evenementen`, { jaar: year }),
+  // eventDate = voorlopige datum (JJJJ-MM-DD) of leeg; bevestigen blijft een aparte stap bij Instellingen.
+  createYear: (year: number, eventDate?: string | null) => request<GarageEvent>("POST", `${GARAGE}/evenementen`, { jaar: year, eventDate: eventDate || null }),
   saveEvent: (year: number, patch: EventPatch) => request<GarageEvent>("PATCH", `${GARAGE}/evenementen/${year}`, patch),
   publish: (year: number, what: "kaart" | "flyer", published: boolean) =>
     request<GarageEvent>("POST", `${GARAGE}/evenementen/${year}/${what}-publiceren`, { published }),
@@ -131,6 +133,9 @@ export const garage = {
   eraseRegistration: (id: number) => request<GarageErasure>("POST", `${GARAGE}/inschrijvingen/${id}/wissen`, { confirm: "WISSEN" }),
   eraseYear: (year: number) => request<GarageErasure>("POST", `${GARAGE}/evenementen/${year}/wissen`, { confirm: "WISSEN" }),
   map: (year: number) => request<GarageAdminMap>("GET", `${GARAGE}/evenementen/${year}/kaart`),
+  // Wat de publieke kaart toont of zou tonen (ook vóór publicatie): alleen openbare velden, voor de voorvertoning.
+  publicMap: (year: number) =>
+    request<{ locations: PublicMapLocation[]; published: boolean }>("GET", `${GARAGE}/evenementen/${year}/publieke-dataset`),
   // ids en registrationIds leeg = alle adressen die nog niet opgezocht zijn (hooguit 8 per aanvraag).
   geocode: (year: number, ids: number[] = [], registrationIds: number[] = []) =>
     request<GeocodeResult>("POST", `${GARAGE}/evenementen/${year}/opzoeken`, { ids, registrationIds }),

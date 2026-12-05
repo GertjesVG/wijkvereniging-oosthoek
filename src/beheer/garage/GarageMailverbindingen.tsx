@@ -10,6 +10,8 @@ import type { MailConnection } from "../../communicatie/api";
 import { CONNECTION_LABELS, shortName } from "../../communicatie/verbinding";
 import { mailConnections, type MailConnectionPatch } from "../communicatie/api";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
+import { garage } from "../../garage/client";
+import { garageHref } from "../navigatie";
 import { CopyButton, PanelHead, isMainRole, useLoad, type GarageContext } from "./ui";
 
 const STATE_BADGE = { verbonden: "badge-ok", tijdelijk: "badge-warn", niet_verbonden: "badge-bad" } as const;
@@ -186,9 +188,9 @@ function ConnectionCard({ connection, main, onChange }: { connection: MailConnec
             </label>
           </div>
           <p className="muted small">
-            Automatische mails vertrekken alleen als ook de bevestigingsmail van het jaar aan staat en er een goedgekeurde
-            inschrijvings- of deelnamebevestiging van {name} is (Communicatie). Wie inschrijft of goedgekeurd wordt terwijl dit
-            uit staat, krijgt achteraf geen automatische mail.
+            Automatische mails vertrekken alleen als ook de schakelaar van het jaar aan staat (Communicatie › Berichten) en er een
+            goedgekeurde inschrijvings- of deelnamebevestiging van {name} is. Wie inschrijft of goedgekeurd wordt terwijl dit uit
+            staat, krijgt achteraf geen automatische mail.
           </p>
           <form
             className="gv-form"
@@ -298,7 +300,7 @@ export function GarageMailverbindingen({ ctx }: { ctx: GarageContext }) {
       <section className="panel" aria-labelledby="gm-title">
         <PanelHead
           id="gm-title"
-          title="E-mailverbindingen"
+          title="Gmail-verbinding per wijk"
           hint="Elke wijk verstuurt de mails van de Garageverkoop vanuit haar eigen Gmail-account. Een verbinding haalt alleen de eigen berichten op; een bericht van een wijk zonder werkende verbinding wacht en vertrekt nooit via een andere wijk."
         />
         {loading && !data && <p className="muted">Laden…</p>}
@@ -307,5 +309,45 @@ export function GarageMailverbindingen({ ctx }: { ctx: GarageContext }) {
       </section>
       {data?.connections.map((c) => <ConnectionCard key={c.associationId} connection={c} main={main} onChange={replace} />)}
     </>
+  );
+}
+
+// Garageverkoop › Communicatie › Berichten, bovenaan: de automatische bevestigingsmails van dit jaar op één plaats. Drie dingen
+// samen: deze schakelaar (alleen de hoofdbeheerder), de wijk zette ze aan bij haar Gmail-verbinding, en er is een goedgekeurde
+// mail "Inschrijvingsbevestiging" of "Deelnamebevestiging" van die wijk (Berichten). Standaard uit.
+export function AutoBevestiging({ ctx }: { ctx: GarageContext }) {
+  const { me, event, onEvent } = ctx;
+  const e = event!;
+  const main = isMainRole(me);
+  const action = useAction();
+  async function toggle(on: boolean) {
+    const question = on
+      ? `Automatische bevestigingsmails voor ${e.year} aanzetten? Vanaf dan krijgt elke nieuwe inschrijving automatisch een mail, voor elke wijk die dat bij haar Gmail-verbinding aanzette en een goedgekeurde bevestigingstekst heeft. Wie eerder inschreef, krijgt er achteraf geen.`
+      : `Automatische bevestigingsmails voor ${e.year} uitzetten?`;
+    if (!window.confirm(question)) return;
+    const updated = await action.run(() => garage.saveEvent(e.year, { confirmMail: on }));
+    if (updated) onEvent(updated);
+  }
+  return (
+    <section className="panel gv-auto" aria-labelledby="gv-auto-title">
+      <div className="panel-top">
+        <div>
+          <h2 id="gv-auto-title">Automatische bevestigingsmails {e.year}</h2>
+          <p className="muted small">
+            Gaan alleen als deze schakelaar aan staat, de wijk ze aanzette bij haar <a href={garageHref("mail")}>Gmail-verbinding</a> en er een goedgekeurde
+            mail "Inschrijvingsbevestiging" of "Deelnamebevestiging" van die wijk is (hieronder).
+          </p>
+        </div>
+        <span className={`badge badge-${e.confirmMail ? "ok" : "muted"}`}>{e.confirmMail ? "Aan" : "Uit"}</span>
+      </div>
+      {main ? (
+        <button type="button" className={`btn btn-small${e.confirmMail ? "" : " btn-primary"}`} disabled={action.busy} onClick={() => void toggle(!e.confirmMail)}>
+          {e.confirmMail ? "Uitzetten" : "Aanzetten"}
+        </button>
+      ) : (
+        <p className="muted small">De hoofdbeheerder zet dit aan of uit.</p>
+      )}
+      <ErrorNote>{action.error}</ErrorNote>
+    </section>
   );
 }

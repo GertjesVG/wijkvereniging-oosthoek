@@ -746,6 +746,10 @@ async function createEvent(request: Request, db: D1Database, actor: Actor) {
   const body = (await readJson(request)) ?? {};
   const year = body.jaar;
   if (!validYear(year)) return invalid({ jaar: "Vul een jaartal tussen 2020 en 2100 in." });
+  // Optioneel meteen een voorlopige datum (nooit bevestigd: dat blijft een aparte handeling van de hoofdbeheerder).
+  const eventDate = body.eventDate === undefined || body.eventDate === null || body.eventDate === "" ? null : body.eventDate;
+  if (eventDate !== null && (!validDate(eventDate) || !eventDate.startsWith(`${year}-`)))
+    return invalid({ eventDate: `Vul een geldige datum in ${year} in (JJJJ-MM-DD), of laat ze leeg.` });
   const id = eventIdOf(year);
   if (await loadEvent(db, id)) return fail(409, "DUBBEL", `Garageverkoop ${year} bestaat al.`);
   const previous = await db.prepare("SELECT * FROM garage_events WHERE year < ?1 ORDER BY year DESC LIMIT 1").bind(year).first<EventRow>();
@@ -754,8 +758,8 @@ async function createEvent(request: Request, db: D1Database, actor: Actor) {
     db
       .prepare(
         `INSERT INTO garage_events (id, year, title, start_time, end_time, auto_open, auto_close, price_text, conditions_text,
-           conditions_version, address_notice_text, address_notice_version, texts, numbering, confirm_mail, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?15)`,
+           conditions_version, address_notice_text, address_notice_version, texts, numbering, confirm_mail, created_at, updated_at, event_date)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?15, ?16)`,
       )
       .bind(
         id,
@@ -773,6 +777,7 @@ async function createEvent(request: Request, db: D1Database, actor: Actor) {
         previous?.texts ?? "{}",
         previous?.numbering ?? JSON.stringify(DEFAULT_NUMBERING),
         now,
+        eventDate,
       ),
     previous
       ? db
@@ -1322,10 +1327,17 @@ const toLocation = (l: LocationRow, shown: Set<string>, approved: number): Garag
   approved,
 });
 
+// Interne kaart. Eigen wijken: alle locaties met hun gegevens. Andere wijk: alleen de locaties die volgens de gezamenlijke
+// afspraken gedeeld mogen worden = dezelfde regels als de openbare kaart (goedgekeurd, toestemming voor het adres, niet
+// ingetrokken of gewist), ook al vóór de openbare kaart online staat (besluit Gert 05-12-2026, opdracht
+// 20261205-garageverkoop-praktisch §3). Alleen nummer, adres, wijk en categorieën; nooit namen of contactgegevens.
+// Dezelfde gegevens krijgt elke beheerder van dit jaar al via de flyervoorvertoning (publicDataset).
 async function adminMap(db: D1Database, actor: Actor, event: EventRow): Promise<GarageAdminMap> {
   const scope = personalScope(actor, await allAssociationIds(db));
-  const shown = await publicLocations(db, event);
-  const labels = new Set(shown.map((l) => l.label));
+  // Na elkaar: een D1-batch per keer.
+  const publicNow = await publicLocations(db, event);
+  const shared = await publicLocations(db, event, true);
+  const labels = new Set(publicNow.map((l) => l.label));
   const [locations, approved] = await db.batch([
     db.prepare("SELECT * FROM garage_locations WHERE event_id = ?1 ORDER BY association_id, seq").bind(event.id),
     db
@@ -1340,7 +1352,7 @@ async function adminMap(db: D1Database, actor: Actor, event: EventRow): Promise<
   const ownLabels = new Set(own.map((l) => l.label));
   return {
     locations: own.map((l) => toLocation(l, labels, counts.get(l.id) ?? 0)),
-    others: shown.filter((l) => !ownLabels.has(l.label)),
+    others: shared.filter((l) => !ownLabels.has(l.label)),
   };
 }
 

@@ -102,3 +102,24 @@ export function assignAssociation(
     reason: `Meer dan één regel van de stratenlijst past op ${known.street} ${n ?? ""}`.trim() + ": kies de wijk.",
   };
 }
+
+// ---------- Kaartvak per wijk ----------
+
+// Zuid, west, noord, oost (WGS84). Gemeten 05-12-2026 bij de geolocatiedienst van Digitaal Vlaanderen: de straatvakken van
+// alle hele straten en de adrespunten aan de uiteinden van de straatdelen uit de wijkindeling (migratie 0020). Alleen om de
+// kaart bij het openen beide wijken (of de gekozen wijk) te laten tonen; bij welke wijk een adres hoort, beslist
+// assignAssociation(). Een nieuwe wijk zonder vak: de kaart toont dan de andere wijken en de locaties zelf.
+export const WIJK_BOUNDS: Record<string, readonly [number, number, number, number]> = {
+  oosthoek: [51.31869, 4.86034, 51.33837, 4.8914],
+  hemelrijk: [51.30606, 4.8227, 51.31495, 4.85575],
+};
+
+// Het vak rond de gevraagde wijken ([[zuid, west], [noord, oost]]); zonder bekende wijk: beide wijken.
+export function wijkenBounds(ids: readonly string[] = []): [[number, number], [number, number]] {
+  const known = ids.map((id) => WIJK_BOUNDS[id]).filter(Boolean);
+  const list = known.length ? known : Object.values(WIJK_BOUNDS);
+  return [
+    [Math.min(...list.map((b) => b[0])), Math.min(...list.map((b) => b[1]))],
+    [Math.max(...list.map((b) => b[2])), Math.max(...list.map((b) => b[3]))],
+  ];
+}

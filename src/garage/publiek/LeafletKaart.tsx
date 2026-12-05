@@ -6,6 +6,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { PublicMapLocation } from "../api";
 import { addressText } from "../flyer/gegevens";
+import { wijkenBounds } from "../wijk";
 import { routeUrl } from "./route";
 
 export default function LeafletKaart({
@@ -29,7 +30,8 @@ export default function LeafletKaart({
   select.current = onSelect;
 
   useEffect(() => {
-    const created = L.map(box.current!, { scrollWheelZoom: false, zoomSnap: 0.5 }).setView([51.32974, 4.86997], 14);
+    // Bij het openen: beide wijken in beeld (ook als er nog geen locaties zijn).
+    const created = L.map(box.current!, { scrollWheelZoom: false, zoomSnap: 0.5 }).fitBounds(wijkenBounds(), { padding: [20, 20] });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-bijdragers',
@@ -87,7 +89,7 @@ export default function LeafletKaart({
       markers.current.set(l.label, marker);
       bounds.push([l.lat, l.lon]);
     }
-    if (bounds.length) current.fitBounds(L.latLngBounds(bounds), { padding: [30, 30], maxZoom: 17 });
+    current.fitBounds(bounds.length ? L.latLngBounds(bounds) : L.latLngBounds(wijkenBounds()), { padding: [30, 30], maxZoom: 17 });
   }, [locations, colors]);
 
   // Gekozen in de lijst: kaart schuift ernaartoe en opent de uitleg.

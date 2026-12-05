@@ -1,10 +1,13 @@
-// Garageverkoop › Evenementinstellingen (ontwerp §3): alle velden van één jaar. Alleen een hoofdbeheerder wijzigt; de
-// anderen zien de instellingen. Er wordt niets verzonnen: een leeg veld blijft leeg ("Datum volgt" op de website).
+// Garageverkoop › Instellingen › Evenement: alle velden van één jaar, in vaste groepen (datum en uren, inschrijvingsperiode,
+// voorwaarden, praktische informatie, publicatie, nummering). Alleen een hoofdbeheerder wijzigt; de anderen zien de
+// instellingen. Er wordt niets verzonnen: een leeg veld blijft leeg ("Datum volgt" op de website). De automatische
+// bevestigingsmail staat bij Communicatie (één plaats voor alle mails).
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { GarageEvent, GarageEventStatus } from "../../garage/api";
 import { garage, type EventPatch } from "../../garage/client";
 import { fromBrusselsInput, toBrusselsInput } from "../../inschrijving/periode";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
+import { garageHref } from "../navigatie";
 import { EVENT_STATUS_LABELS, PanelHead, isMainRole, readOnlyNote, type GarageContext } from "./ui";
 
 const TEXT_FIELDS = [
@@ -28,7 +31,6 @@ type Draft = {
   status: GarageEventStatus;
   autoOpen: boolean;
   autoClose: boolean;
-  confirmMail: boolean;
   priceText: string;
   conditionsText: string;
   conditionsVersion: string;
@@ -52,7 +54,6 @@ const draftOf = (e: GarageEvent): Draft => ({
   status: e.status,
   autoOpen: e.autoOpen,
   autoClose: e.autoClose,
-  confirmMail: e.confirmMail,
   priceText: e.priceText ?? "",
   conditionsText: e.conditions?.text ?? "",
   conditionsVersion: e.conditions?.version ?? "",
@@ -82,7 +83,6 @@ function patchOf(before: Draft, after: Draft): { patch: EventPatch; problem: str
   if (after.status !== before.status) patch.status = after.status;
   if (after.autoOpen !== before.autoOpen) patch.autoOpen = after.autoOpen;
   if (after.autoClose !== before.autoClose) patch.autoClose = after.autoClose;
-  if (after.confirmMail !== before.confirmMail) patch.confirmMail = after.confirmMail;
   if (after.priceText !== before.priceText) patch.priceText = orNull(after.priceText);
   if (after.conditionsText !== before.conditionsText) patch.conditionsText = orNull(after.conditionsText);
   if (after.conditionsVersion !== before.conditionsVersion && after.conditionsVersion.trim()) patch.conditionsVersion = after.conditionsVersion.trim();
@@ -136,26 +136,25 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
 
   const preview = (value: string) => (value ? fromBrusselsInput(value) : null);
 
+  // Kaart of flyer meteen (on)publiceren: een directe handeling naast de geplande momenten hierboven.
+  async function publish(what: "kaart" | "flyer", published: boolean, question: string) {
+    if (!window.confirm(question)) return;
+    setDone(null);
+    const updated = await action.run(() => garage.publish(e.year, what, published));
+    if (updated) onEvent(updated);
+  }
+  const flyerAllowed = e.status === "gepland" && e.dateConfirmed;
+
   return (
     <form className="panel gv-form" onSubmit={submit} aria-labelledby="gi-title">
-      <PanelHead id="gi-title" title={`Evenementinstellingen ${e.year}`} hint="Wat hier staat, toont de wijkwebsite zodra het jaar op Gepland staat." />
+      <PanelHead id="gi-title" title={`Instellingen ${e.year}`} hint="Alles van dit jaar op één plaats. Bezoekers zien pas iets als het jaar op Gepland staat (Publicatie, onderaan)." />
       {!editable && <p className="note">{readOnlyNote} Je kunt de instellingen wel bekijken.</p>}
       <fieldset disabled={!editable || action.busy}>
+        <h3>Datum en uren</h3>
         <div className="gv-grid">
           <label className="field gv-wide">
             <span>Titel</span>
             <input value={draft.title} onChange={(ev) => set("title", ev.target.value)} required />
-          </label>
-          <label className="field">
-            <span>Status</span>
-            <select value={draft.status} onChange={(ev) => set("status", ev.target.value as GarageEventStatus)}>
-              {(Object.keys(EVENT_STATUS_LABELS) as GarageEventStatus[]).map((s) => (
-                <option key={s} value={s}>
-                  {EVENT_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-            <small className="muted">Concept en Afgesloten zijn niet openbaar. Gepland toont het evenement op de website.</small>
           </label>
           <label className="field">
             <span>Datum</span>
@@ -164,9 +163,9 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
               value={draft.eventDate}
               onChange={(ev) => setDraft((d) => ({ ...d, eventDate: ev.target.value, dateConfirmed: ev.target.value === saved.eventDate ? saved.dateConfirmed : false }))}
             />
-            <small className="muted">Leeg = "Datum volgt" op de website.</small>
+            <small className="muted">Altijd aan te passen. Leeg = "Datum volgt".</small>
           </label>
-          <div className="field gv-wide gv-confirm">
+          <div className="field gv-confirm">
             <label className="check">
               <input
                 type="checkbox"
@@ -179,7 +178,7 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
             <small className="muted">
               {draft.dateConfirmed
                 ? "Bevestigd: het jaar kan op Gepland (openbaar) en de flyer mag drukklaar gedownload worden."
-                : "Voorlopige datum: het jaar kan niet op Gepland en de flyer blijft een ontwerp met het watermerk \"ONTWERP – gegevens nog niet bevestigd\". Een gewijzigde datum vraagt opnieuw bevestiging."}
+                : "Voorlopig: alles werkt al, alleen kan het jaar nog niet op Gepland en blijft de flyer een ontwerp. Pas aanvinken als beide besturen akkoord zijn."}
             </small>
           </div>
           <label className="field">
@@ -192,7 +191,7 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           </label>
         </div>
 
-        <h3>Inschrijvingsperiode en kaart</h3>
+        <h3>Inschrijvingsperiode</h3>
         <div className="gv-grid">
           <label className="field">
             <span>Inschrijven vanaf</span>
@@ -201,18 +200,6 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           <label className="field">
             <span>Inschrijven tot</span>
             <input type="datetime-local" value={draft.closesAt} onChange={(ev) => set("closesAt", ev.target.value)} />
-          </label>
-          <label className="field">
-            <span>Publicatiedatum van de kaart</span>
-            <input type="datetime-local" value={draft.mapPublishAt} onChange={(ev) => set("mapPublishAt", ev.target.value)} />
-            <small className="muted">Vanaf dit moment is de verkoopkaart openbaar, als het jaar Gepland is. Leeg = alleen met de hand publiceren.</small>
-          </label>
-          <label className="field">
-            <span>Publicatiemoment van de flyer</span>
-            <input type="datetime-local" value={draft.flyerPublishAt} onChange={(ev) => set("flyerPublishAt", ev.target.value)} />
-            <small className="muted">
-              Vanaf dit moment mag de flyer openbaar gedownload worden, maar alleen met een bevestigde datum en een gepland jaar. Leeg = alleen met de hand publiceren.
-            </small>
           </label>
           <div className="gv-checks">
             <label className="check">
@@ -226,30 +213,18 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           </div>
         </div>
         <p className="muted small">
-          Belgische tijd. "Vanaf" telt mee, "tot" niet. Inschrijven kan pas zodra datum, periode en voorwaarden zijn ingevuld en het jaar Gepland is.
+          Belgische tijd. "Vanaf" telt mee, "tot" niet. Leeg = inschrijven dicht. Inschrijven kan pas zodra datum, periode en voorwaarden zijn ingevuld en het jaar Gepland is.
           {preview(draft.opensAt) && preview(draft.closesAt) && ` Nu ingevuld: ${formatDateTime(preview(draft.opensAt))} tot ${formatDateTime(preview(draft.closesAt))}.`}
         </p>
 
-        <h3>Contact per wijk</h3>
-        <ul className="gv-contacts">
-          {ctx.associations.map((a) => (
-            <li key={a.id}>
-              <strong>{a.name}</strong>: {[a.contactEmail, a.contactPhone].filter(Boolean).join(" · ") || "geen contactgegevens"}
-            </li>
-          ))}
-        </ul>
-        <p className="muted small">Dit staat op de flyer en de wijkwebsite. Wijzigen kan bij Wijken.</p>
-
-        <h3>Deelnameprijs</h3>
+        <h3>Deelnamevoorwaarden</h3>
         <label className="field">
-          <span>Prijs (vrije tekst, optioneel)</span>
+          <span>Deelnameprijs (vrije tekst, optioneel)</span>
           <input value={draft.priceText} onChange={(ev) => set("priceText", ev.target.value)} placeholder="Leeg = geen prijs vermeld" />
           <small className="muted">Er is geen betaalsysteem: dit is alleen een tekst op de website.</small>
         </label>
-
-        <h3>Deelnamevoorwaarden</h3>
         <label className="field">
-          <span>Tekst</span>
+          <span>Voorwaarden</span>
           <textarea rows={6} value={draft.conditionsText} onChange={(ev) => set("conditionsText", ev.target.value)} />
         </label>
         <label className="field gv-short">
@@ -260,10 +235,8 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
             Deelnemers bevestigen een versie; publiceer geen gewijzigde voorwaarden zonder goedkeuring van beide besturen.
           </small>
         </label>
-
-        <h3>Melding over publieke adrespublicatie</h3>
         <label className="field">
-          <span>Tekst</span>
+          <span>Melding over het adres op de publieke kaart</span>
           <textarea rows={5} value={draft.addressNoticeText} onChange={(ev) => set("addressNoticeText", ev.target.value)} />
         </label>
         <label className="field gv-short">
@@ -272,13 +245,83 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
           {addressChanged && <small className="muted">De tekst is gewijzigd: er komt een nieuwe versie, tenzij je er zelf een invult.</small>}
         </label>
 
-        <h3>Teksten van de evenementpagina</h3>
+        <h3>Praktische informatie</h3>
+        <p className="muted small">De teksten op de evenementpagina van de wijkwebsite. Logo's, kleuren en contact per wijk staan bij Wijken.</p>
         {TEXT_FIELDS.map(([key, label]) => (
           <label className="field" key={key}>
             <span>{label}</span>
             <textarea rows={4} value={draft.texts[key]} onChange={(ev) => set("texts", { ...draft.texts, [key]: ev.target.value })} />
           </label>
         ))}
+
+        <h3>Publicatie</h3>
+        <div className="gv-grid">
+          <label className="field">
+            <span>Status van het jaar</span>
+            <select value={draft.status} onChange={(ev) => set("status", ev.target.value as GarageEventStatus)}>
+              {(Object.keys(EVENT_STATUS_LABELS) as GarageEventStatus[]).map((s) => (
+                <option key={s} value={s}>
+                  {EVENT_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+            <small className="muted">Concept en Afgesloten zijn niet openbaar. Gepland toont het evenement op de wijkwebsite (vraagt een bevestigde datum).</small>
+          </label>
+          <label className="field">
+            <span>Publieke kaart vanzelf openbaar vanaf</span>
+            <input type="datetime-local" value={draft.mapPublishAt} onChange={(ev) => set("mapPublishAt", ev.target.value)} />
+            <small className="muted">Alleen als het jaar Gepland is. Leeg = alleen met de knop hieronder.</small>
+          </label>
+          <label className="field">
+            <span>Flyer vanzelf te downloaden vanaf</span>
+            <input type="datetime-local" value={draft.flyerPublishAt} onChange={(ev) => set("flyerPublishAt", ev.target.value)} />
+            <small className="muted">Alleen met een bevestigde datum en een gepland jaar. Leeg = alleen met de knop hieronder.</small>
+          </label>
+        </div>
+        <dl className="gv-facts">
+          <div>
+            <dt>Publieke kaart</dt>
+            <dd>
+              <span className={`badge badge-${e.mapPublic ? "ok" : "muted"}`}>{e.mapPublic ? "Openbaar" : "Niet openbaar"}</span>{" "}
+              <a href={garageHref("verkoopkaart")}>voorvertoning</a>
+              {editable && (
+                <>
+                  {" "}
+                  {e.mapPublishedAt || e.mapPublic ? (
+                    <button type="button" className="btn btn-small" onClick={() => void publish("kaart", false, "De kaart offline halen? Bezoekers zien ze niet meer (binnen een minuut). Een gepland moment vervalt ook.")}>
+                      Offline halen
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-small" disabled={e.status !== "gepland"} onClick={() => void publish("kaart", true, "De kaart nu publiceren? Alle goedgekeurde locaties die publiek mogen, zijn dan voor iedereen zichtbaar.")}>
+                      Nu publiceren
+                    </button>
+                  )}
+                </>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Flyer op de website</dt>
+            <dd>
+              <span className={`badge badge-${e.flyerPublishedAt ? "ok" : "muted"}`}>{e.flyerPublishedAt ? "Gepubliceerd" : "Niet gepubliceerd"}</span>{" "}
+              <a href={garageHref("flyer")}>flyer maken</a>
+              {editable && (
+                <>
+                  {" "}
+                  {e.flyerPublishedAt ? (
+                    <button type="button" className="btn btn-small" onClick={() => void publish("flyer", false, "De flyer niet meer aanbieden op de website?")}>
+                      Offline halen
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-small" disabled={!flyerAllowed} onClick={() => void publish("flyer", true, "De flyer aanbieden op de website?")}>
+                      Nu publiceren
+                    </button>
+                  )}
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
 
         <h3>Nummering van de verkooplocaties</h3>
         <div className="gv-grid">
@@ -293,18 +336,9 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
             <small className="muted">Zodra er nummers uitgegeven zijn, kan de nummering niet meer wijzigen.</small>
           </label>
         </div>
-
-        <h3>Bevestigingsmail</h3>
-        <div className="gv-mail">
-          <label className="check">
-            <input type="checkbox" checked={draft.confirmMail} disabled={!editable} onChange={(ev) => set("confirmMail", ev.target.checked)} />
-            <span>Bevestigingsmail naar de deelnemer na inschrijving</span>
-          </label>
-          <p className="note">
-            Staat standaard uit. Zet dit pas aan na toestemming van Gert: daarna krijgt elke nieuwe inschrijving een echte
-            bevestigingsmail (wie eerder inschreef, krijgt er achteraf geen).
-          </p>
-        </div>
+        <p className="muted small">
+          Automatische bevestigingsmails zet je aan bij <a href={garageHref("communicatie")}>Communicatie</a>.
+        </p>
       </fieldset>
 
       {editable && (
