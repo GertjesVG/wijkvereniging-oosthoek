@@ -19,6 +19,7 @@ import {
   MAP_ATTRIBUTION,
   MAP_URL,
   REGISTRATION_QR_URL,
+  REGISTRATION_URL,
   addressText,
   associationColors,
   dateLong,
@@ -26,6 +27,7 @@ import {
   fileBase,
   groupLocations,
   hoursText,
+  periodText,
   type FlyerEvent,
   type LocationGroup,
 } from "./gegevens.ts";
@@ -78,6 +80,11 @@ export type FlyerModel = {
   // Ontwerp: de datum is niet bevestigd of het jaar is niet gepland. Elke pagina krijgt dan een rode ontwerpvermelding en er is
   // geen drukklare download (zie downloadAllowed).
   draft: boolean;
+  // Voor de inschrijvingsflyer: periode als tekst (null = nog niet ingesteld), inschrijven voorbij, prijs en info voor verkopers.
+  periodLine: string | null;
+  registrationEnded: boolean;
+  priceText: string | null;
+  sellerInfo: string[];
 };
 
 const paragraphs = (value: string | undefined) =>
@@ -111,6 +118,10 @@ export function buildModel(input: FlyerInput): FlyerModel {
     sponsors: paragraphs(event.texts.sponsors).join(" · ") || null,
     qrUrl: MAP_URL,
     draft: input.event.draft === true,
+    periodLine: periodText(event.period),
+    registrationEnded: event.registrationEnded === true,
+    priceText: event.priceText,
+    sellerInfo: paragraphs(event.texts.verkopersinfo),
   };
 }
 
@@ -688,6 +699,105 @@ export function drawDetail(s: Surface, model: FlyerModel, group: ModelGroup, bit
 
 // ---------- Samenstellen ----------
 
+// ---------- Inschrijvingsflyer (besluit Gert 05-12-2026) ----------
+// Tweede soort flyer uit dezelfde generator, voor wie wil verkopen: QR-code rechtstreeks naar het inschrijfformulier (de
+// permanente link REGISTRATION_QR_URL), datum en uren zodra bevestigd, de logo's van de wijken, de inschrijvingsperiode en
+// praktische informatie. Geen kaart en geen adressen. De bezoekersflyer (drawFront) verwijst alleen naar de kaart.
+
+const LIGHT_YELLOW: Rgb = [253, 243, 200];
+
+export const REGISTRATION_STEPS = [
+  `Scan de QR-code of surf naar ${REGISTRATION_URL.replace(/^https?:\/\//, "")}.`,
+  "Vul je naam, je e-mailadres en het adres waar je verkoopt in. Je wijk wordt automatisch bepaald.",
+  "Je ziet meteen een bevestiging op het scherm. Daarna keurt je wijkvereniging je deelname goed.",
+];
+
+export function drawRegistration(s: Surface, model: FlyerModel, logos: Logo[], size: PageSize) {
+  const k = size.width / 595;
+  const W = size.width;
+  const m = 40 * k;
+  s.rect(0, 0, W, size.height, { fill: WHITE });
+  draftBackground(s, model, size);
+  // Kop: logo's van de wijken en de titel.
+  const headH = 166 * k;
+  s.rect(0, 0, W, headH, { fill: GREEN });
+  s.rect(0, headH, W, 5 * k, { fill: YELLOW });
+  const lw = 96 * k;
+  const lh = 70 * k;
+  const gap = 14 * k;
+  let lx = (W - (logos.length * lw + Math.max(0, logos.length - 1) * gap)) / 2;
+  for (const logo of logos) {
+    logoBox(s, logo, lx, 22 * k, lw, lh, k);
+    lx += lw + gap;
+  }
+  const titleLines = wrap(model.title, 24 * k, W - 2 * m, true).slice(0, 2);
+  titleLines.forEach((line, i) => s.text(W / 2, (titleLines.length > 1 ? 122 : 132) * k + i * 26 * k, 24 * k, line, { bold: true, color: WHITE, align: "center" }));
+
+  let y = headH + 40 * k;
+  s.text(W / 2, y, 22 * k, "Schrijf je in als verkoper", { bold: true, color: GREEN, align: "center" });
+  y += 28 * k;
+  const when = [model.dateLine, model.hoursLine].filter(Boolean).join(" · ");
+  s.text(W / 2, y, 14 * k, fit(when, 14 * k, W - 2 * m, true), { bold: true, color: NAVY, align: "center" });
+  // Inschrijvingsperiode.
+  y += 18 * k;
+  const boxH = 50 * k;
+  s.rect(m, y, W - 2 * m, boxH, { fill: LIGHT_YELLOW });
+  s.text(W / 2, y + 15 * k, 8 * k, "INSCHRIJVEN", { bold: true, color: GREEN, align: "center" });
+  const period = model.periodLine ? `Inschrijven kan ${model.periodLine}.` : "De inschrijvingsperiode wordt nog bekendgemaakt.";
+  wrap(period, 10.5 * k, W - 2 * m - 20 * k, true)
+    .slice(0, 2)
+    .forEach((line, i) => s.text(W / 2, y + 30 * k + i * 13 * k, 10.5 * k, line, { bold: true, color: NAVY, align: "center" }));
+  // QR-code naar het formulier.
+  y += boxH + 16 * k;
+  const qr = 196 * k;
+  drawQr(s, (W - qr) / 2, y, qr, REGISTRATION_QR_URL);
+  y += qr + 20 * k;
+  s.text(W / 2, y, 13 * k, "Scan de code en schrijf je in", { bold: true, color: NAVY, align: "center" });
+  y += 15 * k;
+  s.text(W / 2, y, 9 * k, REGISTRATION_URL.replace(/^https?:\/\//, ""), { color: MUTED, align: "center" });
+  // Zo werkt het.
+  y += 30 * k;
+  const bottom = size.height - 52 * k;
+  s.text(m, y, 8.5 * k, "ZO WERKT HET", { bold: true, color: GREEN });
+  y += 15 * k;
+  REGISTRATION_STEPS.forEach((step, i) => {
+    s.text(m, y, 9.5 * k, `${i + 1}.`, { bold: true, color: GREEN });
+    y = paragraph(s, m + 16 * k, y, W - 2 * m - 16 * k, 9.5 * k, step, 12.5 * k, 2) + 3 * k;
+  });
+  // Praktisch: info voor verkopers (anders de praktische info), prijs en contact.
+  const info = [...(model.sellerInfo.length ? model.sellerInfo : model.practical), ...(model.priceText ? [`Deelname: ${model.priceText}`] : [])];
+  if (info.length && y < bottom - 30 * k) {
+    y += 12 * k;
+    s.text(m, y, 8.5 * k, "PRAKTISCH", { bold: true, color: GREEN });
+    y += 15 * k;
+    for (const text of info) {
+      if (y > bottom - 14 * k) break;
+      y = paragraph(s, m, y, W - 2 * m, 9 * k, text, 11.5 * k, Math.max(1, Math.floor((bottom - y) / (11.5 * k)))) + 4 * k;
+    }
+  }
+  if (model.contact && y < bottom - 4 * k) paragraph(s, m, y + 2 * k, W - 2 * m, 8 * k, model.contact, 10 * k, 2, { color: MUTED });
+  // Voettekst zonder kaartvermelding of versie van de adressen (er staan geen adressen op).
+  draftBands(s, model, size);
+  const fy = size.height - 30 * k;
+  s.line(28 * k, fy, W - 28 * k, fy, LINE, 0.8);
+  s.text(28 * k, fy + 14 * k, 6.8 * k, `${model.draft ? "ONTWERP · " : ""}Inschrijvingsflyer · gemaakt ${model.generated}`, { color: MUTED });
+}
+
+export type RegistrationDownload = "inschrijving-a4" | "inschrijving-a3" | "inschrijving-png";
+
+// Een inschrijvingsflyer heeft geen zin meer als het inschrijven voorbij is; een ontwerp alleen als A4-ontwerp-pdf.
+export const allowedRegistrationDownloads = (model: Pick<FlyerModel, "draft" | "registrationEnded">): RegistrationDownload[] =>
+  model.registrationEnded ? [] : model.draft ? ["inschrijving-a4"] : ["inschrijving-a4", "inschrijving-a3", "inschrijving-png"];
+
+export type RegistrationComposition = { model: FlyerModel; page: Page };
+
+export async function composeRegistration(input: FlyerInput, size: "A4" | "A3" = "A4"): Promise<RegistrationComposition> {
+  const model = buildModel(input);
+  const logos = await logosOf(model);
+  const s = SIZES[size];
+  return { model, page: { id: "inschrijving", label: "Inschrijvingsflyer", width: s.width, height: s.height, draw: (surface) => drawRegistration(surface, model, logos, s) } };
+}
+
 export type Composition = {
   model: FlyerModel;
   size: PageSize;
@@ -703,6 +813,19 @@ export type Composition = {
 
 export type ComposeOptions = { size: "A4" | "A3"; pxPerPt: number; tiles: boolean };
 
+// De logo's van de wijken (hoogstens 3): een ingesteld logo, anders het Oosthoek-logo voor Oosthoek, anders de naam.
+const OOSTHOEK_LOGO = "/sinterklaas/assets/oosthoek-logo-2026.webp";
+async function logosOf(model: FlyerModel): Promise<Logo[]> {
+  const groups = model.groups.slice(0, 3);
+  const images = await Promise.all(
+    groups.map((g) => {
+      const src = g.association.logo ?? (g.association.id === "oosthoek" ? OOSTHOEK_LOGO : null);
+      return src ? loadImage(src) : Promise.resolve(null);
+    }),
+  );
+  return groups.map((g, i) => ({ name: g.association.name, color: g.color, bitmap: images[i] }));
+}
+
 export async function compose(input: FlyerInput, options: ComposeOptions): Promise<Composition> {
   const model = buildModel(input);
   const size = SIZES[options.size];
@@ -712,10 +835,8 @@ export async function compose(input: FlyerInput, options: ComposeOptions): Promi
   const colors = associationColors(input.event.associations, input.locations);
   const colorOf = (l: PublicMapLocation) => colors.get(l.association) ?? "#24583d";
   const common = { pxPerPt: options.pxPerPt, k, tiles: options.tiles, colorOf };
-  const OOSTHOEK_LOGO = "/sinterklaas/assets/oosthoek-logo-2026.webp";
-  const logoSources = model.groups.map((g) => g.association.logo ?? (g.association.id === "oosthoek" ? OOSTHOEK_LOGO : null));
-  const [logoImages, overview, details, fullDetails] = await Promise.all([
-    Promise.all(logoSources.map((src) => (src ? loadImage(src) : Promise.resolve(null)))),
+  const [logos, overview, details, fullDetails] = await Promise.all([
+    logosOf(model),
     L.overview && withMap.length > 1
       ? renderMap(withMap.flatMap((g) => g.located), {
           ...common,
@@ -743,7 +864,7 @@ export async function compose(input: FlyerInput, options: ComposeOptions): Promi
   if (model.unmapped) warnings.push(`${model.unmapped} verkooplocatie${model.unmapped === 1 ? " heeft" : "s hebben"} nog geen plaats op de kaart en staan alleen in de lijst.`);
 
   const assets: Assets = {
-    logos: model.groups.map((g, i) => ({ name: g.association.name, color: g.color, bitmap: logoImages[i] })).slice(0, 3),
+    logos,
     overview: overview?.canvas ?? null,
     details: details.map((d) => d.canvas),
   };
@@ -892,6 +1013,13 @@ export function buildPdf(comp: Composition, kind: PdfKind): Uint8Array<ArrayBuff
   return doc.build();
 }
 
+// Inschrijvingsflyer als PDF (één pagina).
+function registrationPdf(comp: RegistrationComposition): Uint8Array<ArrayBuffer> {
+  const doc = new PdfDocument(`${comp.model.title} – inschrijvingsflyer`);
+  comp.page.draw(new PdfSurface(doc.addPage({ width: comp.page.width, height: comp.page.height }), doc, new Map()));
+  return doc.build();
+}
+
 // ---------- Downloaden ----------
 
 export function save(data: BlobPart, type: string, name: string) {
@@ -939,6 +1067,21 @@ export async function download(input: FlyerInput, kind: Download, tiles: boolean
     }
   }
   return comp.warnings;
+}
+
+export async function downloadRegistrationFlyer(input: FlyerInput, kind: RegistrationDownload): Promise<void> {
+  const model = buildModel(input);
+  if (!allowedRegistrationDownloads(model).includes(kind))
+    throw new Error(model.registrationEnded ? "Het inschrijven is voorbij: een inschrijvingsflyer heeft geen zin meer." : "Een ontwerp kan alleen als ontwerp-pdf (A4).");
+  const base = `${fileBase(input.event.year)}-inschrijven${model.draft ? "-ONTWERP" : ""}`;
+  if (kind === "inschrijving-png") {
+    const comp = await composeRegistration(input, "A4");
+    const blob = await toBlob(renderPage(comp.page, 300 / 72));
+    if (blob) save(blob, "image/png", `${base}.png`);
+    return;
+  }
+  const size = kind === "inschrijving-a3" ? "A3" : "A4";
+  save(registrationPdf(await composeRegistration(input, size)), "application/pdf", `${base}-${size.toLowerCase()}.pdf`);
 }
 
 // ---------- Afdrukbare QR-code voor inschrijven ----------

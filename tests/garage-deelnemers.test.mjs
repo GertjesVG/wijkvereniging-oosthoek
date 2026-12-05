@@ -16,8 +16,21 @@ import { duplicateMap, saleKeyOf } from "../server/garage.ts";
 import { handleGaragePublic } from "../server/garage-publiek.ts";
 import { GARAGE_LINKS, linkPage } from "../garage-links.mjs";
 import { routeUrl } from "../src/garage/publiek/route.ts";
-import { DRAFT_TEXT, REGISTRATION_QR_URL } from "../src/garage/flyer/gegevens.ts";
-import { allowedDownloads, buildModel, downloadAllowed, drawDetail, drawFront, drawList, layoutList, registrationQrSvg, SIZES } from "../src/garage/flyer/maak.ts";
+import { DRAFT_TEXT, MAP_URL, REGISTRATION_QR_URL, momentText } from "../src/garage/flyer/gegevens.ts";
+import {
+  allowedDownloads,
+  allowedRegistrationDownloads,
+  buildModel,
+  downloadAllowed,
+  drawDetail,
+  drawFront,
+  drawList,
+  drawRegistration,
+  layoutList,
+  registrationQrSvg,
+  SIZES,
+} from "../src/garage/flyer/maak.ts";
+import { registrationEnded } from "../src/garage/regels.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -759,6 +772,54 @@ test("flyer: zolang de datum niet bevestigd is staat op elke pagina de ontwerpve
   }
   // Generatiedatum en versie staan op elke pagina (voettekst).
   for (const texts of pagesOf(final)) assert.ok(texts.some((t) => /Gemaakt .* versie [0-9A-F]{6}/.test(t)), "generatiedatum en versie");
+});
+
+test("twee soorten flyer: inschrijvingsflyer (formulier, periode, geen adressen) en bezoekersflyer (QR naar de kaart)", () => {
+  const associations = [
+    { id: "oosthoek", name: "Wijkvereniging Oosthoek", color: "#24583d", logo: null },
+    { id: "hemelrijk", name: "Wijk Hemelrijk", color: "#1f7aab", logo: null },
+  ];
+  const location = { label: "O-001", street: "Zandstraat", number: "12", box: null, association: "Wijkvereniging Oosthoek", color: "#24583d", categories: [], lat: 51.33, lon: 4.87 };
+  const period = { opensAt: "2027-02-01T08:00:00.000Z", closesAt: "2027-04-10T21:59:00.000Z" };
+  const event = { year: 2027, title: "Garageverkoop 2027", eventDate: "2027-04-24", startTime: "09:00", endTime: "16:00", texts: { verkopersinfo: "Je verkoopt aan je eigen huis." }, priceText: "gratis", associations, period };
+  const textsOf = (model) => {
+    const r = recorder();
+    drawRegistration(r.surface, model, model.groups.map((g) => ({ name: g.association.name, color: g.color, bitmap: null })), SIZES.A4);
+    return r.texts;
+  };
+  const model = buildModel({ event, locations: [location] });
+  const texts = textsOf(model);
+  assert.ok(texts.includes("Schrijf je in als verkoper"));
+  assert.ok(texts.some((t) => t.includes("zaterdag 24 april 2027")), "datum en uren");
+  assert.ok(texts.some((t) => t.includes("Inschrijven kan van maandag 1 februari 2027, 9.00 uur")), "inschrijvingsperiode in Belgische tijd");
+  assert.ok(texts.includes("wijkvereniging-oosthoek.pages.dev/garageverkoop/inschrijven"), "de permanente link staat erbij");
+  assert.ok(texts.join(" ").includes("Wijkvereniging Oosthoek") && texts.join(" ").includes("Wijk Hemelrijk"), "beide wijken (logo of naam)");
+  assert.ok(texts.some((t) => t.includes("Je verkoopt aan je eigen huis.")) && texts.some((t) => t.includes("Deelname: gratis")));
+  assert.ok(!texts.some((t) => t.includes("Zandstraat") || t.includes("O-001")), "geen adressen of nummers op de inschrijvingsflyer");
+  assert.ok(!texts.some((t) => t.includes("ONTWERP")));
+  assert.deepEqual(allowedRegistrationDownloads(model), ["inschrijving-a4", "inschrijving-a3", "inschrijving-png"]);
+  // Geen periode: "volgt"; ontwerp: rode vermelding en alleen een ontwerp-pdf.
+  const draft = buildModel({ event: { ...event, period: null, draft: true }, locations: [] });
+  assert.ok(textsOf(draft).includes("De inschrijvingsperiode wordt nog bekendgemaakt."));
+  assert.ok(textsOf(draft).some((t) => t.includes(DRAFT_TEXT)));
+  assert.deepEqual(allowedRegistrationDownloads(draft), ["inschrijving-a4"]);
+  // Inschrijven voorbij: geen inschrijvingsflyer meer.
+  assert.deepEqual(allowedRegistrationDownloads(buildModel({ event: { ...event, registrationEnded: true }, locations: [] })), []);
+  // De bezoekersflyer verwijst alleen naar de kaart, nooit naar het formulier.
+  assert.equal(model.qrUrl, MAP_URL);
+  const front = recorder();
+  drawFront(front.surface, model, { logos: [], overview: null, details: [] }, SIZES.A4, 1, 1);
+  assert.ok(!front.texts.some((t) => t.includes("garageverkoop/qr") || t.includes("garageverkoop/inschrijven") || t.includes("Schrijf je in")));
+  assert.equal(momentText("2027-04-10T21:59:00.000Z"), "zaterdag 10 april 2027, 23.59 uur");
+});
+
+test("inschrijven voorbij: pas na het einde van de periode en als de inschrijving niet meer openstaat", () => {
+  const e = { status: "gepland", event_date: "2027-04-24", reg_opens_at: "2027-02-01T08:00:00.000Z", reg_closes_at: "2027-04-10T21:59:00.000Z", conditions_text: "x", conditions_version: "1", auto_open: 1, auto_close: 1 };
+  assert.equal(registrationEnded(e, "2027-03-01T00:00:00.000Z"), false, "tijdens de periode");
+  assert.equal(registrationEnded(e, "2027-04-11T00:00:00.000Z"), true, "na het einde");
+  assert.equal(registrationEnded({ ...e, auto_close: 0 }, "2027-04-11T00:00:00.000Z"), false, "blijft open tot een beheerder sluit");
+  assert.equal(registrationEnded({ ...e, reg_closes_at: null, reg_opens_at: null }, "2027-04-11T00:00:00.000Z"), false, "zonder periode niet voorbij");
+  assert.equal(registrationEnded({ ...e, status: "concept" }, "2026-12-05T00:00:00.000Z"), false, "concept vóór het einde: ontwerp, niet voorbij");
 });
 
 test("flyer: de inschrijf-QR verwijst naar de permanente link zonder jaartal", () => {

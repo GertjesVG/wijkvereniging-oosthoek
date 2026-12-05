@@ -213,7 +213,7 @@ test("publicDataset: dezelfde locaties als de openbare kaart, ook vóór publica
   assert.deepEqual(before.locations.map((l) => l.label), ["O-001", "O-002", "H-001"]);
   assert.deepEqual(before.locations, await publicLocations(db, await event(), true), "zelfde functie, zelfde velden");
   for (const l of before.locations) assert.deepEqual(Object.keys(l).sort(), [...LOCATION_KEYS].sort());
-  assert.deepEqual(Object.keys(before.event).sort(), ["associations", "draft", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+  assert.deepEqual(Object.keys(before.event).sort(), ["associations", "draft", "endTime", "eventDate", "period", "priceText", "registrationEnded", "startTime", "texts", "title", "year"]);
   assert.deepEqual(before.event.associations.map((a) => Object.keys(a).sort()), [["color", "id", "logo", "name"], ["color", "id", "logo", "name"]]);
   const text = JSON.stringify(before);
   for (const value of PERSONAL) assert.ok(!text.includes(value), `de dataset bevat ${value}`);
@@ -325,7 +325,7 @@ test("datum en uren in gewone woorden; ontbrekend = Datum volgt", () => {
 test("datasetFromPublic: de openbare website-antwoorden worden dezelfde dataset; zonder evenement niets", () => {
   const garage = { year: 2027, id: "garageverkoop-2027", title: "Garageverkoop 2027", eventDate: "2027-05-02", startTime: "09:00", endTime: "16:00", associations: assocs, texts: {}, priceText: null, mapPublic: true, flyerPublished: true };
   const data = datasetFromPublic(garage, [{ ...locations[0], email: "verkoper@example.org" }]);
-  assert.deepEqual(Object.keys(data.event).sort(), ["associations", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+  assert.deepEqual(Object.keys(data.event).sort(), ["associations", "endTime", "eventDate", "period", "priceText", "registrationEnded", "startTime", "texts", "title", "year"]);
   assert.deepEqual(Object.keys(data.locations[0]).sort(), [...LOCATION_KEYS].sort());
   assert.deepEqual([data.published, data.flyerPublished], [true, true]);
   assert.equal(datasetFromPublic({ ...garage, year: null, title: null }, []), null);

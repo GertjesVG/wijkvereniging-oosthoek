@@ -151,6 +151,12 @@ export function registrationState(e: EventTiming, now = new Date().toISOString()
   return autoOpen && !autoClose ? "open" : "closed";
 }
 
+// Het inschrijven is voorbij: de periode is om en de inschrijving staat niet (meer) open. Een jaar zonder periode of nog
+// niet gepland is niet "voorbij" (de inschrijvingsflyer is dan een ontwerp).
+export function registrationEnded(e: EventTiming, now = new Date().toISOString()): boolean {
+  return e.reg_closes_at !== null && now >= e.reg_closes_at && registrationState(e, now) !== "open";
+}
+
 export type VisibilityRow = {
   location_id: number | null;
   status: GarageStatus;
@@ -307,3 +313,7 @@ export function accessOf(u: { role: AdminRole; rights: AdminRights }): AccessLin
     { event: "Andere evenementen en verenigingsbeheer", text: "· geen toegang", level: "geen" },
   ];
 }
+
+// Wissen van persoonsgegevens (AVG): de vervangtekst in tekstkolommen en het woord dat de beheerder typt om te bevestigen.
+export const ERASED_TEXT = "[gewist]";
+export const ERASE_CONFIRM = "WISSEN";

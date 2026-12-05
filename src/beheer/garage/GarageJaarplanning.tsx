@@ -2,6 +2,7 @@
 // instellingen, teksten, voorwaarden en wijken van het vorige jaar over, nooit deelnemers, locaties of datums.
 import { useState, type FormEvent } from "react";
 import { garage } from "../../garage/client";
+import { EraseConfirm } from "./GarageDeelnemer";
 import { ErrorNote, useAction } from "../ui";
 import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, eventDateText, isMainRole, readOnlyNote, type GarageContext } from "./ui";
 
@@ -81,6 +82,23 @@ export function GarageJaarplanning({ ctx }: { ctx: GarageContext }) {
           </div>
         )}
       </section>
+
+      {main && event?.status === "afgesloten" && (
+        <section className="panel" aria-labelledby="gj-erase">
+          <h2 id="gj-erase">Persoonsgegevens van {event.year}</h2>
+          <p className="muted small">
+            Voorstel bewaartermijn (nog niet goedgekeurd door beide besturen): 31 december van het jaar van de garageverkoop. Er wordt niets automatisch gewist.
+          </p>
+          <EraseConfirm
+            label="Persoonsgegevens van dit jaar wissen"
+            text={`Naam, e-mail, telefoon, adressen en opmerkingen van alle inschrijvingen van ${event.year} verdwijnen, ook uit de mailhistoriek. De nummers en de tellingen blijven.`}
+            erase={async () => {
+              const r = await garage.eraseYear(event.year);
+              return `Gewist: ${r.registrations} inschrijvingen, ${r.mails} mailregels, ${r.exclusions} uitsluitingen en ${r.locations} locaties.`;
+            }}
+          />
+        </section>
+      )}
 
       <form className="panel gv-form" onSubmit={submit} aria-labelledby="gj-new">
         <h2 id="gj-new">Nieuw jaar voorbereiden</h2>

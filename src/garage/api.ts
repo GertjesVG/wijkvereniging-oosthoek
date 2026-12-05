@@ -228,7 +228,12 @@ export type GarageRegistration = {
   createdAt: string;
   updatedAt: string;
   cancelledAt: string | null;
+  // Moment waarop de persoonsgegevens gewist zijn (naam, e-mail, telefoon, adressen en opmerkingen zijn dan weg); anders null.
+  erasedAt: string | null;
 };
+
+// Uitkomst van "Persoonsgegevens wissen": aantallen, nooit gegevens.
+export type GarageErasure = { registrations: number; mails: number; exclusions: number; locations: number };
 
 export type GeoStatus = "gevonden" | "niet_gevonden" | "handmatig";
 

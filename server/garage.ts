@@ -12,6 +12,7 @@ import type {
   AssociationTest,
   GarageAdminMap,
   GarageDashboard,
+  GarageErasure,
   GarageEvent,
   GarageEventStatus,
   GarageGeo,
@@ -30,6 +31,8 @@ import { assignAssociation, type Parity, type StreetRule } from "../src/garage/w
 import {
   APPROVED,
   DEFAULT_NUMBERING,
+  ERASED_TEXT,
+  ERASE_CONFIRM,
   GARAGE_STATUSES,
   GEO_NOT_FOUND,
   canEditIn,
@@ -46,6 +49,7 @@ import {
   parseCategories,
   personalScope,
   publicMap,
+  registrationEnded,
   registrationState,
   registrationVisible,
   seesUnassigned,
@@ -616,6 +620,7 @@ function toRegistration(
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     cancelledAt: r.cancelled_at,
+    erasedAt: r.erased_at,
   };
 }
 
@@ -1027,7 +1032,7 @@ async function dashboard(db: D1Database, event: EventRow): Promise<GarageDashboa
     db
       .prepare("SELECT association_id, status, COUNT(*) AS n FROM garage_registrations WHERE event_id = ?1 GROUP BY association_id, status")
       .bind(event.id),
-    db.prepare("SELECT id, association_id, label, lat FROM garage_locations WHERE event_id = ?1").bind(event.id),
+    db.prepare("SELECT id, association_id, label, lat, street FROM garage_locations WHERE event_id = ?1").bind(event.id),
     db
       .prepare(
         `SELECT association_id, SUM(publish = 0) AS not_public, SUM(publication_withdrawn_at IS NOT NULL) AS withdrawn
@@ -1036,7 +1041,7 @@ async function dashboard(db: D1Database, event: EventRow): Promise<GarageDashboa
       .bind(event.id),
   ]);
   const countRows = counts.results as { association_id: string | null; status: GarageStatus; n: number }[];
-  const locationRows = locations.results as { id: number; association_id: string; label: string; lat: number | null }[];
+  const locationRows = locations.results as { id: number; association_id: string; label: string; lat: number | null; street: string }[];
   const visibleRows = visible.results as { association_id: string | null; not_public: number; withdrawn: number }[];
   const shown = new Set((await publicLocations(db, event)).map((l) => l.label));
   // Status van de laatste mail per inschrijving (dezelfde bron als het overzicht van de inschrijvingen), geteld per wijk.
@@ -1070,7 +1075,7 @@ async function dashboard(db: D1Database, event: EventRow): Promise<GarageDashboa
         byStatus,
         locations: own.length,
         publicLocations: own.filter((l) => shown.has(l.label)).length,
-        withoutPosition: own.filter((l) => l.lat === null).length,
+        withoutPosition: own.filter((l) => l.lat === null && l.street !== ERASED_TEXT).length,
         notPublic: flags?.not_public ?? 0,
         withdrawn: flags?.withdrawn ?? 0,
         mail: mailOf(a.id),
@@ -1351,7 +1356,7 @@ async function geocode(request: Request, env: GarageEnv, db: D1Database, actor: 
   const againRegistrations = ids(body.registrationIds);
   const { results } = await db
     .prepare(
-      `SELECT * FROM garage_locations WHERE event_id = ?1 AND association_id IN (SELECT value FROM json_each(?2))
+      `SELECT * FROM garage_locations WHERE event_id = ?1 AND association_id IN (SELECT value FROM json_each(?2)) AND street <> '${ERASED_TEXT}'
        AND (CASE WHEN ?3 = '[]' THEN geo_status IS NULL ELSE id IN (SELECT value FROM json_each(?3)) AND COALESCE(geo_status, '') <> 'handmatig' END)
        ORDER BY seq`,
     )
@@ -1450,6 +1455,7 @@ async function setPosition(request: Request, db: D1Database, actor: Actor, id: n
   const location = await db.prepare("SELECT * FROM garage_locations WHERE id = ?1").bind(id).first<LocationRow>();
   if (!location) return NOT_FOUND("Onbekende locatie.");
   if (!canSeeEvent(actor, location.event_id) || !canEditIn(actor, location.association_id)) return DENIED();
+  if (location.street === ERASED_TEXT) return fail(409, "VERBODEN", "De gegevens van deze locatie zijn gewist.");
   const body = (await readJson(request)) ?? {};
   const now = nowIso();
   if (body.reset === true) {
@@ -1474,6 +1480,7 @@ async function setPosition(request: Request, db: D1Database, actor: Actor, id: n
 // Handmatige positie van het verkoopadres van één inschrijving (zelfde rechten als de locatie: de eigen wijk, of de hoofdbeheerder).
 // Heeft de inschrijving al een locatie, dan krijgt ook die de positie: één positie per verkoopadres.
 async function setRegistrationPosition(request: Request, db: D1Database, actor: Actor, current: RegistrationRow) {
+  if (current.erased_at) return fail(409, "VERBODEN", "De gegevens van deze inschrijving zijn gewist.");
   const body = (await readJson(request)) ?? {};
   const now = nowIso();
   const reset = body.reset === true;
@@ -1828,6 +1835,96 @@ async function saveStreet(request: Request, db: D1Database, actor: Actor, curren
   return json(toStreet(row!), current ? 200 : 201);
 }
 
+// ---------- Persoonsgegevens wissen (AVG) ----------
+
+// De wis-statements voor één inschrijving (registrationId) of alle inschrijvingen van een jaar (null). De aanroeper voert ze
+// in ÉÉN db.batch uit (één transactie) en telt per statement de teruggegeven rijen (RETURNING id), in deze volgorde:
+// [mails, uitsluitingen, locaties, inschrijvingen]. De inschrijvingen komen als laatste: de e-mailregel zoekt het adres van
+// de inschrijving nog op in de (dan nog ongewiste) rij.
+// Blijft staan: id, nummer, wijk, status, categorieën, locatie-koppeling en tijdstempels, zodat de tellingen blijven kloppen.
+// Mails en uitsluitingen: de rijen van de inschrijving zelf (registration_id) en rijen zonder inschrijving met hetzelfde adres,
+// maar alleen zolang geen andere niet-gewiste inschrijving van dat jaar dat adres heeft. Gedeelde locaties blijven staan zolang
+// een andere niet-gewiste inschrijving ze gebruikt; het nummer (label, seq) blijft altijd, zodat nummers nooit hergebruikt worden.
+export function garageEraseStatements(db: D1Database, eventId: string, registrationId: number | null, now: string): D1PreparedStatement[] {
+  const E = `'${ERASED_TEXT}'`;
+  const own = "(SELECT lower(trim(email)) FROM garage_registrations WHERE id = ?2)";
+  const mailOfSomeoneElse = `EXISTS (SELECT 1 FROM garage_registrations o WHERE o.event_id = ?1 AND o.id <> ?2 AND o.erased_at IS NULL AND lower(trim(o.email)) = ${own})`;
+  const garageMails = `(SELECT s.id FROM comm_sends s JOIN comm_newsletters n ON n.id = s.newsletter_id
+       WHERE n.event_id = ?1 OR n.id IN (SELECT newsletter_id FROM comm_garage WHERE event_id = ?1))`;
+  return [
+    db
+      .prepare(
+        `UPDATE comm_recipients SET email = ${E}, error = NULL, lease_until = NULL, updated_at = ?3,
+           reason = CASE WHEN status IN ('wachtend', 'in_verwerking') THEN 'Gegevens gewist vóór verzending' ELSE reason END,
+           status = CASE WHEN status IN ('wachtend', 'in_verwerking') THEN 'overgeslagen' ELSE status END
+         WHERE email <> ${E} AND send_id IN ${garageMails}
+           AND (?2 IS NULL OR registration_id = ?2 OR (registration_id IS NULL AND lower(trim(email)) = ${own} AND NOT ${mailOfSomeoneElse}))
+         RETURNING id`,
+      )
+      .bind(eventId, registrationId, now),
+    db
+      .prepare(
+        `UPDATE comm_exclusions SET email = ${E}
+         WHERE email <> ${E} AND newsletter_id IN (SELECT n.id FROM comm_newsletters n WHERE n.event_id = ?1 OR n.id IN (SELECT newsletter_id FROM comm_garage WHERE event_id = ?1))
+           AND (?2 IS NULL OR (lower(trim(email)) = ${own} AND NOT ${mailOfSomeoneElse}))
+         RETURNING id`,
+      )
+      .bind(eventId, registrationId),
+    db
+      .prepare(
+        `UPDATE garage_locations SET street = ${E}, house_number = ${E}, box = NULL, lat = NULL, lon = NULL, geo_status = NULL, geo_detail = NULL,
+           address_key = 'gewist-' || id, updated_at = ?3
+         WHERE event_id = ?1 AND street <> ${E}
+           AND (?2 IS NULL OR (id = (SELECT location_id FROM garage_registrations WHERE id = ?2)
+             AND NOT EXISTS (SELECT 1 FROM garage_registrations o WHERE o.location_id = garage_locations.id AND o.id <> ?2 AND o.erased_at IS NULL)))
+         RETURNING id`,
+      )
+      .bind(eventId, registrationId, now),
+    db
+      .prepare(
+        `UPDATE garage_registrations SET first_name = ${E}, last_name = ${E}, email = ${E}, street = ${E}, house_number = ${E},
+           phone = NULL, box = NULL, sale_street = NULL, sale_number = NULL, sale_box = NULL, participant_note = NULL, internal_note = NULL,
+           lat = NULL, lon = NULL, geo_status = NULL, geo_detail = NULL, geo_checked_at = NULL, source_detail = NULL,
+           erased_at = ?3, updated_at = ?3
+         WHERE event_id = ?1 AND erased_at IS NULL AND (?2 IS NULL OR id = ?2)
+         RETURNING id`,
+      )
+      .bind(eventId, registrationId, now),
+  ];
+}
+
+const erasureOf = (results: { results: unknown[] }[]): GarageErasure => ({
+  mails: results[0].results.length,
+  exclusions: results[1].results.length,
+  locations: results[2].results.length,
+  registrations: results[3].results.length,
+});
+
+// Alleen de hoofdbeheerder (de aanroeper controleert dat); bevestiging = het woord WISSEN. Werkt in elke jaarstatus (een AVG-verzoek).
+async function eraseRegistration(request: Request, db: D1Database, actor: Actor, current: RegistrationRow) {
+  const body = (await readJson(request)) ?? {};
+  if (body.confirm !== ERASE_CONFIRM) return invalid({ confirm: `Typ ${ERASE_CONFIRM} om te bevestigen.` });
+  if (current.erased_at) return fail(409, "VERBODEN", "De persoonsgegevens van deze inschrijving zijn al gewist.");
+  const results = await db.batch([
+    ...garageEraseStatements(db, current.event_id, current.id, nowIso()),
+    // Het logboek bevat alleen het nummer van de inschrijving, nooit naam of e-mail.
+    auditStatement(db, actor, "persoonsgegevens gewist", `inschrijving ${current.id}`, current.event_id, current.association_id),
+  ]);
+  return json(erasureOf(results as { results: unknown[] }[]));
+}
+
+// Alle inschrijvingen van een afgesloten jaar. Nooit automatisch: de bewaartermijn is nog een voorstel.
+async function eraseYear(request: Request, db: D1Database, actor: Actor, event: EventRow) {
+  const body = (await readJson(request)) ?? {};
+  if (body.confirm !== ERASE_CONFIRM) return invalid({ confirm: `Typ ${ERASE_CONFIRM} om te bevestigen.` });
+  if (event.status !== "afgesloten") return fail(409, "VERBODEN", "Wis pas na de garageverkoop: zet het jaar eerst op afgesloten.");
+  const results = await db.batch([
+    ...garageEraseStatements(db, event.id, null, nowIso()),
+    auditStatement(db, actor, "persoonsgegevens gewist", `jaar ${event.year}`, event.id, null),
+  ]);
+  return json(erasureOf(results as { results: unknown[] }[]));
+}
+
 // ---------- Logboek ----------
 
 async function auditLog(db: D1Database, actor: Actor) {
@@ -1862,6 +1959,9 @@ export async function publicDataset(db: D1Database, event: EventRow): Promise<Pu
       associations: associations.map((a) => ({ id: a.id, name: a.name, color: a.color, logo: logoPath(a) })),
       // Datum niet bevestigd of jaar niet gepland: de flyer is een ontwerp (watermerk, geen drukklare download).
       draft: isDraft(event),
+      // Voor de inschrijvingsflyer: de periode, en of het inschrijven voorbij is (dan geen inschrijvingsflyer meer).
+      period: event.reg_opens_at && event.reg_closes_at ? { opensAt: event.reg_opens_at, closesAt: event.reg_closes_at } : null,
+      registrationEnded: registrationEnded(event),
     },
     locations: await publicLocations(db, event, true),
     published: mapPublic(event),
@@ -1943,6 +2043,7 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       if (action === "export" && method === "GET") return exportXlsx(db, actor, event, url);
       if (action === "deelnemerslijst" && method === "GET") return participantList(db, actor, event, url);
       if (action === "publieke-dataset" && method === "GET") return json(await publicDataset(db, event));
+      if (action === "wissen" && method === "POST") return isMain(actor) ? eraseYear(request, db, actor, event) : DENIED();
       return NOT_FOUND();
     }
     if (section === "inschrijvingen") {
@@ -1950,6 +2051,8 @@ export async function handleGarageAdmin(request: Request, env: GarageEnv, actor:
       const current = id ? await db.prepare(`${REGISTRATION_SQL} WHERE r.id = ?1`).bind(id).first<RegistrationRow>() : null;
       if (!current) return NOT_FOUND("Onbekende inschrijving.");
       const event = (await loadEvent(db, current.event_id))!;
+      // Wissen: alleen de hoofdbeheerder, in elke jaarstatus (eigen controle, vóór de wijkrechten hieronder).
+      if (action === "wissen" && method === "POST") return isMain(actor) ? eraseRegistration(request, db, actor, current) : DENIED();
       const all = await allAssociationIds(db);
       if (!canSeeEvent(actor, event.id) || !mayRead(actor, all, current.association_id)) return DENIED();
       if (!action && method === "GET") return json((await toRegistrations(db, event, actor, [current]))[0]);

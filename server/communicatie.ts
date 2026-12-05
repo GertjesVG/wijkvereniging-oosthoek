@@ -371,8 +371,11 @@ async function garageMessages(db: D1Database, row: NewsletterRow) {
   ]);
   const single = scope?.registration_id !== null && scope?.registration_id !== undefined;
   const byRegistration = perWijk && perRegistration(contentOf(row));
+  // Gezamenlijke algemene mail (besluit Gert 05-12-2026): één identiek bericht per adres, via de wijk van de oudste
+  // inschrijving van dat adres (de lijst is gesorteerd op id; de eerste wint). Persoonlijke inhoud blijft per inschrijving.
+  const joint = perWijk && scope !== null && scope.association_id === null && !single;
   const keyOf = (email: string, registrationId: number | null, sender: string | null) =>
-    !perWijk ? email : byRegistration ? `${email}|r${registrationId ?? ""}` : `${email}|w${sender ?? ""}`;
+    !perWijk ? email : byRegistration ? `${email}|r${registrationId ?? ""}` : joint ? email : `${email}|w${sender ?? ""}`;
   const entries: RecipientEntry[] = (registrations.results as { id: number; email: string; association_id: string | null }[]).map((r) => {
     const email = normalizeEmail(r.email);
     if (r.association_id === null && (perWijk || !single)) return { email, key: `${email}|geen`, noWijk: true, ...(perWijk ? { registrationId: r.id, sender: null } : {}) };
@@ -1785,8 +1788,12 @@ function describeScope(info: GarageScope) {
         ? `Deelnemers van alle wijken samen (gezamenlijke mail) met status ${statuses}`
         : `Deelnemers van ${info.associationName ?? info.associationId} met status ${statuses}`;
   const noWijk = info.registrationId === null ? " Een inschrijving zonder wijk krijgt niets tot de wijk gekend is." : "";
+  const once =
+    info.registrationId === null && info.associationId === null
+      ? "Elk adres krijgt deze gezamenlijke mail één keer, via de wijk van zijn eerste inschrijving"
+      : "Elk adres krijgt de mail één keer";
   return (
-    `${who}. Elk adres krijgt de mail één keer per wijk, en één keer per inschrijving als de mail een inschrijvingsnummer, ` +
+    `${who}. ${once}, en één keer per inschrijving als de mail een inschrijvingsnummer, ` +
     `verkoopadres, status of locatienummer bevat. Elke wijk verstuurt via haar eigen e-mailverbinding.${noWijk} ` +
     "De lijst wordt vastgelegd op het moment van verzenden."
   );
@@ -2571,7 +2578,12 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
       const send = id ? await db.prepare("SELECT newsletter_id FROM comm_sends WHERE id = ?1").bind(id).first<{ newsletter_id: number }>() : null;
       if (!send) return fail(404, "NIET_GEVONDEN", "Onbekende verzending.");
       if (!(await newsletterAllowed(db, actor, send.newsletter_id))) return DENIED();
-      return await retryFailed(db, id!, body);
+      const res = await retryFailed(db, id!, body);
+      if (res.status < 300) {
+        const s = await db.prepare("SELECT event_id, association_id FROM comm_garage WHERE newsletter_id = ?1").bind(send.newsletter_id).first<{ event_id: string; association_id: string | null }>();
+        await auditStatement(db, actor, "mislukte mails opnieuw", `mail ${send.newsletter_id}`, s?.event_id ?? null, s?.association_id ?? null).run();
+      }
+      return res;
     }
     if (sub === "nieuwsbrieven") {
       if (!key && method === "GET") {
@@ -2596,6 +2608,12 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
       if (action === "ontvangers" && method === "GET") return json(await garageRecipients(env, db, actor, row, scope));
       if (action === "historiek" && method === "GET") return json(await garageHistory(env, db, actor, row));
       if (method !== "POST") return fail(404, "NIET_GEVONDEN", "Onbekende beheeropdracht.");
+      // Logboek (§18): wie een Garageverkoopmail goedkeurde, testte, verstuurde, plande of stopte. Alleen het mailnummer en
+      // de wijk, nooit adressen of inhoud.
+      const logged = async (res: Response, what: string) => {
+        if (res.status < 300) await auditStatement(db, actor, what, `mail ${row.id}`, row.event_id, scope.association_id).run();
+        return res;
+      };
       switch (action) {
         case "afbeeldingen":
           return await uploadImage(request, env, db, row, GARAGE_BASE);
@@ -2610,7 +2628,7 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
         }
         case "goedkeuren":
           if (await foreignImage(db, actor, contentOf(row))) return fail(400, "VALIDATIE", "Een afbeelding in deze mail hoort niet bij jouw Garageverkoopmails.");
-          return (await approve(db, row, body, await senderLogoBytes(env, db, scope))) ?? (await fresh());
+          return await logged((await approve(db, row, body, await senderLogoBytes(env, db, scope))) ?? (await fresh()), "mail goedgekeurd");
         case "test": {
           const to = await garageTestRecipients(db, actor, body.to);
           if (to instanceof Response) return to;
@@ -2618,16 +2636,16 @@ export async function handleGarageCommunication(request: Request, env: CommEnv, 
           const perWijk = (await loadConnections(db)) !== null;
           // Een testmail gaat alleen naar de eigen testadressen; zonder afzenderwijk via de centrale verbinding.
           const testSenders = perWijk ? await sendersOf(db, scope, true) : [];
-          return await sendTest(db, row, body, to, testSenders.length ? testSenders : undefined);
+          return await logged(await sendTest(db, row, body, to, testSenders.length ? testSenders : undefined), "testmail verstuurd");
         }
         case "versturen":
-          return await sendNow(db, row, body);
+          return await logged(await sendNow(db, row, body), "mail verstuurd");
         case "plannen":
-          return (await schedule(db, row, body)) ?? (await fresh());
+          return await logged((await schedule(db, row, body)) ?? (await fresh()), "mail gepland");
         case "annuleren":
-          return (await unschedule(db, row)) ?? (await fresh());
+          return await logged((await unschedule(db, row)) ?? (await fresh()), "planning geannuleerd");
         case "stoppen":
-          return await stop(db, row, body);
+          return await logged(await stop(db, row, body), "verzending gestopt");
         case "uitsluiten": {
           const visible = await visibleEmails(db, actor, row.event_id);
           const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";

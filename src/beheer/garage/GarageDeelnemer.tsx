@@ -1,8 +1,9 @@
 // Garageverkoop › Deelnemersbeheer (opdracht §8): alle gegevens van één deelnemer, wijzigen, en de communicatiehistoriek.
 // Zonder gekozen deelnemer: zoeken in de inschrijvingen van het gekozen jaar.
-import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import type { GarageRegistration, GarageStatus } from "../../garage/api";
-import { GARAGE_STATUSES } from "../../garage/regels";
+import { ERASE_CONFIRM, GARAGE_STATUSES } from "../../garage/regels";
 import { garage, type RegistrationPatch } from "../../garage/client";
 import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
@@ -116,6 +117,56 @@ function Picker({ ctx }: { ctx: GarageContext }) {
   );
 }
 
+// Persoonsgegevens wissen met bevestiging: de gebruiker typt WISSEN (zoals bij "Bewaren en wissen"). Ook gebruikt door Jaarplanning.
+// erase doet het wissen en geeft de melding terug die daarna getoond wordt.
+export function EraseConfirm({ label, text, erase }: { label: string; text: ReactNode; erase: () => Promise<string> }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const action = useAction();
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (typed !== ERASE_CONFIRM) return;
+    const message = await action.run(erase);
+    if (message !== undefined) {
+      setDone(message);
+      setOpen(false);
+      setTyped("");
+    }
+  }
+  return (
+    <>
+      {open ? (
+        <form className="erase-confirm" onSubmit={(e) => void submit(e)}>
+          <p>
+            <strong>Let op: dit kan niet ongedaan gemaakt worden.</strong> {text}
+          </p>
+          <label className="field">
+            <span>Typ {ERASE_CONFIRM} om te bevestigen</span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" disabled={action.busy} />
+          </label>
+          <div className="actions">
+            <button type="submit" className="btn btn-danger btn-small" disabled={action.busy || typed !== ERASE_CONFIRM}>
+              Definitief wissen
+            </button>
+            <button type="button" className="btn btn-small btn-quiet" disabled={action.busy} onClick={() => { setOpen(false); setTyped(""); }}>
+              Annuleren
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="actions">
+          <button type="button" className="btn btn-small btn-danger" onClick={() => setOpen(true)}>
+            <Trash2 size={14} aria-hidden="true" /> {label}
+          </button>
+        </div>
+      )}
+      {done && <p className="note" role="status">{done}</p>}
+      <ErrorNote>{action.error}</ErrorNote>
+    </>
+  );
+}
+
 // Positie van het verkoopadres: zien, opnieuw opzoeken of met de hand aanduiden (zelfde rechten als de locatie).
 function PositionPanel({ ctx, reg, onChange }: { ctx: GarageContext; reg: GarageRegistration; onChange: (r: GarageRegistration) => void }) {
   const { me, event } = ctx;
@@ -209,7 +260,7 @@ function PositionPanel({ ctx, reg, onChange }: { ctx: GarageContext; reg: Garage
 }
 
 function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
-  const { events, associations } = ctx;
+  const { me, events, associations } = ctx;
   const load = useLoad(() => garage.registration(id), [id]);
   const reg = load.data;
   const saved = useMemo(() => (reg ? draftOf(reg) : null), [reg]);
@@ -335,6 +386,11 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
             </div>
           )}
         </dl>
+        {reg.erasedAt && (
+          <p className="note gv-check" role="status">
+            <strong>Gegevens gewist op {formatDateTime(reg.erasedAt)}.</strong> Naam, e-mail, telefoon, adressen en opmerkingen zijn weg, ook uit de mailhistoriek. Het nummer en de tellingen blijven.
+          </p>
+        )}
         {reg.duplicates.length > 0 && (
           <p className="note gv-check" role="status">
             <strong>Zelfde verkoopadres</strong> als{" "}
@@ -348,6 +404,7 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
         )}
       </section>
 
+      {!reg.erasedAt && (
       <form className="panel gv-form" onSubmit={submit} aria-labelledby="gdn-edit">
         <h2 id="gdn-edit">Gegevens</h2>
         <div className="gv-grid">
@@ -472,7 +529,25 @@ function Detail({ ctx, id }: { ctx: GarageContext; id: number }) {
         <ErrorNote>{action.error}</ErrorNote>
       </form>
 
-      <PositionPanel ctx={ctx} reg={reg} onChange={(r) => load.setData(r)} />
+      )}
+
+      {!reg.erasedAt && <PositionPanel ctx={ctx} reg={reg} onChange={(r) => load.setData(r)} />}
+
+      {isMainRole(me) && !reg.erasedAt && (
+        <section className="panel" aria-labelledby="gdn-erase">
+          <h2 id="gdn-erase">Persoonsgegevens wissen</h2>
+          <p className="muted small">Voor een verzoek van de deelnemer (AVG). Dit kan in elke fase van het jaar.</p>
+          <EraseConfirm
+            label="Persoonsgegevens wissen"
+            text="Naam, e-mail, telefoon, adressen en opmerkingen verdwijnen ook uit de mailhistoriek. Het nummer en de tellingen blijven."
+            erase={async () => {
+              await garage.eraseRegistration(reg.id);
+              load.setData(await garage.registration(reg.id));
+              return "Persoonsgegevens gewist.";
+            }}
+          />
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="gdn-comm">
         <h2 id="gdn-comm">Communicatiehistoriek</h2>

@@ -2,7 +2,20 @@
 // (FlyerGenerator.tsx) en door de wijkwebsite (downloadbare flyer). Alles gebeurt in de browser, uit de openbare dataset.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText, Image as ImageIcon, Map as MapIcon, QrCode, RefreshCw } from "lucide-react";
-import { allowedDownloads, compose, download, downloadRegistrationQr, renderPage, type Composition, type Download as DownloadKind } from "./maak";
+import {
+  allowedDownloads,
+  allowedRegistrationDownloads,
+  compose,
+  composeRegistration,
+  download,
+  downloadRegistrationFlyer,
+  downloadRegistrationQr,
+  renderPage,
+  type Composition,
+  type Download as DownloadKind,
+  type RegistrationComposition,
+  type RegistrationDownload,
+} from "./maak";
 import { DRAFT_TEXT, REGISTRATION_QR_URL, REGISTRATION_URL, type PublicDataset } from "./gegevens";
 import "./flyer.css";
 
@@ -16,6 +29,16 @@ const BUTTONS: { kind: DownloadKind; label: string; hint: string; icon: typeof F
   { kind: "lijst", label: "Adressenlijst", hint: "Alleen de lijst met nummers (PDF)", icon: FileText },
   { kind: "detail", label: "Detailkaarten per wijk", hint: "Een PNG per wijk", icon: MapIcon },
 ];
+
+const REGISTRATION_BUTTONS: { kind: RegistrationDownload; label: string; hint: string; icon: typeof FileText }[] = [
+  { kind: "inschrijving-a4", label: "PDF A4", hint: "Inschrijvingsflyer om te drukken", icon: FileText },
+  { kind: "inschrijving-a3", label: "PDF A3", hint: "Hetzelfde op affichegrootte", icon: FileText },
+  { kind: "inschrijving-png", label: "PNG hoge resolutie", hint: "Om te delen (mail, Facebook, WhatsApp)", icon: ImageIcon },
+];
+
+// Twee soorten flyer uit dezelfde generator (besluit Gert 05-12-2026): de bezoekersflyer (kaart, adressen en nummers; QR
+// naar de kaart) en, alleen in het beheer, de inschrijvingsflyer (QR rechtstreeks naar het inschrijfformulier).
+type FlyerKind = "bezoekers" | "inschrijving";
 
 export default function FlyerStudio({
   dataset,
@@ -37,6 +60,39 @@ export default function FlyerStudio({
   const [composing, setComposing] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const input = { event: dataset.event, locations: dataset.locations };
+  const [kind, setKind] = useState<FlyerKind>("bezoekers");
+  const [reg, setReg] = useState<RegistrationComposition | null>(null);
+  const registration = mode === "beheer" && kind === "inschrijving";
+
+  useEffect(() => {
+    if (!registration) return;
+    let current = true;
+    setError(null);
+    composeRegistration({ event: dataset.event, locations: [] })
+      .then((result) => current && setReg(result))
+      .catch(() => current && setError("De voorvertoning kon niet gemaakt worden. Probeer het opnieuw."));
+    return () => {
+      current = false;
+    };
+  }, [registration, dataset]);
+
+  useEffect(() => {
+    const box = canvas.current;
+    if (!box || !registration || !reg) return;
+    const drawn = renderPage(reg.page, PREVIEW_PX_PER_PT);
+    drawn.setAttribute("role", "img");
+    drawn.setAttribute("aria-label", "Voorvertoning: inschrijvingsflyer");
+    box.replaceChildren(drawn);
+  }, [registration, reg]);
+
+  async function runRegistration(which: RegistrationDownload) {
+    setError(null);
+    try {
+      await downloadRegistrationFlyer({ event: dataset.event, locations: [] }, which);
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "Het bestand kon niet gemaakt worden. Probeer het opnieuw.");
+    }
+  }
 
   useEffect(() => {
     if (!started) return;
@@ -60,14 +116,14 @@ export default function FlyerStudio({
   const pages = comp ? [comp.front, ...comp.lists, ...comp.details] : [];
   useEffect(() => {
     const box = canvas.current;
-    if (!box || !comp) return;
+    if (!box || !comp || registration) return;
     const target = pages[Math.min(page, pages.length - 1)];
     const drawn = renderPage(target, PREVIEW_PX_PER_PT);
     drawn.setAttribute("role", "img");
     drawn.setAttribute("aria-label", `Voorvertoning: ${target.label}`);
     box.replaceChildren(drawn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [comp, page]);
+  }, [comp, page, registration]);
 
   async function run(kind: DownloadKind) {
     setBusy(kind);
@@ -92,8 +148,75 @@ export default function FlyerStudio({
       setError("De QR-code kon niet gemaakt worden. Probeer het opnieuw.");
     }
   }
+  const kindSwitch = mode === "beheer" && (
+    <div className="flyer-tabs" role="tablist" aria-label="Soort flyer">
+      <button type="button" role="tab" aria-selected={kind === "bezoekers"} className={kind === "bezoekers" ? "is-active" : undefined} onClick={() => setKind("bezoekers")}>
+        Bezoekersflyer (kaart en adressen)
+      </button>
+      <button type="button" role="tab" aria-selected={kind === "inschrijving"} className={kind === "inschrijving" ? "is-active" : undefined} onClick={() => setKind("inschrijving")}>
+        Inschrijvingsflyer (QR naar het formulier)
+      </button>
+    </div>
+  );
+
+  if (registration) {
+    const allowedReg = allowedRegistrationDownloads({ draft, registrationEnded: dataset.event.registrationEnded === true });
+    return (
+      <div className="flyer-studio">
+        {kindSwitch}
+        <p className="flyer-hint">
+          Voor wie wil verkopen: de QR-code leidt rechtstreeks naar het inschrijfformulier (<code>{REGISTRATION_QR_URL}</code>). Met de logo's van de wijken, de datum
+          zodra die bevestigd is, en de inschrijvingsperiode. Geen kaart en geen adressen.
+        </p>
+        {dataset.event.registrationEnded === true && (
+          <p className="flyer-note flyer-note-warn" role="status">
+            <strong>Het inschrijven is voorbij.</strong> Een inschrijvingsflyer heeft geen zin meer; gebruik de bezoekersflyer (die heeft geen inschrijf-QR).
+          </p>
+        )}
+        {draft && dataset.event.registrationEnded !== true && (
+          <p className="flyer-note flyer-note-error" role="status">
+            <strong>{DRAFT_TEXT}.</strong> Zolang de datum niet bevestigd is, kan je alleen een ontwerp-pdf (A4) met de rode ontwerpvermelding bewaren.
+          </p>
+        )}
+        <div className="flyer-preview" aria-busy={!reg}>
+          {!reg && <p className="flyer-loading">De voorvertoning wordt gemaakt…</p>}
+          <div ref={canvas} className={reg ? "flyer-canvas" : "flyer-canvas is-busy"} />
+        </div>
+        {reg && <p className="flyer-version">Gemaakt {reg.model.generated} · inschrijvingsflyer</p>}
+        <div className="flyer-downloads">
+          <h3>Downloaden</h3>
+          <div className="flyer-grid">
+            {REGISTRATION_BUTTONS.map(({ kind: which, label, hint, icon: Icon }) => (
+              <button
+                type="button"
+                className="flyer-btn"
+                key={which}
+                disabled={!reg || !allowedReg.includes(which)}
+                title={allowedReg.includes(which) ? undefined : dataset.event.registrationEnded ? "Het inschrijven is voorbij" : "Pas mogelijk als de datum bevestigd is"}
+                onClick={() => void runRegistration(which)}
+              >
+                <Icon size={17} aria-hidden="true" />
+                <span>
+                  <strong>{draft && which === "inschrijving-a4" ? "Ontwerp-PDF A4" : label}</strong>
+                  <small>{draft && which === "inschrijving-a4" ? "Met ontwerpvermelding, niet drukklaar" : hint}</small>
+                </span>
+                <Download size={15} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && (
+          <p className="flyer-note flyer-note-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flyer-studio">
+      {kindSwitch}
       {draft && (
         <p className="flyer-note flyer-note-error" role="status">
           <strong>{DRAFT_TEXT}.</strong> De datum is nog niet bevestigd of het jaar is nog niet gepland. Je ziet een ontwerp met een rode vermelding op elke pagina;

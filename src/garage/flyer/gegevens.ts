@@ -25,6 +25,9 @@ export type FlyerEvent = {
   // true = ontwerp: de datum is niet bevestigd of het jaar is niet gepland. De flyer toont "ONTWERP – gegevens nog niet
   // bevestigd" en geeft geen drukklare download. Ontbreekt = bevestigd (de openbare website kent alleen geplande jaren).
   draft?: boolean;
+  // Inschrijvingsperiode (ISO-tijdstippen) en of het inschrijven voorbij is: voor de inschrijvingsflyer.
+  period?: { opensAt: string; closesAt: string } | null;
+  registrationEnded?: boolean;
 };
 
 // GET /api/beheer/garage/evenementen/<jaar>/publieke-dataset: wat de openbare kaart toont of zou tonen. Dezelfde functie
@@ -132,6 +135,23 @@ export function hoursText(start: string | null, end: string | null): string | nu
   return null;
 }
 
+// "zaterdag 1 februari 2027, 9.00 uur" (Belgische tijd); null = ongeldig.
+export function momentText(iso: string): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = new Intl.DateTimeFormat("nl-BE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Brussels" }).format(d);
+  const time = new Intl.DateTimeFormat("nl-BE", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Brussels" }).format(d);
+  return `${day}, ${clock(time)}`;
+}
+
+// "van zaterdag 1 februari 2027, 9.00 uur tot zaterdag 10 april 2027, 23.59 uur"; null = geen (geldige) periode.
+export function periodText(period: { opensAt: string; closesAt: string } | null | undefined): string | null {
+  if (!period) return null;
+  const from = momentText(period.opensAt);
+  const to = momentText(period.closesAt);
+  return from && to ? `van ${from} tot ${to}` : null;
+}
+
 // Waar de flyer naar verwijst: de openbare kaart op de wijkwebsite (zelfde adres als WEBSITE_URL in src/communicatie en de
 // QR-codes van Sinterklaas: https://wijkvereniging-oosthoek.pages.dev/).
 export const WEBSITE_URL = "https://wijkvereniging-oosthoek.pages.dev/";
@@ -184,6 +204,8 @@ export function datasetFromPublic(garage: PublicGarage, locations: unknown): Pub
       texts: garage.texts,
       priceText: garage.priceText,
       associations: garage.associations,
+      period: garage.period,
+      registrationEnded: garage.registration === "closed" && garage.period !== null && new Date().toISOString() >= garage.period.closesAt,
     },
     locations: cleanLocations(locations),
     published: garage.mapPublic,

@@ -15,6 +15,7 @@ import type {
   AuditEntry,
   GarageAdminMap,
   GarageDashboard,
+  GarageErasure,
   GarageEvent,
   GarageParticipantList,
   GarageRegistration,
@@ -126,6 +127,9 @@ export const garage = {
   saveRegistration: (id: number, patch: RegistrationPatch) => request<GarageRegistration>("PATCH", `${GARAGE}/inschrijvingen/${id}`, patch),
   cancelRegistration: (id: number) => request<GarageRegistration>("POST", `${GARAGE}/inschrijvingen/${id}/annuleren`),
   withdrawRegistration: (id: number) => request<GarageRegistration>("POST", `${GARAGE}/inschrijvingen/${id}/intrekken`),
+  // Persoonsgegevens wissen (alleen hoofdbeheerder; het woord WISSEN is de bevestiging): één inschrijving, of alle van een afgesloten jaar.
+  eraseRegistration: (id: number) => request<GarageErasure>("POST", `${GARAGE}/inschrijvingen/${id}/wissen`, { confirm: "WISSEN" }),
+  eraseYear: (year: number) => request<GarageErasure>("POST", `${GARAGE}/evenementen/${year}/wissen`, { confirm: "WISSEN" }),
   map: (year: number) => request<GarageAdminMap>("GET", `${GARAGE}/evenementen/${year}/kaart`),
   // ids en registrationIds leeg = alle adressen die nog niet opgezocht zijn (hooguit 8 per aanvraag).
   geocode: (year: number, ids: number[] = [], registrationIds: number[] = []) =>
