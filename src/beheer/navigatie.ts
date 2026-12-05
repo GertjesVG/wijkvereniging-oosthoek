@@ -108,7 +108,8 @@ export type GarageView =
   | "wijken"
   | "straten";
 
-type GarageTab = { view: GarageView; label: string; roles: AdminRole[] };
+// hidden: een scherm met een eigen adres maar zonder tabblad (de deelnemersfiche opent in de lijst, zoals bij Sinterklaas).
+type GarageTab = { view: GarageView; label: string; roles: AdminRole[]; hidden?: true };
 type GarageSection = { label: string; hint: string; tabs: GarageTab[] };
 
 // Garageverkoop in zeven vaste onderdelen (opdracht 04-12-2026 §4), in deze volgorde. Een onderdeel met meer dan één
@@ -123,7 +124,7 @@ export const GARAGE_NAV: GarageSection[] = [
     hint: "Zoeken, controleren, goedkeuren, toevoegen en exporteren",
     tabs: [
       { view: "inschrijvingen", label: "Inschrijvingen", roles: MANAGERS },
-      { view: "deelnemers", label: "Deelnemersfiche", roles: MANAGERS },
+      { view: "deelnemers", label: "Deelnemersfiche", roles: MANAGERS, hidden: true },
     ],
   },
   { label: "Deelnemers op kaart", hint: "Waar de deelnemers verkopen; locaties controleren", tabs: [{ view: "kaart", label: "Deelnemers op kaart", roles: MANAGERS }] },
@@ -179,7 +180,7 @@ export const garageNavFor = (role: AdminRole): NavGroup<GarageView>[] => [
 
 // De tabbladen bovenaan een onderdeel (alleen als er meer dan één is voor deze rol).
 export function garageTabsFor(view: GarageView, role: AdminRole) {
-  const tabs = tabsFor(sectionOfView(view), role);
+  const tabs = tabsFor(sectionOfView(view), role).filter((t) => !t.hidden);
   return tabs.length > 1 ? tabs.map((t) => ({ view: t.view, label: t.label, href: garageHref(t.view), current: t.view === view })) : [];
 }
 

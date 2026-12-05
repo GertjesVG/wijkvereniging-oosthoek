@@ -86,7 +86,8 @@ test("Garageverkoop: zeven vaste onderdelen in de afgesproken volgorde (opdracht
 test("Garageverkoop: tabbladen binnen een onderdeel, alleen wat de rol mag; het menu duidt het onderdeel aan", () => {
   const labels = (view, role) => garageTabsFor(view, role).map((t) => `${t.label}${t.current ? "*" : ""}`);
   assert.deepEqual(labels("wijken", "hoofdbeheerder"), ["Evenement", "Wijken*", "Straten"]);
-  assert.deepEqual(labels("deelnemers", "garage_beheerder"), ["Inschrijvingen", "Deelnemersfiche*"]);
+  assert.deepEqual(labels("deelnemers", "garage_beheerder"), [], "de deelnemersfiche opent in de lijst: geen apart tabblad");
+  assert.deepEqual(labels("inschrijvingen", "hoofdbeheerder"), []);
   assert.deepEqual(labels("mail", "garage_beheerder"), ["Berichten", "Verzendhistoriek", "E-mailverbinding*"]);
   assert.deepEqual(labels("flyer", "alleen_lezen"), ["Publieke kaart", "Flyer en QR-code*"]);
   assert.deepEqual(labels("historiek", "alleen_lezen"), [], "maar één scherm: geen tabbladen");

@@ -32,21 +32,56 @@
 .garage > * {
   min-width: 0;
 }
+/* Bovenaan: het jaar, de datum en (hoofdbeheerder) de wijkkeuze; een wijkbeheerder ziet de eigen wijk. */
 .garage-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 10px 20px;
 }
-.garage-bar .eyebrow {
+.garage-event {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.garage-event strong {
+  font-size: 1.2rem;
+}
+.garage-event span:not(.badge) {
+  color: var(--muted);
+}
+.garage-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.garage-scope {
   margin: 0;
 }
-.garage-event {
-  margin: 2px 0 0;
+.garage-scope .btn {
+  gap: 7px;
+}
+.garage-scope .gv-legend-dot,
+.garage-own .gv-legend-dot {
+  margin: 0;
+}
+.garage-own {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 700;
 }
 .garage-year {
-  min-width: 180px;
+  min-width: 150px;
 }
 
 /* Tabbladen binnen een onderdeel (bv. Instellingen: Evenement, Wijken, Straten); zelfde uitzicht als .segmented */
@@ -562,5 +597,78 @@
   }
   .gv-short {
     max-width: none;
+  }
+}
+
+/* Overzicht: gezamenlijke tellingen, voortgang en kaart (GarageDashboard.tsx); bouwt op .stats, .sint-steps en .sint-status. */
+.gv-totals {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.gv-total {
+  border-top: 5px solid var(--brand);
+}
+.gv-total dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+}
+.gv-total dd {
+  font-size: 2.1rem;
+  color: var(--brand-dark);
+}
+.gv-total.is-dim,
+tr.is-dim {
+  opacity: 0.45;
+}
+.gv-progress {
+  margin: 16px 0 4px;
+}
+.gv-progress p {
+  margin: 0 0 6px;
+}
+.gv-progress-bar {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4ebe2;
+  border: 1px solid var(--line);
+}
+.gv-progress-bar i {
+  display: block;
+  height: 100%;
+}
+.gv-progress-bar i + i {
+  border-left: 2px solid #fff;
+}
+.gv-progress + .sint-subtitle {
+  margin-top: 18px;
+}
+.gv-alerts {
+  margin-top: 16px;
+}
+.gv-dash-box {
+  margin-top: 12px;
+}
+.gv-dash-map {
+  height: 420px;
+}
+.gv-perwijk th[scope="row"] {
+  white-space: nowrap;
+}
+.gv-legend-dot {
+  box-shadow: 0 0 0 1px #0003;
+  flex: none;
+}
+@media (max-width: 640px) {
+  .gv-dash-map {
+    height: 320px;
+  }
+  .gv-total dd {
+    font-size: 1.7rem;
+  }
+  .garage-scope {
+    width: 100%;
   }
 }

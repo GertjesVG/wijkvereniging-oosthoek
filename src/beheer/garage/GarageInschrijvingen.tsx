@@ -1,15 +1,16 @@
 // Garageverkoop › Inschrijvingen (ontwerp §4, opdracht §8): lijst met zoeken, sorteren en filters, handmatig toevoegen, status
 // wijzigen, annuleren, publicatie intrekken en de administratieve Excel-export. De server levert alleen de inschrijvingen
 // waarvan de gebruiker de persoonsgegevens mag zien; dit scherm gebruikt dezelfde grenzen alleen voor wat het toont.
-import { useMemo, useState, type FormEvent } from "react";
-import { Download, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChevronDown, Copy, Download, MapPin, Plus, Printer, RefreshCw } from "lucide-react";
+import { shortName } from "../../communicatie/verbinding";
 import type { GarageRegistration, GarageStatus } from "../../garage/api";
 import { GARAGE_STATUSES } from "../../garage/regels";
 import { downloadGarageExport, garage, type RegistrationInput } from "../../garage/client";
-import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
+import { Deelnemerfiche } from "./GarageDeelnemer";
 import { GarageDeelnemerslijst } from "./GarageDeelnemerslijst";
-import { MailBadge, PanelHead, STATUS_LABELS, StatusBadge, associationName, fold, geoState, isMainRole, sourceText, useLoad, type GarageContext } from "./ui";
+import { MailBadge, PanelHead, STATUS_LABELS, StatusBadge, WijkDot, associationName, fold, geoState, isMainRole, sourceText, useLoad, type GarageContext } from "./ui";
 
 export const addressOf = (street: string, houseNumber: string, box: string | null) => `${street} ${houseNumber}${box ? ` bus ${box}` : ""}`;
 export const saleAddress = (r: GarageRegistration) => (r.sale ? addressOf(r.sale.street, r.sale.houseNumber, r.sale.box) : addressOf(r.street, r.houseNumber, r.box));
@@ -186,41 +187,47 @@ function AddForm({ ctx, onAdded, onClose }: { ctx: GarageContext; onAdded: (r: G
   );
 }
 
-export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContext; initialStatus: string | null }) {
-  const { me, event, associations } = ctx;
+type MapFilter = "" | "publiek" | "niet" | "ingetrokken" | "zonder" | "niet_gevonden";
+
+export function GarageInschrijvingen({ ctx, initialStatus, openId = null }: { ctx: GarageContext; initialStatus: string | null; openId?: number | null }) {
+  const { me, event, associations, scope, colorOf } = ctx;
   const year = event!.year;
+  const main = isMainRole(me);
   const list = useLoad(() => garage.registrations(year), [year]);
   const [query, setQuery] = useState("");
-  const [wijk, setWijk] = useState("");
-  const [street, setStreet] = useState("");
   const [status, setStatus] = useState<GarageStatus | "">(GARAGE_STATUSES.includes(initialStatus as GarageStatus) ? (initialStatus as GarageStatus) : "");
-  const [visibility, setVisibility] = useState("");
-  const [kaart, setKaart] = useState("");
-  const [listing, setListing] = useState(false);
+  const [kaart, setKaart] = useState<MapFilter>("");
+  const [dubbel, setDubbel] = useState(false);
   const [sort, setSort] = useState<Sort>("nieuwste");
+  const [expanded, setExpanded] = useState<number | null>(openId);
   const [adding, setAdding] = useState(false);
+  const [listing, setListing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const action = useAction();
   const download = useAction();
 
-  const items = list.data ?? [];
-  const streets = useMemo(() => [...new Set(items.map((r) => (r.sale ? r.sale.street : r.street)))].sort(collator.compare), [items]);
-  const toCheck = items.filter((r) => r.status === "te_controleren").length;
+  // Vanaf de kaart of een melding: die ene deelnemer opengeklapt en in beeld.
+  useEffect(() => {
+    if (openId === null) return;
+    setExpanded(openId);
+    if (list.data) document.getElementById(`gv-reg-${openId}`)?.scrollIntoView({ block: "start" });
+  }, [openId, list.data]);
+
+  // Met een gekozen wijk (hoofdbeheerder) alleen die wijk; de opengevraagde deelnemer blijft altijd zichtbaar.
+  const items = useMemo(() => (list.data ?? []).filter((r) => !scope || r.associationId === scope || r.id === openId), [list.data, scope, openId]);
+  const count = (pick: (r: GarageRegistration) => boolean) => items.filter(pick).length;
+  const live = (r: GarageRegistration) => r.status !== "geannuleerd";
 
   const shown = useMemo(() => {
     const q = fold(query.trim());
     const wijkOf = (r: GarageRegistration) => associationName(associations, r.associationId);
     const filtered = items.filter((r) => {
-      if (wijk && (wijk === "geen" ? r.associationId !== null : r.associationId !== wijk)) return false;
-      if (street && (r.sale ? r.sale.street : r.street) !== street) return false;
       if (status && r.status !== status) return false;
-      if (visibility === "publiek" && publication(r).tone !== "ok") return false;
-      if (visibility === "niet" && r.publish) return false;
-      if (visibility === "ingetrokken" && !r.publicationWithdrawnAt) return false;
+      if (dubbel && r.duplicates.length === 0) return false;
+      if (kaart === "publiek" && publication(r).tone !== "ok") return false;
+      if (kaart === "niet" && (r.publish || r.status === "geannuleerd")) return false;
+      if (kaart === "ingetrokken" && !r.publicationWithdrawnAt) return false;
       if (kaart === "zonder" && (geoState(r).reliable || r.status === "geannuleerd")) return false;
       if (kaart === "niet_gevonden" && r.geo.status !== "niet_gevonden") return false;
-      if (kaart === "met" && !geoState(r).reliable) return false;
-      if (kaart === "dubbel" && r.duplicates.length === 0) return false;
       if (!q) return true;
       return fold([r.reference, r.firstName, r.lastName, r.email, r.phone ?? "", addressOf(r.street, r.houseNumber, r.box), saleAddress(r), r.location?.label ?? ""].join("\n")).includes(q);
     });
@@ -235,40 +242,82 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
       kaart: (a, b) => Number(geoState(a).reliable) - Number(geoState(b).reliable) || collator.compare(saleAddress(a), saleAddress(b)),
     };
     return [...filtered].sort(by[sort]);
-  }, [items, associations, query, wijk, street, status, visibility, kaart, sort]);
+  }, [items, associations, query, status, dubbel, kaart, sort]);
 
   const replace = (updated: GarageRegistration) => list.setData((all) => (all ? all.map((r) => (r.id === updated.id ? updated : r)) : all));
 
-  async function change(r: GarageRegistration, work: () => Promise<GarageRegistration>) {
-    setNotice(null);
-    const updated = await action.run(work);
-    if (updated) replace(updated);
-  }
-
-  // Wijken waarvan de gebruiker de persoonsgegevens mag exporteren.
-  // Lezen van de andere wijk geeft op zichzelf geen export (server: exportScope in src/garage/regels.ts).
+  // Wijken waarvan de gebruiker de persoonsgegevens mag exporteren; lezen van de andere wijk geeft op zichzelf geen export
+  // (server: exportScope in src/garage/regels.ts). Met een gekozen wijk alleen die.
   const exportable = associations.filter(
-    (a) => isMainRole(me) || a.id === me.associationId || (me.rights.alle_wijken_lezen === true && me.rights.alle_wijken_exporteren === true),
+    (a) => (main || a.id === me.associationId || (me.rights.alle_wijken_lezen === true && me.rights.alle_wijken_exporteren === true)) && (!scope || a.id === scope),
   );
   const mayExport = me.role !== "alleen_lezen" && exportable.length > 0;
-  const [exportWijk, setExportWijk] = useState("");
+  const exportWijk = scope && exportable.some((a) => a.id === scope) ? scope : undefined;
 
-  const filtersActive = query || wijk || street || status || visibility || kaart;
+  const filtersActive = query || status || kaart || dubbel;
+  const several = !scope && associations.length > 1;
 
   return (
     <section className="panel" aria-labelledby="gv-regs">
-      <PanelHead id="gv-regs" title={`Inschrijvingen ${year}`} hint="Alleen wat jouw rol mag zien. Namen en adressen horen enkel in dit beheer thuis.">
+      <PanelHead id="gv-regs" title={`Inschrijvingen ${year}`} hint={main ? undefined : "De deelnemers van je eigen wijk. Namen en adressen horen enkel in dit beheer thuis."}>
         <div className="actions">
           <button type="button" className="btn btn-small btn-quiet" onClick={() => void list.reload()} disabled={list.loading}>
             <RefreshCw size={15} aria-hidden="true" />
             Vernieuwen
           </button>
+          {mayExport && (
+            <button type="button" className="btn btn-small" disabled={download.busy} onClick={() => void download.run(() => downloadGarageExport(year, exportWijk))}>
+              <Download size={15} aria-hidden="true" />
+              {download.busy ? "Export maken…" : "Excel-export (.xlsx)"}
+            </button>
+          )}
+          {mayExport && (
+            <button type="button" className="btn btn-small" aria-expanded={listing} onClick={() => setListing((v) => !v)}>
+              <Printer size={15} aria-hidden="true" />
+              Deelnemerslijst
+            </button>
+          )}
           <button type="button" className="btn btn-small" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
             <Plus size={15} aria-hidden="true" />
             Handmatig toevoegen
           </button>
         </div>
       </PanelHead>
+      <ErrorNote>{download.error}</ErrorNote>
+
+      {list.data && (
+        <dl className="stats">
+          <div className="stat">
+            <dt>Ingeschreven</dt>
+            <dd>{count(live)}</dd>
+            <small>{several ? associations.map((a) => `${shortName(a.name)} ${items.filter((r) => live(r) && r.associationId === a.id).length}`).join(" · ") : "zonder geannuleerde"}</small>
+          </div>
+          <div className="stat">
+            <dt>Nieuw</dt>
+            <dd>{count((r) => r.status === "nieuw")}</dd>
+            <small>wachten op goedkeuring</small>
+          </div>
+          <div className="stat">
+            <dt>Te controleren</dt>
+            <dd>{count((r) => r.status === "te_controleren")}</dd>
+            <small>adres of wijk onzeker</small>
+          </div>
+          <div className="stat">
+            <dt>Goedgekeurd</dt>
+            <dd>{count((r) => r.status === "goedgekeurd" || r.status === "bevestigd")}</dd>
+            <small>met een vast nummer</small>
+          </div>
+          <div className="stat">
+            <dt>Op de kaart</dt>
+            <dd>{count((r) => live(r) && geoState(r).reliable)}</dd>
+            <small>{count((r) => live(r) && !geoState(r).reliable)} nog zonder plaats</small>
+          </div>
+          <div className="stat">
+            <dt>Geannuleerd</dt>
+            <dd>{count((r) => r.status === "geannuleerd")}</dd>
+          </div>
+        </dl>
+      )}
 
       {adding && (
         <AddForm
@@ -282,45 +331,12 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
         />
       )}
       {notice && <p className="note gv-note-ok" role="status">{notice}</p>}
-
-      {toCheck > 0 && (
-        <p className="note gv-check">
-          <strong>{toCheck} te controleren.</strong> De wijk of het adres staat niet vast; een beheerder moet de wijk kiezen voordat de inschrijving goedgekeurd kan worden.{" "}
-          {status !== "te_controleren" && (
-            <button type="button" className="linkish" onClick={() => setStatus("te_controleren")}>
-              Alleen die tonen
-            </button>
-          )}
-        </p>
-      )}
+      {mayExport && listing && <GarageDeelnemerslijst year={year} wijken={exportable} onClose={() => setListing(false)} />}
 
       <div className="filters">
         <label className="field search">
           <span>Zoeken</span>
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nummer, naam, e-mail, adres" autoComplete="off" />
-        </label>
-        <label className="field">
-          <span>Wijk</span>
-          <select value={wijk} onChange={(e) => setWijk(e.target.value)}>
-            <option value="">Alle wijken</option>
-            {associations.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-            <option value="geen">Wijk nog te kiezen</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>Straat</span>
-          <select value={street} onChange={(e) => setStreet(e.target.value)}>
-            <option value="">Alle straten</option>
-            {streets.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nummer, naam, e-mail of straat" autoComplete="off" />
         </label>
         <label className="field">
           <span>Status</span>
@@ -334,33 +350,29 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
           </select>
         </label>
         <label className="field">
-          <span>Publicatie</span>
-          <select value={visibility} onChange={(e) => setVisibility(e.target.value)}>
+          <span>Kaart</span>
+          <select value={kaart} onChange={(e) => setKaart(e.target.value as MapFilter)}>
             <option value="">Alle</option>
-            <option value="publiek">Mag op de kaart</option>
+            <option value="publiek">Mag op de openbare kaart</option>
             <option value="niet">Niet publiek</option>
-            <option value="ingetrokken">Ingetrokken</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>Kaartstatus</span>
-          <select value={kaart} onChange={(e) => setKaart(e.target.value)}>
-            <option value="">Alle</option>
-            <option value="met">Betrouwbare positie</option>
-            <option value="zonder">Zonder betrouwbare positie</option>
+            <option value="ingetrokken">Publicatie ingetrokken</option>
+            <option value="zonder">Nog zonder plaats op de kaart</option>
             <option value="niet_gevonden">Adres niet gevonden</option>
-            <option value="dubbel">Zelfde verkoopadres als een andere inschrijving</option>
           </select>
         </label>
         <label className="field">
-          <span>Sorteren op</span>
+          <span>Sorteren</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            {SORTS.map(([value, label]) => (
+            {SORTS.filter(([value]) => value !== "wijk" || several).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </select>
+        </label>
+        <label className="check filter-check">
+          <input type="checkbox" checked={dubbel} onChange={(e) => setDubbel(e.target.checked)} />
+          <span>Zelfde verkoopadres</span>
         </label>
         {filtersActive && (
           <button
@@ -368,11 +380,9 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
             className="btn btn-small btn-quiet"
             onClick={() => {
               setQuery("");
-              setWijk("");
-              setStreet("");
               setStatus("");
-              setVisibility("");
               setKaart("");
+              setDubbel(false);
             }}
           >
             Filters wissen
@@ -380,7 +390,7 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
         )}
       </div>
 
-      <ErrorNote>{list.error ?? action.error}</ErrorNote>
+      <ErrorNote>{list.error}</ErrorNote>
       {list.loading && !list.data && <p className="muted">Inschrijvingen laden…</p>}
       {list.data && (
         <>
@@ -390,159 +400,66 @@ export function GarageInschrijvingen({ ctx, initialStatus }: { ctx: GarageContex
           {shown.length === 0 ? (
             <p className="empty">{items.length === 0 ? "Nog geen inschrijvingen." : "Geen inschrijvingen gevonden met deze filters."}</p>
           ) : (
-            <div className="table-wrap">
-              <table className="gv-table gv-regs">
-                <thead>
-                  <tr>
-                    <th scope="col">Nummer</th>
-                    <th scope="col">Naam</th>
-                    <th scope="col">Adres</th>
-                    <th scope="col">Verkoopadres</th>
-                    <th scope="col">Wijk</th>
-                    <th scope="col">Ingeschreven</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Publicatie</th>
-                    <th scope="col">Bevestigingsmail</th>
-                    <th scope="col">Op de kaart</th>
-                    <th scope="col">Acties</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((r) => {
-                    const pub = publication(r);
-                    const geo = geoState(r);
-                    const canApprove = (r.status === "nieuw" || r.status === "te_controleren") && r.associationId !== null;
-                    return (
-                      <tr key={r.id} className={r.status === "te_controleren" ? "is-check" : undefined}>
-                        <th scope="row">
-                          <a href={garageHref("deelnemers", r.id)}>{r.reference}</a>
-                          {r.location && <span className="badge badge-ok gv-nr">Nr. {r.location.label}</span>}
-                        </th>
-                        <td>
-                          <strong>
-                            {r.firstName} {r.lastName}
-                          </strong>
-                          <span className="gv-cell-sub muted small">{sourceText(r)}</span>
-                        </td>
-                        <td>{addressOf(r.street, r.houseNumber, r.box)}</td>
-                        <td>
-                          {r.sale ? saleAddress(r) : <span className="muted">zelfde adres</span>}
-                          {r.duplicates.length > 0 && (
-                            <span className="gv-cell-sub gv-warn small" role="note">
-                              Zelfde verkoopadres als {r.duplicates.join(", ")}
+            <ul className="registrations">
+              {shown.map((r) => {
+                const pub = publication(r);
+                const geo = geoState(r);
+                const open = expanded === r.id;
+                const color = colorOf(r.associationId);
+                return (
+                  <li key={r.id} id={`gv-reg-${r.id}`} className={`registration${r.status === "geannuleerd" ? " is-cancelled" : ""}${r.status === "te_controleren" ? " is-check" : ""}`}>
+                    <button type="button" className="registration-head" aria-expanded={open} aria-controls={`gv-reg-body-${r.id}`} onClick={() => setExpanded(open ? null : r.id)}>
+                      <span className="reg-ref">
+                        {r.reference}
+                        {r.location && (
+                          <span className="gv-nr-chip" style={{ background: color }}>
+                            {r.location.label}
+                          </span>
+                        )}
+                      </span>
+                      <span className="reg-main">
+                        <strong>
+                          {r.firstName} {r.lastName}
+                        </strong>
+                        <span className="muted gv-reg-sub">
+                          <WijkDot color={color} />
+                          {saleAddress(r)} · {r.associationId ? shortName(associationName(associations, r.associationId)) : "wijk nog te kiezen"}
+                        </span>
+                      </span>
+                      <span className="reg-meta">
+                        <span className="muted">
+                          {formatDateTime(r.createdAt)} · {sourceText(r)}
+                        </span>
+                        <span className="badges">
+                          <StatusBadge status={r.status} />
+                          {r.status !== "geannuleerd" && pub.tone !== "ok" && <span className={`badge badge-${pub.tone}`}>{pub.text}</span>}
+                          {r.status !== "geannuleerd" && !geo.reliable && (
+                            <span className={`badge badge-${geo.tone === "bad" ? "bad" : "warn"}`}>
+                              <MapPin size={12} aria-hidden="true" /> {geo.text === "Niet gevonden" ? "Adres niet gevonden" : "Nog niet op de kaart"}
                             </span>
                           )}
-                        </td>
-                        <td>
-                          {associationName(associations, r.associationId)}
-                          {r.status === "te_controleren" && (
-                            <span className="gv-cell-sub gv-warn small">Te controleren{r.associationReason ? `: ${r.associationReason}` : ""}</span>
+                          {r.duplicates.length > 0 && (
+                            <span className="badge badge-warn">
+                              <Copy size={12} aria-hidden="true" /> Zelfde verkoopadres
+                            </span>
                           )}
-                        </td>
-                        <td className="gv-nowrap">{formatDateTime(r.createdAt)}</td>
-                        <td>
-                          <StatusBadge status={r.status} />
-                        </td>
-                        <td>
-                          <span className={`badge badge-${pub.tone}`}>{pub.text}</span>
-                        </td>
-                        <td>
-                          <MailBadge mail={r.mail} />
-                        </td>
-                        <td>
-                          <span className={`badge badge-${geo.tone}`} title={r.geo.detail ?? undefined}>
-                            {geo.text}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="actions gv-row-actions">
-                            {canApprove && (
-                              <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void change(r, () => garage.saveRegistration(r.id, { status: "goedgekeurd" }))}>
-                                Goedkeuren
-                              </button>
-                            )}
-                            <label className="gv-inline-select">
-                              <span className="sr-only">Status van {r.reference}</span>
-                              <select
-                                value={r.status}
-                                disabled={action.busy}
-                                onChange={(e) => void change(r, () => garage.saveRegistration(r.id, { status: e.target.value as GarageStatus }))}
-                              >
-                                {GARAGE_STATUSES.map((st) => (
-                                  <option key={st} value={st}>
-                                    {STATUS_LABELS[st]}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            {r.status !== "geannuleerd" && (
-                              <button
-                                type="button"
-                                className="btn btn-small btn-quiet"
-                                disabled={action.busy}
-                                onClick={() => window.confirm(`Inschrijving ${r.reference} annuleren?`) && void change(r, () => garage.cancelRegistration(r.id))}
-                              >
-                                Annuleren
-                              </button>
-                            )}
-                            {r.publish && !r.publicationWithdrawnAt && r.status !== "geannuleerd" && (
-                              <button
-                                type="button"
-                                className="btn btn-small btn-quiet"
-                                disabled={action.busy}
-                                onClick={() =>
-                                  window.confirm("De locatie verdwijnt van de openbare kaart (binnen een minuut) en uit nieuwe flyers. Reeds gedrukte flyers kunnen niet terug. Doorgaan?") &&
-                                  void change(r, () => garage.withdrawRegistration(r.id))
-                                }
-                              >
-                                Publicatie intrekken
-                              </button>
-                            )}
-                            <a className="btn btn-small btn-quiet" href={garageHref("deelnemers", r.id)}>
-                              Fiche
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          {r.mail && r.mail.state !== "geen" && <MailBadge mail={r.mail} />}
+                        </span>
+                      </span>
+                      <ChevronDown className="chevron" size={18} aria-hidden="true" />
+                    </button>
+                    {open && (
+                      <div id={`gv-reg-body-${r.id}`}>
+                        <Deelnemerfiche ctx={ctx} id={r.id} onChange={replace} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </>
       )}
-
-      {mayExport && (
-        <div className="gv-export">
-          <h3>Excel-export (administratief)</h3>
-          <p className="muted small">Met namen, e-mail en telefoon: alleen voor bevoegde organisatoren, nooit publiek delen. Elke export staat in het logboek.</p>
-          <div className="gv-inline">
-            {exportable.length > 1 && (
-              <label className="field">
-                <span>Wijk</span>
-                <select value={exportWijk} onChange={(e) => setExportWijk(e.target.value)}>
-                  <option value="">Alle wijken die ik mag zien</option>
-                  {exportable.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button type="button" className="btn btn-small" disabled={download.busy} onClick={() => void download.run(() => downloadGarageExport(year, exportWijk || undefined))}>
-              <Download size={15} aria-hidden="true" />
-              {download.busy ? "Export maken…" : "Excel-export (.xlsx)"}
-            </button>
-          </div>
-          <ErrorNote>{download.error}</ErrorNote>
-          <button type="button" className="btn btn-small" aria-expanded={listing} onClick={() => setListing((v) => !v)}>
-            Deelnemerslijst (afdrukbaar)
-          </button>
-        </div>
-      )}
-      {mayExport && listing && <GarageDeelnemerslijst year={year} wijken={exportable} onClose={() => setListing(false)} />}
     </section>
   );
 }

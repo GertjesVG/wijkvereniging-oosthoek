@@ -1,13 +1,14 @@
 // Garageverkoop-beheer (#garage/<onderdeel>): kiest het jaar bovenaan en toont het gekozen onderdeel. Wat een rol mag zien
 // beperkt het menu (src/beheer/navigatie.ts); de server beslist bij elke aanvraag zelf.
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { shortName } from "../../communicatie/verbinding";
 import type { AdminMe, Association, GarageEvent } from "../../garage/api";
 import { garage } from "../../garage/client";
+import { associationColors } from "../../garage/flyer/gegevens";
 import { describeError } from "../client";
 import { garageTabsFor, type GarageView } from "../navigatie";
 import { ErrorNote } from "../ui";
 import { GarageDashboard } from "./GarageDashboard";
-import { GarageDeelnemer } from "./GarageDeelnemer";
 import { GarageHistoriek } from "./GarageHistoriek";
 import { GarageInschrijvingen } from "./GarageInschrijvingen";
 import { GarageInstellingen } from "./GarageInstellingen";
@@ -16,7 +17,7 @@ import { GarageMailverbindingen } from "./GarageMailverbindingen";
 import { GarageStraten } from "./GarageStraten";
 import { GarageVerkoopkaart } from "./GarageVerkoopkaart";
 import { GarageWijken } from "./GarageWijken";
-import { EVENT_STATUS_LABELS, NoYear, eventDateText, isMainRole, type GarageContext } from "./ui";
+import { EVENT_STATUS_LABELS, NO_WIJK_COLOR, NoYear, WijkDot, eventDateText, isMainRole, type GarageContext } from "./ui";
 
 // Leaflet, de flyer en de mailmodule pas laden als ze geopend worden. Communicatie gebruikt dezelfde module als
 // Vereniging › Communicatie (met dit jaar als context); de deelnemersfiche toont de berichten van één deelnemer.
@@ -26,14 +27,24 @@ const FlyerGenerator = lazy(() => import("../../garage/flyer/FlyerGenerator"));
 
 const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
 
-// Het laatst gekozen jaar blijft gekozen als je naar een ander onderdeel van het beheer gaat en terugkomt.
+// Het laatst gekozen jaar en de gekozen wijk blijven gekozen als je naar een ander onderdeel gaat en terugkomt.
 let lastYear: number | null = null;
+let lastScope = "";
 
 export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: GarageView; id: number | null; query: URLSearchParams }) {
   const [events, setEvents] = useState<GarageEvent[] | null>(null);
   const [associations, setAssociations] = useState<Association[]>([]);
   const [year, setYear] = useState<number | null>(lastYear);
+  const [scope, setScope] = useState(isMainRole(me) ? lastScope : "");
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    lastScope = scope;
+  }, [scope]);
+  const colors = useMemo(() => associationColors(associations), [associations]);
+  const colorOf = useCallback(
+    (id: string | null) => (id === null ? NO_WIJK_COLOR : (colors.get(associations.find((a) => a.id === id)?.name ?? "") ?? NO_WIJK_COLOR)),
+    [colors, associations],
+  );
 
   const reloadEvents = useCallback(async () => {
     try {
@@ -70,41 +81,66 @@ export default function GarageApp({ me, view, id, query }: { me: AdminMe; view: 
 
   if (events === null) return <p className="muted">Garageverkoop laden…</p>;
 
-  const ctx: GarageContext = { me, event, events, associations, selectYear: setYear, onEvent, reloadAssociations, reloadEvents };
   const main = isMainRole(me);
+  // De wijken die dit jaar meedoen (zonder jaar: alle actieve wijken).
+  const taking = associations.filter((a) => (event ? event.associations.some((x) => x.id === a.id && x.active) : a.active));
+  const ctx: GarageContext = { me, event, events, associations, scope, colorOf, selectYear: setYear, onEvent, reloadAssociations, reloadEvents };
   // Onderdelen die zonder jaar niets te tonen hebben.
   const needsYear: GarageView[] = ["dashboard", "instellingen", "inschrijvingen", "deelnemers", "kaart", "communicatie", "verzendhistoriek", "verkoopkaart", "flyer"];
   const body = !event && needsYear.includes(view) ? <NoYear main={main} /> : screen(view, ctx, id, query);
   // De schermen van het gekozen onderdeel (bv. Instellingen: Evenement, Wijken, Straten) als tabbladen.
   const tabs = garageTabsFor(view, me.role);
+  // De wijkkeuze geldt voor het overzicht, de inschrijvingen en de kaart.
+  const scoped: GarageView[] = ["dashboard", "inschrijvingen", "deelnemers", "kaart"];
+  const own = me.associationId ? associations.find((a) => a.id === me.associationId) : undefined;
 
   return (
     <div className="garage">
       <div className="garage-bar">
-        <div>
-          <p className="eyebrow">GARAGEVERKOOP</p>
-          <p className="garage-event">
-            {event ? (
-              <>
-                <strong>{event.title}</strong> · {eventDateText(event)}
-              </>
-            ) : (
-              "Nog geen jaar"
-            )}
-          </p>
-        </div>
-        {events.length > 0 && (
-          <label className="field garage-year">
-            <span>Jaar</span>
-            <select value={event?.year ?? ""} onChange={(e) => setYear(Number(e.target.value))}>
-              {events.map((e) => (
-                <option key={e.id} value={e.year}>
-                  {e.year} · {EVENT_STATUS_LABELS[e.status]}
-                </option>
+        <p className="garage-event">
+          {event ? (
+            <>
+              <strong>{event.title}</strong>
+              <span>{eventDateText(event)}</span>
+              {!event.dateConfirmed && event.eventDate && <span className="badge badge-warn">Datum voorlopig</span>}
+            </>
+          ) : (
+            <strong>Nog geen garageverkoopjaar</strong>
+          )}
+        </p>
+        <div className="garage-pick">
+          {main && taking.length > 1 && scoped.includes(view) && (
+            <div className="stats-period garage-scope" role="group" aria-label="Welke wijk tonen">
+              <button type="button" className="btn btn-small" aria-pressed={scope === ""} onClick={() => setScope("")}>
+                Beide wijken
+              </button>
+              {taking.map((a) => (
+                <button key={a.id} type="button" className="btn btn-small" aria-pressed={scope === a.id} onClick={() => setScope(a.id)}>
+                  <WijkDot color={colorOf(a.id)} />
+                  {shortName(a.name)}
+                </button>
               ))}
-            </select>
-          </label>
-        )}
+            </div>
+          )}
+          {!main && own && (
+            <span className="garage-own">
+              <WijkDot color={colorOf(own.id)} />
+              {own.name}
+            </span>
+          )}
+          {events.length > 1 && (
+            <label className="field garage-year">
+              <span className="sr-only">Jaar</span>
+              <select value={event?.year ?? ""} onChange={(e) => setYear(Number(e.target.value))}>
+                {events.map((e) => (
+                  <option key={e.id} value={e.year}>
+                    {e.year} · {EVENT_STATUS_LABELS[e.status]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
       {tabs.length > 0 && (
         <nav className="garage-tabs" aria-label="Schermen van dit onderdeel">
@@ -142,7 +178,7 @@ function screen(view: GarageView, ctx: GarageContext, id: number | null, query: 
     case "inschrijvingen":
       return <GarageInschrijvingen ctx={ctx} initialStatus={query.get("status")} />;
     case "deelnemers":
-      return <GarageDeelnemer ctx={ctx} id={id} />;
+      return <GarageInschrijvingen ctx={ctx} initialStatus={null} openId={id} />;
     case "kaart":
       return lazyView(<GarageKaart key={event?.id} ctx={ctx} />);
     case "verkoopkaart":

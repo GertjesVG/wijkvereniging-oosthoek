@@ -105,6 +105,11 @@ export type GarageContext = {
   event: GarageEvent | null;
   events: GarageEvent[];
   associations: Association[];
+  // De gekozen wijk bovenaan ("" = beide wijken). Alleen de hoofdbeheerder kiest; een wijkbeheerder ziet de gezamenlijke
+  // tellingen en kaart, en verder alleen de eigen deelnemers (de server beslist).
+  scope: string;
+  // Eén kleur per wijk, overal dezelfde (kaart, legende, lijst, flyer); een wijk zonder kleur krijgt een vaste terugvalkleur.
+  colorOf: (associationId: string | null) => string;
   selectYear: (year: number) => void;
   // Een scherm meldt een gewijzigd evenement; de shell vervangt het in de lijst.
   onEvent: (event: GarageEvent) => void;
@@ -200,3 +205,9 @@ export function NoYear({ main }: { main: boolean }) {
 }
 
 export const readOnlyNote = "Alleen een hoofdbeheerder kan dit wijzigen.";
+
+// Kleur voor "wijk nog te kiezen".
+export const NO_WIJK_COLOR = "#8a6d1f";
+
+// Een gekleurd bolletje met de wijkkleur, zoals in de legende van de kaart.
+export const WijkDot = ({ color }: { color: string }) => <i className="gv-legend-dot" style={{ background: color }} aria-hidden="true" />;

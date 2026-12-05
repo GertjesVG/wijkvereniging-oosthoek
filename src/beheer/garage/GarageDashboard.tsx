@@ -1,6 +1,7 @@
-// Garageverkoop › Overzicht (ontwerp §15, opdracht 04-12-2026 §17): tellingen voor beide wijken zonder namen of adressen
+// Garageverkoop › Overzicht (opdracht 04-12-2026 §17, 05-12 §2): gezamenlijke tellingen, voortgang en kaart van beide wijken zonder namen of adressen
 // van deelnemers, de status van dit jaar en meldingen die elk naar het scherm leiden waar je het oplost.
-import { Mail, RefreshCw } from "lucide-react";
+import { lazy, Suspense, useMemo } from "react";
+import { Mail, MapPin, RefreshCw } from "lucide-react";
 import type { MailConnection } from "../../communicatie/api";
 import { CONNECTION_LABELS, shortName } from "../../communicatie/verbinding";
 import type { AdminMe, GarageDashboard as DashboardData, GarageEvent, GarageStatus } from "../../garage/api";
@@ -9,7 +10,8 @@ import { garage } from "../../garage/client";
 import { mailConnections } from "../communicatie/api";
 import { garageHref } from "../navigatie";
 import { ErrorNote, formatDateTime } from "../ui";
-import { EVENT_STATUS_LABELS, PanelHead, REGISTRATION_STATE_LABELS, STATUS_LABELS, eventDateText, useLoad, type GarageContext } from "./ui";
+import type { KaartPunt } from "./GezamenlijkeKaart";
+import { PanelHead, REGISTRATION_STATE_LABELS, WijkDot, eventDateText, isMainRole, useLoad, type GarageContext } from "./ui";
 
 // Wat er hierna van vanzelf of door een beheerder moet gebeuren, uit de instellingen van het jaar.
 function nextAction(event: GarageEvent, now = new Date().toISOString()): string {
@@ -89,88 +91,167 @@ function alertsFor(event: GarageEvent, d: DashboardData, connections: MailConnec
   return list;
 }
 
-function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="stat">
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-      {hint && <small>{hint}</small>}
-    </div>
-  );
+type Step = { title: string; detail: string; state: "klaar" | "nu" | "later" };
+
+// De voortgang van dit jaar in zes stappen, zoals de levenscyclus van Sinterklaas.
+function lifecycle(event: GarageEvent, pending: number, approved: number, now = Date.now()): Step[] {
+  const day = event.eventDate ? Date.parse(`${event.eventDate}T${event.endTime ?? "23:59"}:00`) : null;
+  const closed = event.period ? now > Date.parse(event.period.closesAt) : false;
+  let current: number;
+  if (event.status === "afgesloten") current = 6;
+  else if (day !== null && now > day) current = 5;
+  else if (event.mapPublic) current = 4;
+  else if (event.registration === "closed" && closed) current = pending > 0 ? 2 : 3;
+  else if (event.status === "gepland" && event.dateConfirmed) current = 1;
+  else current = 0;
+  const steps: Omit<Step, "state">[] = [
+    { title: "Voorbereiden", detail: event.dateConfirmed ? "Datum bevestigd door beide besturen" : "Datum nog voorlopig" },
+    {
+      title: "Inschrijvingen",
+      detail: event.period ? `${REGISTRATION_STATE_LABELS[event.registration]} · ${periodText(event)}` : "Nog geen inschrijvingsperiode",
+    },
+    { title: "Nakijken en goedkeuren", detail: pending ? `${pending} ${pending === 1 ? "wacht" : "wachten"} op goedkeuring` : `${approved} goedgekeurd` },
+    {
+      title: "Kaart en flyer openbaar",
+      detail: event.mapPublic ? "De verkoopkaart is openbaar" : event.mapPublishAt ? `Gepland: ${formatDateTime(event.mapPublishAt)}` : "Nog niet openbaar",
+    },
+    { title: "Garageverkoop", detail: eventDateText(event) },
+    { title: "Afgesloten", detail: event.status === "afgesloten" ? "Dit jaar is afgesloten" : "Na de garageverkoop" },
+  ];
+  return steps.map((s, i) => ({ ...s, state: i < current ? "klaar" : i === current ? "nu" : "later" }));
 }
 
+type WijkCount = DashboardData["associations"][number];
+const active = (a: { byStatus: Record<GarageStatus, number> }) => GARAGE_STATUSES.filter((s) => s !== "geannuleerd").reduce((n, s) => n + a.byStatus[s], 0);
+const approvedOf = (a: WijkCount) => a.byStatus.goedgekeurd + a.byStatus.bevestigd;
+const pendingOf = (a: WijkCount) => a.byStatus.nieuw + a.byStatus.te_controleren;
+
+const GezamenlijkeKaart = lazy(() => import("./GezamenlijkeKaart"));
+
 export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
-  const { me, event } = ctx;
+  const { me, event, scope, colorOf, associations } = ctx;
   const year = event!.year;
+  const main = isMainRole(me);
   const manager = me.role !== "alleen_lezen";
   const dash = useLoad(() => garage.dashboard(year), [year]);
   // De e-mailverbindingen (status, quotum): alleen voor wie mails beheert.
   const conns = useLoad(() => (manager ? mailConnections.list().catch(() => null) : Promise.resolve(null)), [manager]);
-  // Straten tellen uit de kaartgegevens (volle locaties van de eigen wijken, van de rest alleen wat openbaar is).
+  // De gezamenlijke kaart: volle locaties van de eigen wijken, van de andere wijk alleen wat openbaar is.
   const map = useLoad(() => garage.map(year), [year]);
-  // Het logboek kent geen persoonsgegevens; alleen lezen krijgt het niet.
-  const canLog = me.role !== "alleen_lezen";
-  const log = useLoad(() => (canLog ? garage.log() : Promise.resolve([])), [canLog]);
 
   const d = dash.data;
-  const totals = (d?.associations ?? []).reduce(
-    (t, a) => {
-      for (const s of GARAGE_STATUSES) t.status[s] += a.byStatus[s];
-      t.locations += a.locations;
-      t.publicLocations += a.publicLocations;
-      t.withoutPosition += a.withoutPosition;
-      return t;
-    },
-    { status: Object.fromEntries(GARAGE_STATUSES.map((s) => [s, 0])) as Record<GarageStatus, number>, locations: 0, publicLocations: 0, withoutPosition: 0 },
-  );
-  const registered = (a: { byStatus: Record<GarageStatus, number> }) => GARAGE_STATUSES.filter((s) => s !== "geannuleerd").reduce((n, s) => n + a.byStatus[s], 0);
-  const toCheck = (d?.unassigned ?? 0) + totals.status.te_controleren;
-  const streets = map.data ? new Set([...map.data.locations.map((l) => l.street), ...map.data.others.map((l) => l.street)].map((s) => s.toLowerCase())).size : null;
-  const recent = (log.data ?? []).filter((l) => l.eventId === event!.id).slice(0, 8);
+  // Wijken die dit jaar meedoen (of al inschrijvingen hebben); met een gekozen wijk alleen die.
+  const wijken = (d?.associations ?? []).filter((a) => a.active || active(a) > 0);
+  const shown = scope ? wijken.filter((a) => a.id === scope) : wijken;
+  const unassigned = scope ? 0 : (d?.unassigned ?? 0);
+  const sum = (pick: (a: WijkCount) => number) => shown.reduce((n, a) => n + pick(a), 0);
+  const registered = sum(active) + unassigned;
+  const approved = sum(approvedOf);
+  const pending = sum(pendingOf) + unassigned;
+  const steps = lifecycle(event!, pending, approved);
   const connections = conns.data?.available ? conns.data.connections : [];
-  const mail = (d?.associations ?? []).reduce((t, a) => ({ sent: t.sent + a.mail.sent, waiting: t.waiting + a.mail.waiting, failed: t.failed + a.mail.failed, uncertain: t.uncertain + a.mail.uncertain }), {
-    sent: 0,
-    waiting: 0,
-    failed: 0,
-    uncertain: 0,
-  });
-  const alerts = d ? alertsFor(event!, d, connections, me) : [];
+  const scoped = d ? { ...d, associations: shown, unassigned } : null;
+  const alerts = scoped ? alertsFor(event!, scoped, connections, me) : [];
+
+  const nameOf = (id: string) => associations.find((a) => a.id === id)?.name ?? id;
+  const points = useMemo<KaartPunt[]>(() => {
+    if (!map.data) return [];
+    const own = map.data.locations
+      .filter((l) => l.approved > 0 && l.lat !== null && l.lon !== null)
+      .map((l) => ({ key: `l${l.id}`, label: l.label, address: `${l.street} ${l.houseNumber}${l.box ? ` bus ${l.box}` : ""}`, wijk: nameOf(l.associationId), color: colorOf(l.associationId), lat: l.lat!, lon: l.lon!, open: l.public, id: l.associationId }));
+    const others = map.data.others
+      .filter((o) => o.lat !== null && o.lon !== null)
+      .map((o) => {
+        const id = associations.find((a) => a.name === o.association)?.id ?? null;
+        return { key: `o${o.label}`, label: o.label, address: `${o.street} ${o.number}${o.box ? ` bus ${o.box}` : ""}`, wijk: o.association, color: colorOf(id), lat: o.lat!, lon: o.lon!, open: true, id };
+      });
+    return [...own, ...others].filter((p) => !scope || p.id === scope);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map.data, scope, colorOf, associations]);
+  const perWijk = (id: string) => points.filter((p) => p.wijk === nameOf(id)).length;
 
   return (
     <>
       <section className="panel" aria-labelledby="gd-title">
-        <PanelHead id="gd-title" title="Overzicht" hint="Tellingen voor beide wijken. Zonder namen, e-mailadressen of adressen van deelnemers.">
-          {manager && (
-            <a className="btn btn-small" href={garageHref("communicatie")}>
-              <Mail size={15} aria-hidden="true" />
-              Mail aan de deelnemers
-            </a>
-          )}
-          <button type="button" className="btn btn-small btn-quiet" onClick={() => { void dash.reload(); void map.reload(); void log.reload(); void conns.reload(); }} disabled={dash.loading}>
-            <RefreshCw size={15} aria-hidden="true" />
-            Vernieuwen
-          </button>
+        <PanelHead
+          id="gd-title"
+          title={scope ? `Overzicht ${shortName(nameOf(scope))}` : "Gezamenlijk overzicht"}
+          hint={scope ? "Alleen deze wijk. Kies bovenaan Beide wijken voor het geheel." : "Oosthoek en Hemelrijk organiseren samen: de tellingen van beide wijken, zonder namen of adressen."}
+        >
+          <div className="actions">
+            {manager && (
+              <a className="btn btn-small" href={garageHref("communicatie")}>
+                <Mail size={15} aria-hidden="true" />
+                Mail aan de deelnemers
+              </a>
+            )}
+            <button type="button" className="btn btn-small btn-quiet" onClick={() => { void dash.reload(); void map.reload(); void conns.reload(); }} disabled={dash.loading}>
+              <RefreshCw size={15} aria-hidden="true" />
+              Vernieuwen
+            </button>
+          </div>
         </PanelHead>
         <ErrorNote>{dash.error}</ErrorNote>
         {!d && !dash.error && <p className="muted">Cijfers laden…</p>}
         {d && (
           <>
-            <dl className="stats">
-              <Stat label="Inschrijvingen" value={d.total - totals.status.geannuleerd} hint="zonder geannuleerde" />
-              {d.associations.map((a) => (
-                <Stat key={a.id} label={`Deelnemers ${a.name}`} value={registered(a)} hint={a.active ? undefined : "doet dit jaar niet mee"} />
+            <dl className="stats gv-totals">
+              <div className="stat gv-total">
+                <dt>{scope ? "Inschrijvingen" : "Samen ingeschreven"}</dt>
+                <dd>{registered}</dd>
+                <small>{approved} goedgekeurd{pending ? ` · ${pending} te behandelen` : ""}</small>
+              </div>
+              {wijken.map((a) => (
+                <div key={a.id} className={`stat gv-total${scope && scope !== a.id ? " is-dim" : ""}`} style={{ borderTopColor: colorOf(a.id) }}>
+                  <dt>
+                    <WijkDot color={colorOf(a.id)} />
+                    {a.name}
+                  </dt>
+                  <dd>{active(a)}</dd>
+                  <small>{a.active ? `${approvedOf(a)} goedgekeurd · ${a.locations - a.withoutPosition} op de kaart` : "doet dit jaar niet mee"}</small>
+                </div>
               ))}
-              <Stat label="Nieuw" value={totals.status.nieuw} hint="wachten op goedkeuring" />
-              <Stat label="Te controleren" value={toCheck} hint={d.unassigned ? `${d.unassigned} zonder vaste wijk` : "wijk of adres onzeker"} />
-              <Stat label="Goedgekeurd" value={totals.status.goedgekeurd} />
-              <Stat label="Bevestigd" value={totals.status.bevestigd} />
-              <Stat label="Geannuleerd" value={totals.status.geannuleerd} />
-              <Stat label="Locaties op de kaart" value={totals.locations - totals.withoutPosition} hint={`${totals.publicLocations} openbaar${totals.withoutPosition ? `, ${totals.withoutPosition} nog zonder plaats` : ""}`} />
-              <Stat label="Deelnemende straten" value={streets ?? "–"} hint={map.error ? "kaartgegevens niet beschikbaar" : "met een verkooplocatie"} />
-              <Stat label="Bevestigingsmails verzonden" value={mail.sent} />
-              <Stat label="Mails wachtend" value={mail.waiting} />
-              <Stat label="Mails mislukt of onzeker" value={mail.failed + mail.uncertain} hint={mail.uncertain ? `${mail.uncertain} onzeker` : undefined} />
+              {unassigned > 0 && (
+                <div className="stat gv-total" style={{ borderTopColor: colorOf(null) }}>
+                  <dt>Wijk nog te kiezen</dt>
+                  <dd>{unassigned}</dd>
+                  <small>{main ? "adres of wijk nakijken" : "de hoofdbeheerder kiest de wijk"}</small>
+                </div>
+              )}
             </dl>
+
+            <div className="gv-progress" aria-label="Gezamenlijke voortgang">
+              <p>
+                <strong>Voortgang:</strong> {approved} van {registered} {registered === 1 ? "inschrijving" : "inschrijvingen"} goedgekeurd
+                {registered ? ` (${Math.round((approved / registered) * 100)} %)` : ""}
+              </p>
+              <div className="gv-progress-bar" role="img" aria-label={`${approved} van ${registered} goedgekeurd`}>
+                {shown.map((a) => (
+                  <i key={a.id} style={{ width: `${registered ? (approvedOf(a) / registered) * 100 : 0}%`, background: colorOf(a.id) }} title={`${a.name}: ${approvedOf(a)} goedgekeurd`} />
+                ))}
+              </div>
+              {shown.length > 1 && (
+                <p className="muted small">
+                  {shown.map((a) => `${shortName(a.name)}: ${approvedOf(a)} van ${active(a)}`).join(" · ")}
+                </p>
+              )}
+            </div>
+
+            <h3 className="sint-subtitle">Stappen · {event!.title}</h3>
+            <ol className="sint-steps">
+              {steps.map((step, i) => (
+                <li key={step.title} className={`sint-step sint-step-${step.state}`} aria-current={step.state === "nu" ? "step" : undefined}>
+                  <span className="sint-step-number" aria-hidden="true">
+                    {step.state === "klaar" ? "✓" : i + 1}
+                  </span>
+                  <span>
+                    <strong>{step.title}</strong>
+                    <small>{step.detail}</small>
+                  </span>
+                </li>
+              ))}
+            </ol>
+
             {alerts.length > 0 && (
               <ul className="gv-alerts" aria-label="Wat aandacht vraagt">
                 {alerts.map((a) => (
@@ -190,139 +271,132 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
         )}
       </section>
 
+      <section className="panel" aria-labelledby="gd-map">
+        <PanelHead
+          id="gd-map"
+          title="Gezamenlijke kaart"
+          hint={main ? "De toegelaten verkooplocaties, in de kleur van hun wijk. Klik op een nummer voor het adres." : "De toegelaten verkooplocaties van beide wijken; van de andere wijk alleen wat openbaar is."}
+        >
+          {manager && (
+            <a className="btn btn-small btn-quiet" href={garageHref("kaart")}>
+              <MapPin size={15} aria-hidden="true" />
+              Deelnemers op kaart
+            </a>
+          )}
+        </PanelHead>
+        <ErrorNote>{map.error}</ErrorNote>
+        <div className="map-box gv-dash-box">
+          <Suspense fallback={<p className="muted">Kaart laden…</p>}>
+            <GezamenlijkeKaart points={points} />
+          </Suspense>
+          <div className="map-legend">
+            {wijken.map((a) => (
+              <span key={a.id}>
+                <WijkDot color={colorOf(a.id)} />
+                {a.name}: {perWijk(a.id)} {perWijk(a.id) === 1 ? "locatie" : "locaties"}
+              </span>
+            ))}
+          </div>
+        </div>
+        {map.data && points.length === 0 && <p className="empty">Nog geen goedgekeurde verkooplocaties met een plaats op de kaart.</p>}
+      </section>
+
       <section className="panel" aria-labelledby="gd-status">
         <h2 id="gd-status">Status van dit jaar</h2>
-        <dl className="gv-facts">
-          <div>
-            <dt>Evenement</dt>
-            <dd>
-              <span className={`badge badge-${event!.status === "gepland" ? "ok" : event!.status === "concept" ? "warn" : "muted"}`}>{EVENT_STATUS_LABELS[event!.status]}</span>{" "}
-              {eventDateText(event!)}
-            </dd>
-          </div>
+        <dl className="sint-status">
           <div>
             <dt>Datum</dt>
             <dd>
-              <span className={`badge badge-${event!.dateConfirmed ? "ok" : "warn"}`}>{event!.dateConfirmed ? "Bevestigd" : "Voorlopig, nog niet bevestigd"}</span>
+              {eventDateText(event!)} <small>· {event!.dateConfirmed ? "bevestigd" : "voorlopig"}</small>
             </dd>
           </div>
           <div>
             <dt>Inschrijven</dt>
             <dd>
-              <span className={`badge badge-${event!.registration === "open" ? "ok" : event!.registration === "upcoming" ? "warn" : "muted"}`}>
-                {REGISTRATION_STATE_LABELS[event!.registration]}
-              </span>{" "}
-              <small className="muted">{periodText(event!)}</small>
+              {REGISTRATION_STATE_LABELS[event!.registration]} <small>· {periodText(event!)}</small>
             </dd>
           </div>
           <div>
-            <dt>Verkoopkaart</dt>
+            <dt>Verkoopkaart en flyer</dt>
             <dd>
-              <span className={`badge badge-${event!.mapPublic ? "ok" : "muted"}`}>{event!.mapPublic ? "Openbaar" : "Niet openbaar"}</span>
-              {!event!.mapPublic && event!.mapPublishAt && <small className="muted"> gepland: {formatDateTime(event!.mapPublishAt)}</small>}
-            </dd>
-          </div>
-          <div>
-            <dt>Flyer</dt>
-            <dd>
-              <span className={`badge badge-${event!.flyerPublishedAt ? "ok" : "muted"}`}>{event!.flyerPublishedAt ? "Gepubliceerd" : "Niet gepubliceerd"}</span>
-              {!event!.flyerPublishedAt && event!.flyerPublishAt && <small className="muted"> gepland: {formatDateTime(event!.flyerPublishAt)}</small>}
-              {!event!.dateConfirmed && <small className="muted"> · alleen een ontwerp zolang de datum niet bevestigd is</small>}
+              {event!.mapPublic ? "Openbaar" : "Nog niet openbaar"}
+              {!event!.mapPublic && event!.mapPublishAt && <small> · gepland {formatDateTime(event!.mapPublishAt)}</small>}
             </dd>
           </div>
           {connections.map((c) => (
             <div key={c.associationId}>
               <dt>E-mail {shortName(c.name)}</dt>
               <dd>
-                <span className={`badge badge-${c.state === "verbonden" ? "ok" : c.state === "tijdelijk" ? "warn" : "muted"}`}>{CONNECTION_LABELS[c.state]}</span>
-                {!c.sending && <small className="muted"> · verzending op pauze</small>}
-                {c.quota.reached && <small className="muted"> · dagquotum bereikt</small>}
+                {CONNECTION_LABELS[c.state]}
+                {!c.sending && <small> · verzending op pauze</small>}
+                {c.quota.reached && <small> · dagquotum bereikt</small>}
                 {c.canManage && (
-                  <>
+                  <small>
                     {" "}
-                    <a href={garageHref("mail")}>Bekijken</a>
-                  </>
+                    · <a href={garageHref("mail")}>bekijken</a>
+                  </small>
                 )}
               </dd>
             </div>
           ))}
           <div>
-            <dt>Volgende geplande actie</dt>
+            <dt>Volgende stap</dt>
             <dd>{nextAction(event!)}</dd>
           </div>
         </dl>
       </section>
 
-      {d && (
+      {d && wijken.length > 0 && (
         <section className="panel" aria-labelledby="gd-wijken">
-          <h2 id="gd-wijken">Inschrijvingsstatus per wijk</h2>
+          <h2 id="gd-wijken">Per wijk</h2>
           <div className="table-wrap">
-            <table className="history">
+            <table className="history gv-perwijk">
               <thead>
                 <tr>
                   <th scope="col">Wijk</th>
-                  {GARAGE_STATUSES.map((s) => (
-                    <th scope="col" key={s}>
-                      {STATUS_LABELS[s]}
-                    </th>
-                  ))}
-                  <th scope="col">Locaties</th>
+                  <th scope="col">Ingeschreven</th>
+                  <th scope="col">Nieuw</th>
+                  <th scope="col">Te controleren</th>
+                  <th scope="col">Goedgekeurd</th>
+                  <th scope="col">Geannuleerd</th>
+                  <th scope="col">Op de kaart</th>
                   <th scope="col">Openbaar</th>
-                  <th scope="col">Zonder positie</th>
-                  <th scope="col">Niet publiek</th>
-                  <th scope="col">Ingetrokken</th>
                   <th scope="col">Mails verzonden</th>
-                  <th scope="col">Wachtend</th>
-                  <th scope="col">Mislukt / onzeker</th>
                 </tr>
               </thead>
               <tbody>
-                {d.associations.map((a) => (
-                  <tr key={a.id}>
-                    <th scope="row">{a.name}</th>
-                    {GARAGE_STATUSES.map((s) => (
-                      <td key={s}>{a.byStatus[s]}</td>
-                    ))}
-                    <td>{a.locations}</td>
+                {wijken.map((a) => (
+                  <tr key={a.id} className={scope && scope !== a.id ? "is-dim" : undefined}>
+                    <th scope="row">
+                      <WijkDot color={colorOf(a.id)} /> {a.name}
+                    </th>
+                    <td>{active(a)}</td>
+                    <td>{a.byStatus.nieuw}</td>
+                    <td>{a.byStatus.te_controleren}</td>
+                    <td>{approvedOf(a)}</td>
+                    <td>{a.byStatus.geannuleerd}</td>
+                    <td>{a.locations - a.withoutPosition}</td>
                     <td>{a.publicLocations}</td>
-                    <td>{a.withoutPosition}</td>
-                    <td>{a.notPublic}</td>
-                    <td>{a.withdrawn}</td>
-                    <td>{a.mail.sent}</td>
-                    <td>{a.mail.waiting}</td>
                     <td>
-                      {a.mail.failed} / {a.mail.uncertain}
+                      {a.mail.sent}
+                      {a.mail.failed + a.mail.uncertain > 0 && <span className="gv-warn small"> · {a.mail.failed + a.mail.uncertain} niet gelukt</span>}
                     </td>
                   </tr>
                 ))}
-                {d.unassigned > 0 && (
+                {!scope && d.unassigned > 0 && (
                   <tr>
-                    <th scope="row">Wijk nog te kiezen</th>
-                    <td colSpan={GARAGE_STATUSES.length + 8}>{d.unassigned}</td>
+                    <th scope="row">
+                      <WijkDot color={colorOf(null)} /> Wijk nog te kiezen
+                    </th>
+                    <td>{d.unassigned}</td>
+                    <td colSpan={7} className="muted">
+                      {main ? "Adres of wijk nakijken bij Inschrijvingen" : "De hoofdbeheerder kiest de wijk"}
+                    </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
-        </section>
-      )}
-
-      {canLog && (
-        <section className="panel" aria-labelledby="gd-recent">
-          <h2 id="gd-recent">Recente wijzigingen</h2>
-          <p className="muted small">Wie wat deed, zonder gegevens van deelnemers. Alleen binnen je toegekende rechten.</p>
-          <ErrorNote>{log.error}</ErrorNote>
-          {log.data && recent.length === 0 && <p className="empty">Nog geen wijzigingen voor dit jaar.</p>}
-          {recent.length > 0 && (
-            <ul className="gv-log">
-              {recent.map((l) => (
-                <li key={l.id}>
-                  <span className="muted small">{formatDateTime(l.at)}</span> <strong>{l.action}</strong>
-                  <span className="muted small"> · {l.userName ?? "bezoeker of verenigingswachtwoord"}</span>
-                </li>
-              ))}
-            </ul>
-          )}
         </section>
       )}
     </>
