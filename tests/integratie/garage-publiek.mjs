@@ -277,7 +277,8 @@ try {
     for (const who of ["hemelrijk", "lezer"]) assert.deepEqual({ ...answers[who], generatedAt: 0 }, { ...main, generatedAt: 0 }, `${who} ziet dezelfde dataset`);
     for (const l of main.locations) assert.deepEqual(Object.keys(l).sort(), ALLOWED);
     assert.deepEqual(Object.keys(main).sort(), ["event", "flyerPublished", "generatedAt", "locations", "published"]);
-    assert.deepEqual(Object.keys(main.event).sort(), ["associations", "draft", "endTime", "eventDate", "priceText", "startTime", "texts", "title", "year"]);
+    // period en registrationEnded: voor de inschrijvingsflyer (besluit Gert 05-12-2026); geen persoonsgegevens.
+    assert.deepEqual(Object.keys(main.event).sort(), ["associations", "draft", "endTime", "eventDate", "period", "priceText", "registrationEnded", "startTime", "texts", "title", "year"]);
     assert.equal(main.event.draft, false, "datum bevestigd en jaar gepland: geen ontwerp");
     assert.deepEqual([main.event.year, main.event.eventDate], [2027, "2027-05-02"]);
     // Geen persoonsgegevens, geen inschrijvingsnummers, geen interne id's, ook niet voor de alleen-lezen gebruiker.
