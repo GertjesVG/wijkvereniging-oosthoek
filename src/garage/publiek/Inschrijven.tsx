@@ -9,7 +9,7 @@ import type { GarageRegistrationRequest, GarageRegistrationResponse, GarageSourc
 import { STRATEN_BEERSE } from "../straten-beerse";
 import { officialStreet } from "../wijk";
 import { sendRegistration, type ApiProblem } from "./api";
-import { BackLink, Paragraphs, registrationLine } from "./gedeeld";
+import { BackLink, ConditionsText, Paragraphs, registrationLine } from "./gedeeld";
 import Turnstile from "./Turnstile";
 
 // Wat een bezoeker vóór de toestemming leest over de openbare kaart en flyer (privacyvoorstel A, nog niet door beide besturen
@@ -336,14 +336,13 @@ function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: 
       <fieldset>
         <legend>Voorwaarden en publicatie</legend>
         {conditions && (
-          <details className="gv-conditions">
-            <summary>Deelnamevoorwaarden lezen</summary>
-            <Paragraphs text={conditions.text} />
-          </details>
+          <div className="gv-conditions" role="region" aria-label="Deelnamevoorwaarden">
+            <ConditionsText text={conditions.text} />
+          </div>
         )}
         <label className={`gv-check${errors.conditions ? " has-error" : ""}`}>
           <input id="gv-conditions" type="checkbox" checked={values.conditions} aria-invalid={errors.conditions ? true : undefined} onChange={(e) => set("conditions", e.target.checked)} />
-          <span>Ik aanvaard de deelnamevoorwaarden.</span>
+          <span>Ik ga akkoord met de deelnamevoorwaarden.</span>
         </label>
         {errors.conditions && (
           <small className="gv-error" role="alert">
@@ -354,7 +353,7 @@ function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: 
           <input id="gv-privacy" type="checkbox" checked={values.privacy} aria-invalid={errors.privacy ? true : undefined} onChange={(e) => set("privacy", e.target.checked)} />
           <span>
             Ik heb de{" "}
-            <a href={privacyHref()} target="_blank" rel="noopener noreferrer">
+            <a href={privacyHref("activiteiten")} target="_blank" rel="noopener noreferrer">
               privacyverklaring<span className="visually-hidden"> (opent in een nieuw venster)</span>
             </a>{" "}
             gelezen.
@@ -377,7 +376,7 @@ function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: 
           {notice ? (
             <label className={`gv-check${errors.publish ? " has-error" : ""}`}>
               <input id="gv-publish" type="checkbox" checked={values.publish} aria-invalid={errors.publish ? true : undefined} onChange={(e) => set("publish", e.target.checked)} />
-              <span>Ja, ik laat mijn verkoopadres (nummer, straat, huisnummer, wijk en categorieën) tonen op de openbare kaart, de website en de flyer.</span>
+              <span>Ik geef toestemming om mijn verkoopadres op de publieke kaart en flyer te vermelden (optioneel).</span>
             </label>
           ) : (
             <p className="gv-small">Publicatie op de kaart is voor deze garageverkoop nog niet beschikbaar. Je kan nu al inschrijven zonder publicatie.</p>
@@ -423,7 +422,7 @@ function Form({ garage, source, sourceDetail }: { garage: PublicGarage; source: 
       </button>
       <p className="gv-small">
         <ShieldCheck size={15} aria-hidden="true" /> We gebruiken je gegevens alleen voor deze garageverkoop. Meer lees je in de{" "}
-        <a href={privacyHref()} target="_blank" rel="noopener noreferrer">
+        <a href={privacyHref("activiteiten")} target="_blank" rel="noopener noreferrer">
           privacyverklaring<span className="visually-hidden"> (opent in een nieuw venster)</span>
         </a>
         .

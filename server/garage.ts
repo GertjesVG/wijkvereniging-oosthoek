@@ -63,6 +63,7 @@ import {
   type VisibilityRow,
 } from "../src/garage/regels.ts";
 import type { PublicDataset } from "../src/garage/flyer/gegevens.ts";
+import { DEFAULT_CONDITIONS } from "../src/garage/teksten.ts";
 import type { RegistrationEvent } from "../src/inschrijving/evenementen.ts";
 import { fromBrusselsInput } from "../src/inschrijving/periode.ts";
 import { errorMessage, fail, json, nowIso, readJson, type Env } from "./basis.ts";
@@ -770,8 +771,9 @@ async function createEvent(request: Request, db: D1Database, actor: Actor) {
         previous?.auto_open ?? 1,
         previous?.auto_close ?? 1,
         previous?.price_text ?? null,
-        previous?.conditions_text ?? null,
-        previous?.conditions_version ?? null,
+        // Zonder vorig jaar: het standaardreglement (src/garage/teksten.ts) als concept; aan te passen in Instellingen.
+        previous?.conditions_text ?? DEFAULT_CONDITIONS,
+        previous?.conditions_text ? previous.conditions_version : now,
         previous?.address_notice_text ?? null,
         previous?.address_notice_version ?? null,
         previous?.texts ?? "{}",
@@ -1157,6 +1159,7 @@ async function addRegistration(request: Request, db: D1Database, actor: Actor, e
     source: "handmatig",
     internalNote,
   }).first<{ id: number; reference: string }>();
+  await rememberConditions(db, event);
   await auditStatement(db, actor, "inschrijving toegevoegd", `inschrijving ${row!.id}`, event.id, associationId).run();
   return json(await registrationResponse(db, event, row!.id, actor), 201);
 }
@@ -1460,6 +1463,20 @@ export async function saveRegistrationGeo(db: D1Database, id: number, outcome: R
       .run();
   } catch (error) {
     if (!noColumn(error)) throw error;
+  }
+}
+
+// Bewaart de tekst van de voorwaardenversie die een deelnemer aanvaardt (migratie 0026), zodat ook na een latere wijziging
+// vaststaat wat hij aanvaardde; de versie en het moment staan bij de inschrijving zelf. Eén rij per versie. Zonder migratie: niets.
+export async function rememberConditions(db: D1Database, event: Pick<EventRow, "id" | "conditions_text" | "conditions_version">) {
+  if (!event.conditions_text || !event.conditions_version) return;
+  try {
+    await db
+      .prepare("INSERT INTO garage_conditions_versions (event_id, version, text, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING")
+      .bind(event.id, event.conditions_version, event.conditions_text, nowIso())
+      .run();
+  } catch (error) {
+    if (!errorMessage(error).includes("no such table")) throw error;
   }
 }
 

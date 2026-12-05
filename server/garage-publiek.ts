@@ -26,6 +26,7 @@ import {
   locateRegistration,
   logoPath,
   publicLocations,
+  rememberConditions,
   saveRegistrationGeo,
   serveLogo,
   type EventRow,
@@ -270,6 +271,8 @@ async function register(request: Request, env: Env, year: number) {
   }
   // De privacyverklaring is hierboven verplicht aangevinkt: het moment wordt bewaard (migratie 0025).
   await saveRegistrationGeo(db, row!.id, geo, sourceDetail, nowIso());
+  // De tekst van de aanvaarde versie van de voorwaarden (migratie 0026); versie en moment staan al bij de inschrijving.
+  await rememberConditions(db, event);
   return json(await response(db, row!.id), 201);
 }
 

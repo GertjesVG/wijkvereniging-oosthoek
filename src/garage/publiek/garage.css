@@ -211,10 +211,23 @@
   border-radius: 8px;
   background: #f6f8f2;
 }
-.gv-conditions summary {
-  min-height: 36px;
-  font-weight: 600;
-  cursor: pointer;
+.gv-conditions h3 {
+  margin: 4px 0 8px;
+  font-size: 1.05rem;
+}
+.gv-conditions h4 {
+  margin: 10px 0 4px;
+  font-size: 0.92rem;
+  color: #24583d;
+}
+.gv-conditions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gv-conditions li {
+  margin: 3px 0;
+  line-height: 1.45;
 }
 .gv-publicity {
   margin-top: 18px;

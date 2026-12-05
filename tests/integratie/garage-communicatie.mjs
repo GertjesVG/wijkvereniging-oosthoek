@@ -334,7 +334,9 @@ try {
     const jobs = await claimHemelrijk();
     assert.deepEqual(jobs.map((j) => j.to), [h3.email], "alleen de nieuwe Hemelrijk-inschrijving; niets achteraf voor wie inschreef toen het uit stond");
     assert.match(jobs[0].subject, /Garageverkoop 2027/);
-    assert.ok(jobs[0].subject.includes(h3.reference), "eigen inschrijvingsnummer");
+    assert.ok(jobs[0].html.includes(h3.reference), "eigen inschrijvingsnummer");
+    // De aanvaarde voorwaarden (tekst bewaard bij het inschrijven, migratie 0026) staan volledig in de bevestiging.
+    assert.ok(jobs[0].text.includes("Fictieve voorwaarden voor de test."), "aanvaarde voorwaarden in de mail");
     assert.deepEqual(await claimHemelrijk(), [], "niet opnieuw");
     const hist = (await c("hemelrijk", "GET", `deelnemers/${h3.id}/historiek`)).data;
     assert.deepEqual(hist.messages.map((m) => m.templateLabel), ["Inschrijvingsbevestiging"]);

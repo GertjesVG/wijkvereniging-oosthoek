@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { toBrusselsInput } from "../../src/inschrijving/periode.ts";
+import { DEFAULT_CONDITIONS } from "../../src/garage/teksten.ts";
 import { readXlsx } from "../xlsx-lezen.mjs";
 
 const PORT = 8851;
@@ -220,15 +221,15 @@ try {
     assert.equal((await g("main", "GET", "/straten/test?straat=Stadionlaan&huisnummer=3")).data.associationId, "hemelrijk");
   });
 
-  await step("nieuw jaar = concept met voorlopige datum, zonder prijs of voorwaarden, inschrijven dicht; daarna ingevuld en gepland", async () => {
+  await step("nieuw jaar = concept met voorlopige datum, zonder prijs, met het standaardreglement, inschrijven dicht; daarna ingevuld en gepland", async () => {
     // Meteen met een voorlopige datum (opdracht 05-12): die moet in hetzelfde jaar liggen en blijft onbevestigd.
     assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2028-04-22" })).status, 400);
     assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2027-02-30" })).status, 400);
     const made = await g("main", "POST", "/evenementen", { jaar: 2027, eventDate: "2027-04-24" });
     assert.equal(made.status, 201);
     assert.deepEqual(
-      [made.data.status, made.data.eventDate, made.data.dateConfirmed, made.data.registration, made.data.priceText, made.data.conditions, made.data.confirmMail],
-      ["concept", "2027-04-24", false, "closed", null, null, false],
+      [made.data.status, made.data.eventDate, made.data.dateConfirmed, made.data.registration, made.data.priceText, made.data.conditions?.text, made.data.confirmMail],
+      ["concept", "2027-04-24", false, "closed", null, DEFAULT_CONDITIONS, false],
     );
     assert.equal((await g("main", "POST", "/evenementen", { jaar: 2027 })).status, 409);
     assert.equal((await call("GET", "/api/garageverkoop")).data.year, null, "een concept is niet openbaar");

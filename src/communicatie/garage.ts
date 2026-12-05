@@ -5,7 +5,8 @@
 // Een Garageverkoopmail is een gewone evenementmail (comm_newsletters) met een rij in comm_garage (migratie 0021):
 // welk sjabloon, welke wijk (of gezamenlijk), welke statussen, of één deelnemer. Er is geen tweede mailsysteem.
 import type { GarageStatus } from "../garage/api.ts";
-import { WEBSITE_URL, rich, type Kind, type NewsletterContent, type NewsletterImage, type Rich } from "./inhoud.ts";
+import { GARAGE_PHONES, conditionsBlocks, contactLines } from "../garage/teksten.ts";
+import { WEBSITE_URL, plainText, rich, type Kind, type NewsletterContent, type NewsletterImage, type Rich } from "./inhoud.ts";
 
 export const GARAGE_TEMPLATES = [
   "inschrijvingsbevestiging",
@@ -72,16 +73,38 @@ export const isGarageTemplate = (value: unknown): value is GarageTemplate =>
 export const GARAGE_TRANSACTIONAL: readonly GarageTemplate[] = ["inschrijvingsbevestiging", "deelnamebevestiging", "praktisch", "herinnering", "wijziging", "annulering"];
 export const isTransactional = (template: GarageTemplate) => GARAGE_TRANSACTIONAL.includes(template);
 
-// Wat het evenement zelf weet (garage_events). Ontbreekt de datum, dan staat er "Datum volgt": nooit iets verzonnen.
-// confirmed = de datum is bevestigd (garage_events.date_confirmed, migratie 0025); zolang niet: "volgt nog".
-export type GarageEventInfo = { title: string; year: number; date: string | null; startTime: string | null; endTime: string | null; confirmed?: boolean };
+// Wat het evenement zelf weet (garage_events). Ontbreekt de datum, dan staat er "volgt nog": nooit iets verzonnen.
+// confirmed = de datum is bevestigd (garage_events.date_confirmed, migratie 0025); zolang niet: "(voorlopige datum)".
+// conditions = de huidige voorwaarden (Instellingen); contacts = de deelnemende wijken met hun e-mailadres (Instellingen › Wijken).
+export type GarageEventInfo = {
+  title: string;
+  year: number;
+  date: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  confirmed?: boolean;
+  conditions?: string | null;
+  contacts?: { name: string; email: string | null }[];
+};
 
 // ---------- Persoonlijke velden ----------
 //
 // In elke tekst van een Garageverkoopmail mag {veld} staan; de server vult het per ontvanger in bij het versturen
 // (server/communicatie.ts), het beheer toont fictieve voorbeeldwaarden in de voorvertoning. Alle waarden gaan daarna
 // door de gewone opmaak (escapeHtml): een naam of adres kan dus nooit HTML worden.
-export const PERSONAL_FIELDS = ["voornaam", "familienaam", "inschrijvingsnummer", "verkoopadres", "wijk", "status", "locatienummer", "datum", "uren"] as const;
+export const PERSONAL_FIELDS = [
+  "voornaam",
+  "familienaam",
+  "inschrijvingsnummer",
+  "verkoopadres",
+  "wijk",
+  "status",
+  "locatienummer",
+  "datum",
+  "uren",
+  "voorwaarden",
+  "contact",
+] as const;
 export type PersonalField = (typeof PERSONAL_FIELDS)[number];
 export type PersonalValues = Record<PersonalField, string>;
 export const PERSONAL_FIELD_LABELS: Record<PersonalField, string> = {
@@ -92,12 +115,14 @@ export const PERSONAL_FIELD_LABELS: Record<PersonalField, string> = {
   wijk: "toegewezen wijk",
   status: "huidige status van de inschrijving",
   locatienummer: "verkooplocatienummer",
-  datum: "datum (alleen als ze bevestigd is)",
-  uren: "uren (alleen als de datum bevestigd is)",
+  datum: "datum met status (voorlopig of bevestigd)",
+  uren: "uren (uit Instellingen)",
+  voorwaarden: "de deelnamevoorwaarden die de deelnemer aanvaardde (alleen op een eigen regel)",
+  contact: "e-mailadressen van de wijken (alleen ingevulde)",
 };
 // Velden die per inschrijving verschillen: bevat een mail er een, dan krijgt elke inschrijving een eigen bericht (anders
 // één bericht per adres en wijk, zodat niemand onnodig dubbele mails krijgt).
-const REGISTRATION_FIELDS: PersonalField[] = ["inschrijvingsnummer", "verkoopadres", "status", "locatienummer"];
+const REGISTRATION_FIELDS: PersonalField[] = ["inschrijvingsnummer", "verkoopadres", "status", "locatienummer", "voorwaarden"];
 
 // Huidige status in mensentaal; "ontvangen" is nooit "goedgekeurd".
 export const GARAGE_STATUS_MAIL: Record<GarageStatus, string> = {
@@ -108,7 +133,16 @@ export const GARAGE_STATUS_MAIL: Record<GarageStatus, string> = {
   geannuleerd: "geannuleerd",
 };
 
-const FIELD = /\{(voornaam|familienaam|inschrijvingsnummer|verkoopadres|wijk|status|locatienummer|datum|uren)\}/g;
+const FIELD = /\{(voornaam|familienaam|inschrijvingsnummer|verkoopadres|wijk|status|locatienummer|datum|uren|voorwaarden|contact)\}/g;
+
+// Een alinea die alleen {voorwaarden} bevat, wordt de volledige voorwaardentekst: per blok een vetgedrukt kopje met de
+// regels eronder (zoals op het formulier). Elders in een zin wordt {voorwaarden} gewone tekst.
+const CONDITIONS_ONLY = /^\s*\{voorwaarden\}\s*$/;
+function conditionsRich(text: string): Rich[] {
+  return conditionsBlocks(text).map((b) =>
+    b.heading ? [{ text: b.heading, bold: true }, { text: `\n${b.lines.join("\n")}` }] : [{ text: b.lines.join("\n") }],
+  );
+}
 
 function textsOf(content: NewsletterContent): string[] {
   const texts = (r: Rich) => r.map((x) => x.text);
@@ -141,19 +175,26 @@ export function personalize(content: NewsletterContent, values: PersonalValues):
     title: fill(content.title),
     subtitle: fill(content.subtitle),
     greeting: fill(content.greeting),
-    blocks: content.blocks.map(fillRuns),
+    blocks: content.blocks.flatMap((b) => (CONDITIONS_ONLY.test(plainText(b)) ? conditionsRich(values.voorwaarden) : [fillRuns(b)])),
     outlook: { title: fill(content.outlook.title), blocks: content.outlook.blocks.map(fillRuns) },
     closing: content.closing.map(fillRuns),
     images: content.images.map((i) => ({ ...i, caption: fill(i.caption), alt: fill(i.alt) })),
   };
 }
 
-// Datum en uren zoals ze in de mail komen: alleen als de datum bevestigd is (garage_events.date_confirmed = 1).
+// Datum en uren zoals ze in de mail komen, uit de instellingen van het jaar. Een voorlopige datum (garage_events.date_confirmed
+// = 0) staat er met "(voorlopige datum)" bij; nooit als definitief. Geen datum of uren: "volgt nog" / "volgen nog".
 export function eventValues(info: GarageEventInfo): Pick<PersonalValues, "datum" | "uren"> {
-  const date = info.confirmed ? formatEventDate(info.date) : null;
-  if (!date) return { datum: "volgt nog", uren: "volgen nog" };
+  const date = formatEventDate(info.date);
   const uren = info.startTime && info.endTime ? `van ${info.startTime} tot ${info.endTime}` : info.startTime ? `vanaf ${info.startTime}` : "volgen nog";
-  return { datum: date, uren };
+  if (!date) return { datum: "volgt nog", uren };
+  return { datum: info.confirmed ? `${date} (bevestigd)` : `${date} (voorlopige datum, kan nog wijzigen)`, uren };
+}
+
+// De e-mailadressen van de wijken voor "Vragen of wijzigingen?": naam op een regel, adres eronder; alleen ingevulde adressen.
+export function contactText(info: GarageEventInfo): string {
+  const lines = contactLines(info.contacts ?? []);
+  return lines.length ? lines.map((c) => `${c.name}:\n${c.email}`).join("\n\n") : "Antwoord gewoon op deze mail.";
 }
 
 export type RegistrationInfo = {
@@ -164,14 +205,20 @@ export type RegistrationInfo = {
   associationName: string | null;
   status: GarageStatus;
   locationLabel: string | null;
+  // De tekst van de versie die de deelnemer aanvaardde (migratie 0026); ontbreekt ze, dan de huidige voorwaarden.
+  conditionsText?: string | null;
 };
+
+const NO_CONDITIONS = "De deelnamevoorwaarden vind je op de website bij de garageverkoop.";
 
 // Waarden voor één ontvanger. Zonder inschrijving (bv. een testmail of een bericht van vóór deze velden): neutraal.
 export function garageValues(info: GarageEventInfo, registration: RegistrationInfo | null): PersonalValues {
-  const when = eventValues(info);
+  const when = { ...eventValues(info), contact: contactText(info), voorwaarden: info.conditions?.trim() || NO_CONDITIONS };
   if (!registration)
     return { voornaam: "deelnemer", familienaam: "", inschrijvingsnummer: "", verkoopadres: "", wijk: "", status: "", locatienummer: "", ...when };
   return {
+    ...when,
+    voorwaarden: registration.conditionsText?.trim() || when.voorwaarden,
     voornaam: registration.firstName.trim() || "deelnemer",
     familienaam: registration.lastName.trim(),
     inschrijvingsnummer: registration.reference,
@@ -179,7 +226,6 @@ export function garageValues(info: GarageEventInfo, registration: RegistrationIn
     wijk: registration.associationName ?? "nog niet gekend",
     status: GARAGE_STATUS_MAIL[registration.status] ?? registration.status,
     locatienummer: registration.locationLabel ?? "volgt na goedkeuring",
-    ...when,
   };
 }
 
@@ -234,21 +280,26 @@ export function garageDefaultContent(template: GarageTemplate, info: GarageEvent
   };
   const question = rich("Heb je een vraag of klopt er iets niet? Antwoord gewoon op deze mail.");
   switch (template) {
+    // Tekst van Gert (opdracht 05-12-2026). Datum, uren, voorwaarden en contact komen bij het versturen uit de instellingen.
     case "inschrijvingsbevestiging":
       return {
         ...base,
-        subject: `We ontvingen je inschrijving voor ${t} ({inschrijvingsnummer})`,
-        preheader: "Je inschrijving is goed aangekomen. Dit is nog geen goedkeuring.",
-        title: "We ontvingen je inschrijving",
+        subject: `Bedankt voor je inschrijving – ${t}`,
+        preheader: "Je inschrijving is goed aangekomen. Hierin vind je je gegevens en de deelnamevoorwaarden.",
+        title: "Bedankt voor je inschrijving",
         subtitle: t,
         blocks: [
-          rich(`Bedankt om in te schrijven voor **${t}**. Dit hebben we ontvangen:`),
-          rich("**Inschrijvingsnummer:** {inschrijvingsnummer}\n**Naam:** {voornaam} {familienaam}\n**Verkoopadres:** {verkoopadres}\n**Wijk:** {wijk}\n**Status:** {status}"),
-          when,
-          rich("**Let op:** dit is een ontvangstbevestiging, nog geen goedkeuring. Je krijgt een nieuwe mail zodra je deelname bevestigd is."),
-          rich("Meer praktische informatie volgt later."),
-          question,
+          rich("Bedankt voor je inschrijving voor de gezamenlijke garageverkoop van Oosthoek en Hemelrijk!"),
+          rich(
+            "**Jouw inschrijving**\nInschrijvingsnummer: {inschrijvingsnummer}\nNaam: {voornaam} {familienaam}\nVerkoopadres: {verkoopadres}\nWijk: {wijk}\nDatum: {datum}\nUren: {uren}\nStatus: {status}",
+          ),
+          rich("Hieronder vind je de deelnamevoorwaarden en praktische afspraken. Lees deze nog even rustig door."),
+          rich("{voorwaarden}"),
+          rich("**Vragen of wijzigingen?**\n{contact}"),
+          rich(`**Belangrijke telefoonnummers**\n${GARAGE_PHONES.map((p) => `${p.label}: ${p.number}`).join("\n")}`),
+          rich("We kijken uit naar een gezellige garageverkoop met veel mooie ontmoetingen en leuke koopjes!"),
         ],
+        closing: [rich("Met vriendelijke groeten,"), rich("De besturen van Oosthoek en Hemelrijk")],
       };
     case "deelnamebevestiging":
       return {

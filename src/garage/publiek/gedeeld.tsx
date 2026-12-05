@@ -5,7 +5,37 @@ import { registrationNotice } from "../../inschrijving/periode";
 import { publicFile } from "../../content/wijk";
 import type { PublicGarage } from "../api";
 import { associationColors } from "../flyer/gegevens";
+import { conditionsBlocks } from "../teksten";
 import "./garage.css";
+
+// De deelnamevoorwaarden zoals ze in Instellingen staan: titel, kopjes ("Wettelijke verplichtingen", "Afspraken van de
+// organisatie") en de regels eronder. Gewone tekst, nooit HTML.
+export function ConditionsText({ text }: { text: string }) {
+  return (
+    <>
+      {conditionsBlocks(text).map((block, i) =>
+        block.heading ? (
+          <section className="gv-conditions-block" key={i}>
+            <h4>{block.heading}</h4>
+            <ul>
+              {block.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </section>
+        ) : i === 0 && block.lines.length === 1 ? (
+          <h3 key={i}>{block.lines[0]}</h3>
+        ) : (
+          block.lines.map((line) => (
+            <p className="gv-text" key={`${i}-${line}`}>
+              {line}
+            </p>
+          ))
+        ),
+      )}
+    </>
+  );
+}
 
 // Beheerde tekst (teksten van het evenement): lege regel = nieuwe alinea. React zet alles als gewone tekst, nooit als HTML.
 export function Paragraphs({ text }: { text: string | undefined }) {

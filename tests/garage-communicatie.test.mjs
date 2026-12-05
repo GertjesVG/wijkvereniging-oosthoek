@@ -169,20 +169,21 @@ test("sjablonen: alle zeven geldig en goed te keuren, met de soort uit migratie 
   assert.equal(dateLine(info), "**Datum:** datum volgt.");
   assert.equal(dateLine({ ...info, date: "2027-05-02", startTime: "09:00", endTime: "16:00" }), "**Datum:** zondag 2 mei 2027, van 09:00 tot 16:00.");
   assert.equal(formatEventDate("2027-02-30"), null);
-  // Datum en uren zijn velden: pas ingevuld bij het versturen, en alleen als de datum bevestigd is (date_confirmed).
+  // Datum en uren zijn velden: pas ingevuld bij het versturen, met de status van de datum (opdracht Gert 05-12-2026).
   const reminder = garageDefaultContent("herinnering", info);
   assert.ok(reminder.blocks.some((b) => plainText(b) === "Datum: {datum}\nUren: {uren}"));
   const dated = { ...info, date: "2027-05-02", startTime: "09:00", endTime: null };
   const confirmed = personalize(reminder, garageValues({ ...dated, confirmed: true }, null));
-  assert.ok(confirmed.blocks.some((b) => plainText(b) === "Datum: zondag 2 mei 2027\nUren: vanaf 09:00"));
+  assert.ok(confirmed.blocks.some((b) => plainText(b) === "Datum: zondag 2 mei 2027 (bevestigd)\nUren: vanaf 09:00"));
   const unconfirmed = personalize(reminder, garageValues(dated, null));
-  assert.ok(unconfirmed.blocks.some((b) => plainText(b) === "Datum: volgt nog\nUren: volgen nog"), "niet bevestigd = geen datum");
-  assert.equal(JSON.stringify(unconfirmed).includes("mei"), false);
+  assert.ok(unconfirmed.blocks.some((b) => plainText(b) === "Datum: zondag 2 mei 2027 (voorlopige datum, kan nog wijzigen)\nUren: vanaf 09:00"), "niet bevestigd = voorlopig");
+  assert.ok(personalize(reminder, garageValues(info, null)).blocks.some((b) => plainText(b) === "Datum: volgt nog\nUren: volgen nog"), "geen datum: volgt nog");
   // Ontvangstbevestiging: alles wat de opdracht vraagt, en duidelijk geen goedkeuring.
   const receipt = JSON.stringify(garageDefaultContent("inschrijvingsbevestiging", info));
-  for (const field of ["{voornaam}", "{inschrijvingsnummer}", "{familienaam}", "{verkoopadres}", "{wijk}", "{status}", "{datum}", "{uren}"])
+  for (const field of ["{voornaam}", "{inschrijvingsnummer}", "{familienaam}", "{verkoopadres}", "{wijk}", "{status}", "{datum}", "{uren}", "{voorwaarden}", "{contact}"])
     assert.ok(receipt.includes(field), field);
-  assert.match(receipt, /nog geen goedkeuring/);
+  assert.match(receipt, /Bedankt voor je inschrijving – Garageverkoop 2027/);
+  assert.match(receipt, /Belangrijke telefoonnummers/);
   const approval = JSON.stringify(garageDefaultContent("deelnamebevestiging", info));
   for (const field of ["{locatienummer}", "{datum}", "{uren}"]) assert.ok(approval.includes(field), field);
   assert.match(approval, /kaart en de flyer/);
@@ -378,8 +379,9 @@ test("inschrijvingsbevestiging: confirm_mail uit = geen bericht; aan = één kee
   const jobs = await claimNewsletters(env, 50, HEMELRIJK);
   assert.deepEqual(jobs.map((j) => j.to), [fresh2.email], "alleen de nieuwe Hemelrijkinschrijving van ná het aanzetten");
   assert.ok(jobs[0].id.startsWith("nb:"));
-  assert.ok(jobs[0].subject.includes("GV27-0005"), "eigen inschrijvingsnummer in het onderwerp");
-  assert.ok(jobs[0].html.includes("Beste Testverkoper,") && jobs[0].html.includes("nog geen goedkeuring"));
+  assert.ok(jobs[0].subject.startsWith("Bedankt voor je inschrijving"), "onderwerp van Gert");
+  assert.ok(jobs[0].html.includes("GV27-0005"), "eigen inschrijvingsnummer in de mail");
+  assert.ok(jobs[0].html.includes("Beste Testverkoper,") && jobs[0].html.includes("nog niet goedgekeurd"));
   assert.ok(![before.email, fresh.email].some((e) => JSON.stringify(jobs).includes(e)));
   assert.deepEqual(await claimNewsletters(env, 50, HEMELRIJK), [], "niet opnieuw");
   // Zonder wijk: wacht. Krijgt ze later Hemelrijk, dan volgt haar bevestiging (van na de goedkeuring) alsnog.
@@ -395,7 +397,7 @@ test("inschrijvingsbevestiging: confirm_mail uit = geen bericht; aan = één kee
   const third = reg("hemelrijk", "nieuw", later());
   const more = await claimNewsletters(env, 50, HEMELRIJK);
   assert.deepEqual(more.map((j) => j.to).sort(), [fresh2.email, third.email].sort());
-  assert.deepEqual(more.map((j) => /GV27-\d{4}/.exec(j.subject)[0]).sort(), ["GV27-0007", "GV27-0008"], `inschrijving ${dup.id} met haar eigen nummer`);
+  assert.deepEqual(more.map((j) => /GV27-\d{4}/.exec(j.html)[0]).sort(), ["GV27-0007", "GV27-0008"], `inschrijving ${dup.id} met haar eigen nummer`);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_garage_confirmations WHERE send_id IS NOT NULL").get().n, 4);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM comm_sends WHERE newsletter_id = ? AND kind = 'definitief'").get(mail.id).n, 1, "één verzendactie");
   const history = (await who("hemelrijk").get(`nieuwsbrieven/${mail.id}/historiek`)).data;
@@ -657,7 +659,7 @@ test("beelden voor het script: een verbinding alleen die van de eigen mails; Sin
   assert.equal((await serveScriptImage(env, "nieuwsbrief-onbekend-mail.jpg", HEMELRIJK)).status, 404);
 });
 
-test("persoonlijke velden per inschrijving; transactioneel negeert de afmeldlijst (bedankmail niet); datum alleen als bevestigd", async () => {
+test("persoonlijke velden per inschrijving; transactioneel negeert de afmeldlijst (bedankmail niet); datum met status", async () => {
   const { sqlite, env, users, reg } = setup();
   const a1 = reg("hemelrijk", "goedgekeurd");
   const a2 = reg("hemelrijk", "goedgekeurd", undefined, a1.email);
@@ -674,12 +676,12 @@ test("persoonlijke velden per inschrijving; transactioneel negeert de afmeldlijs
   assert.deepEqual(rows.map((r) => [r.state, r.registrationId, r.sender]), [["ok", a1.id, "hemelrijk"], ["ok", a2.id, "hemelrijk"]], "een eigen bericht per inschrijving");
   const sender = approval.mail.senders[0];
   assert.deepEqual([approval.mail.senders.length, sender.associationId, sender.name, approval.mail.transactional], [1, "hemelrijk", "Wijk Hemelrijk", true]);
-  assert.deepEqual([sender.values.voornaam, sender.values.datum, sender.values.locatienummer], ["Sam", "volgt nog", "H-001"]);
+  assert.deepEqual([sender.values.voornaam, sender.values.datum, sender.values.locatienummer], ["Sam", "zondag 2 mei 2027 (voorlopige datum, kan nog wijzigen)", "H-001"]);
   assert.equal((await approveAndSend(who("hemelrijk"), approval.id)).status, 200);
   const jobs = await claimNewsletters(env, 50, HEMELRIJK);
   assert.deepEqual(jobs.map((j) => j.to), [a1.email, a1.email]);
   assert.ok(jobs[0].html.includes("GV27-0001") && jobs[1].html.includes("GV27-0002"), "elk het eigen nummer");
-  assert.ok(jobs.every((j) => j.text.includes("Datum: volgt nog") && !j.text.includes("2 mei")), "datum niet bevestigd: niet in de mail");
+  assert.ok(jobs.every((j) => j.text.includes("Datum: zondag 2 mei 2027 (voorlopige datum")), "datum niet bevestigd: als voorlopig in de mail");
   assert.ok(jobs.every((j) => !j.text.includes("afmelden")), "transactioneel: geen afmeldregel");
   assert.ok(jobs.every((j) => j.text.includes("Verkooplocatie: volgt na goedkeuring")));
 
@@ -688,7 +690,7 @@ test("persoonlijke velden per inschrijving; transactioneel negeert de afmeldlijs
     sqlite.exec("ALTER TABLE garage_events ADD COLUMN date_confirmed INTEGER NOT NULL DEFAULT 0");
   sqlite.prepare("UPDATE garage_events SET date_confirmed = 1 WHERE id = ?").run(EVENT);
   const values = (await who("hemelrijk").get(`nieuwsbrieven/${approval.id}`)).data.mail.senders[0].values;
-  assert.deepEqual([values.datum, values.uren], ["zondag 2 mei 2027", "van 09:00 tot 16:00"]);
+  assert.deepEqual([values.datum, values.uren], ["zondag 2 mei 2027 (bevestigd)", "van 09:00 tot 16:00"]);
   assert.deepEqual(
     [garageValues({ title: "x", year: 2027, date: null, startTime: null, endTime: null, confirmed: true }, null).datum, sampleValues({ title: "x", year: 2027, date: null, startTime: null, endTime: null }, null).inschrijvingsnummer],
     ["volgt nog", "GV27-0001"],

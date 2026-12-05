@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { GarageEvent, GarageEventStatus } from "../../garage/api";
 import { garage, type EventPatch } from "../../garage/client";
+import { DEFAULT_CONDITIONS } from "../../garage/teksten";
 import { fromBrusselsInput, toBrusselsInput } from "../../inschrijving/periode";
 import { ErrorNote, formatDateTime, useAction } from "../ui";
 import { garageHref } from "../navigatie";
@@ -225,8 +226,21 @@ export function GarageInstellingen({ ctx }: { ctx: GarageContext }) {
         </label>
         <label className="field">
           <span>Voorwaarden</span>
-          <textarea rows={6} value={draft.conditionsText} onChange={(ev) => set("conditionsText", ev.target.value)} />
+          <textarea rows={draft.conditionsText ? 16 : 4} value={draft.conditionsText} onChange={(ev) => set("conditionsText", ev.target.value)} />
+          <small className="muted">
+            Deelnemers lezen dit vóór ze inschrijven en vinken het aan; ze krijgen het ook in hun bevestigingsmail. Een lege regel
+            begint een nieuw blok; de eerste regel van een blok zonder nummer is het kopje.
+          </small>
         </label>
+        {!draft.conditionsText.trim() && editable && (
+          <p className="note">
+            Nog geen voorwaarden: zonder voorwaarden kan niemand inschrijven.{" "}
+            <button type="button" className="btn btn-small" onClick={() => set("conditionsText", DEFAULT_CONDITIONS)}>
+              Standaardreglement invullen
+            </button>{" "}
+            (een concept met de wettelijke verplichtingen en de afspraken van de organisatie; daarna nog bewaren).
+          </p>
+        )}
         <label className="field gv-short">
           <span>Versie van de voorwaarden</span>
           <input value={draft.conditionsVersion} onChange={(ev) => set("conditionsVersion", ev.target.value)} placeholder="wordt automatisch ingevuld" />

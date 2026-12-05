@@ -665,6 +665,8 @@ type RegistrationValuesRow = {
   erased_at: string | null;
   association_name: string | null;
   location_label: string | null;
+  // Tekst van de aanvaarde versie van de voorwaarden (migratie 0026); NULL = onbekend (dan de huidige voorwaarden).
+  conditions_text?: string | null;
 };
 
 const formatAddress = (a: { street: string; houseNumber: string; box: string | null }) => `${a.street} ${a.houseNumber}${a.box ? ` bus ${a.box}` : ""}`;
@@ -672,15 +674,25 @@ const formatAddress = (a: { street: string; houseNumber: string; box: string | n
 async function registrationValues(db: D1Database, ids: number[]) {
   const out = new Map<number, RegistrationValuesRow>();
   if (!ids.length) return out;
-  const { results } = await db
-    .prepare(
-      `SELECT r.id, r.first_name, r.last_name, r.reference, r.street, r.house_number, r.box, r.sale_street, r.sale_number, r.sale_box,
-         r.status, r.erased_at, a.name AS association_name, l.label AS location_label
-       FROM garage_registrations r LEFT JOIN associations a ON a.id = r.association_id LEFT JOIN garage_locations l ON l.id = r.location_id
-       WHERE r.id IN (SELECT value FROM json_each(?1))`,
-    )
-    .bind(JSON.stringify([...new Set(ids)]))
-    .all<RegistrationValuesRow>();
+  // Met migratie 0026 ook de tekst van de aanvaarde voorwaardenversie; zonder die tabel dezelfde vraag zonder die tekst.
+  const query = (versions: boolean) =>
+    db
+      .prepare(
+        `SELECT r.id, r.first_name, r.last_name, r.reference, r.street, r.house_number, r.box, r.sale_street, r.sale_number, r.sale_box,
+           r.status, r.erased_at, a.name AS association_name, l.label AS location_label${versions ? ", v.text AS conditions_text" : ""}
+         FROM garage_registrations r LEFT JOIN associations a ON a.id = r.association_id LEFT JOIN garage_locations l ON l.id = r.location_id
+         ${versions ? "LEFT JOIN garage_conditions_versions v ON v.event_id = r.event_id AND v.version = r.conditions_version" : ""}
+         WHERE r.id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(JSON.stringify([...new Set(ids)]))
+      .all<RegistrationValuesRow>();
+  let results: RegistrationValuesRow[];
+  try {
+    ({ results } = await query(true));
+  } catch (error) {
+    if (!errorMessage(error).includes("no such table")) throw error;
+    ({ results } = await query(false));
+  }
   for (const r of results) out.set(r.id, r);
   return out;
 }
@@ -695,6 +707,7 @@ function valuesOf(info: GarageEventInfo, r: RegistrationValuesRow | undefined): 
     associationName: r.association_name,
     status: r.status,
     locationLabel: r.location_label,
+    conditionsText: r.conditions_text ?? null,
   });
 }
 
@@ -1558,6 +1571,7 @@ type GarageEventRow = {
   end_time: string | null;
   confirm_mail: number;
   date_confirmed?: number | null;
+  conditions_text?: string | null;
 };
 
 const scopeOf = (db: D1Database, id: number) => db.prepare("SELECT * FROM comm_garage WHERE newsletter_id = ?1").bind(id).first<ScopeRow>();
@@ -1587,10 +1601,20 @@ const eventInfoOf = (e: GarageEventRow): GarageEventInfo => ({
   startTime: e.start_time,
   endTime: e.end_time,
   confirmed: e.date_confirmed === 1,
+  conditions: e.conditions_text ?? null,
 });
-async function garageEventInfo(db: D1Database, id: string) {
+// Met de e-mailadressen van de deelnemende wijken (Instellingen › Wijken) voor "Vragen of wijzigingen?" in de mail.
+async function garageEventInfo(db: D1Database, id: string): Promise<GarageEventInfo | null> {
   const row = await garageEventRow(db, id);
-  return row ? eventInfoOf(row) : null;
+  if (!row) return null;
+  const { results } = await db
+    .prepare(
+      `SELECT a.name, a.contact_email AS email FROM garage_event_associations ea JOIN associations a ON a.id = ea.association_id
+       WHERE ea.event_id = ?1 AND ea.active = 1 AND a.active = 1 ORDER BY a.sort, a.name`,
+    )
+    .bind(id)
+    .all<{ name: string; email: string | null }>();
+  return { ...eventInfoOf(row), contacts: results };
 }
 
 // Voor de Sinterklaasingang: hoort deze afbeelding of verzending bij een Garageverkoopmail (of een verbindingstest)?
