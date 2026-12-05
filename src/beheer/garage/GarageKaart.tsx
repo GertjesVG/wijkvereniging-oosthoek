@@ -340,7 +340,8 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
         draggable: editable,
         riseOnHover: true,
       })
-        .bindPopup(() => popupOf(item, editable, (i) => void again(i)), { maxWidth: 320 })
+        // Ruimte bovenaan voor de knoppen "Alles tonen" en "Volledig scherm", zodat de ballon er niet onder schuift.
+        .bindPopup(() => popupOf(item, editable, (i) => void again(i)), { maxWidth: 320, autoPanPaddingTopLeft: L.point(12, 60), autoPanPaddingBottomRight: L.point(12, 40) })
         .on("click", () => setSelected(item.key))
         .addTo(group);
       if (editable && (item.location || item.registration)) {
@@ -440,7 +441,8 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
     setSelected(item.key);
     const marker = markers.current.get(item.key);
     if (marker && map.current) {
-      map.current.setView(marker.getLatLng(), Math.max(map.current.getZoom(), 17));
+      // Zonder animatie: anders verschuift de kaart nog na het openen en valt de ballon deels buiten beeld.
+      map.current.setView(marker.getLatLng(), Math.max(map.current.getZoom(), 17), { animate: false });
       marker.openPopup();
       box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -473,7 +475,13 @@ export default function GarageKaart({ ctx }: { ctx: GarageContext }) {
 
   return (
     <section className="panel map-panel" aria-labelledby="gk-title">
-      <PanelHead id="gk-title" title="Deelnemers op kaart" hint="Eén marker per verkooplocatie, met het deelnemersnummer in de kleur van de wijk. Klik op een marker voor de gegevens.">
+      <PanelHead
+        id="gk-title"
+        title="Deelnemers op kaart"
+        hint={`Eén marker per verkooplocatie, met het deelnemersnummer in de kleur van de wijk. Klik op een marker voor de gegevens.${
+          isMainRole(me) ? "" : " Locaties van de andere wijk verschijnen zodra de openbare kaart online staat."
+        }`}
+      >
         <button type="button" className="btn btn-small btn-quiet" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} aria-hidden="true" />
           Vernieuwen

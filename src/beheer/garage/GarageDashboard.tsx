@@ -275,7 +275,11 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
         <PanelHead
           id="gd-map"
           title="Gezamenlijke kaart"
-          hint={main ? "De toegelaten verkooplocaties, in de kleur van hun wijk. Klik op een nummer voor het adres." : "De toegelaten verkooplocaties van beide wijken; van de andere wijk alleen wat openbaar is."}
+          hint={
+            main
+              ? "De toegelaten verkooplocaties, in de kleur van hun wijk. Klik op een nummer voor het adres."
+              : "De toegelaten verkooplocaties, in de kleur van hun wijk. Die van de andere wijk verschijnen zodra de openbare kaart online staat."
+          }
         >
           {manager && (
             <a className="btn btn-small btn-quiet" href={garageHref("kaart")}>
@@ -290,12 +294,17 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
             <GezamenlijkeKaart points={points} />
           </Suspense>
           <div className="map-legend">
-            {wijken.map((a) => (
-              <span key={a.id}>
-                <WijkDot color={colorOf(a.id)} />
-                {a.name}: {perWijk(a.id)} {perWijk(a.id) === 1 ? "locatie" : "locaties"}
-              </span>
-            ))}
+            {wijken.map((a) => {
+              const n = perWijk(a.id);
+              // Andere wijk, nog niets openbaar maar wel goedgekeurde locaties: niet "0 locaties" tonen.
+              const notYet = !main && a.id !== me.associationId && n === 0 && a.locations - a.withoutPosition > 0;
+              return (
+                <span key={a.id}>
+                  <WijkDot color={colorOf(a.id)} />
+                  {a.name}: {notYet ? "nog niet openbaar" : `${n} ${n === 1 ? "locatie" : "locaties"}`}
+                </span>
+              );
+            })}
           </div>
         </div>
         {map.data && points.length === 0 && <p className="empty">Nog geen goedgekeurde verkooplocaties met een plaats op de kaart.</p>}
@@ -367,8 +376,8 @@ export function GarageDashboard({ ctx }: { ctx: GarageContext }) {
               <tbody>
                 {wijken.map((a) => (
                   <tr key={a.id} className={scope && scope !== a.id ? "is-dim" : undefined}>
-                    <th scope="row">
-                      <WijkDot color={colorOf(a.id)} /> {a.name}
+                    <th scope="row" title={a.name}>
+                      <WijkDot color={colorOf(a.id)} /> {shortName(a.name)}
                     </th>
                     <td>{active(a)}</td>
                     <td>{a.byStatus.nieuw}</td>

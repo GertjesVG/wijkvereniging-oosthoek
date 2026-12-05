@@ -657,6 +657,20 @@ tr.is-dim {
 .gv-perwijk th[scope="row"] {
   white-space: nowrap;
 }
+/* Kolomkoppen mogen op twee regels, zodat de tabel op een gewoon scherm in de breedte past. */
+.gv-perwijk th,
+.gv-perwijk td {
+  padding: 7px 8px;
+}
+.gv-perwijk thead th {
+  white-space: normal;
+  vertical-align: bottom;
+  min-width: 4.5em;
+}
+.gv-perwijk td[colspan] {
+  white-space: normal;
+  text-align: left;
+}
 .gv-legend-dot {
   box-shadow: 0 0 0 1px #0003;
   flex: none;
