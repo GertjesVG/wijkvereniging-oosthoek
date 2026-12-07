@@ -32,13 +32,14 @@ export const FLYER_RULES = [
   "Door in te schrijven aanvaard je de deelnamevoorwaarden.",
 ];
 
-// Belangrijke telefoonnummers (opdracht Gert 05-12-2026). Op de flyer en in de bevestigingsmail. 014 61 10 03 = politiepost
-// Beerse volgens beerse.be/politie (05-12-2026). "0800 25 101" (Politie Regio Turnhout, niet dringend) staat bewust NIET
-// hier: op geen officiële site gevonden; beerse.be zegt dat er geen apart niet-dringend nummer is. Eerst bevestigen.
+// Belangrijke telefoonnummers (opdracht Gert 05-12-2026 en 07-12-2026). Op de flyer en in de bevestigingsmail. 014 61 10 03 =
+// politiekantoor Beerse volgens beerse.be/politie (05-12-2026). 0800 25 101 (Politie Regio Turnhout, algemene informatie):
+// door Gert officieel gecontroleerd en bevestigd op 07-12-2026.
 export const GARAGE_PHONES: { label: string; number: string }[] = [
-  { label: "Politie, dringend", number: "101" },
-  { label: "Wijkkantoor Beerse", number: "014 61 10 03" },
-  { label: "Ambulance of brandweer", number: "112" },
+  { label: "Politie Regio Turnhout, algemene informatie", number: "0800 25 101" },
+  { label: "Politiekantoor Beerse", number: "014 61 10 03" },
+  { label: "Dringende politiehulp", number: "101" },
+  { label: "Ambulance en brandweer", number: "112" },
 ];
 
 // Deelt een voorwaardentekst op voor de weergave: blokken gescheiden door een lege regel; in een blok van meer regels is een

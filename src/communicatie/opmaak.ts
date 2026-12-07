@@ -102,15 +102,36 @@ export const textHtml = (value: string) => escapeHtml(value).replace(/\n/g, "<br
 
 const extension = (type: string) => (type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg");
 
+// E-mailadressen, telefoonnummers en https-adressen in gewone tekst worden vanzelf aanklikbaar (opdracht Gert 07-12-2026).
+// Telefoon: Belgische nummers met 9 of 10 cijfers ("014 61 10 03", "0800 25 101") en de noodnummers 101 en 112 aan het
+// einde van een regel na een dubbelepunt. Alles wordt eerst ontsnapt; er komt nooit tekst ongefilterd in een href.
+const LINKABLE =
+  /(https:\/\/[^\s<>"')]*[^\s<>"').,;:!?])|([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)|((?<![\d-])0\d{1,3}(?:[ .]\d{2,3}){2,3}(?![\d-]))|((?<=: )(?:101|112)(?=$))/gm;
+export function autolinkHtml(text: string, linkColor: string) {
+  const style = `color:${linkColor};text-decoration:underline;`;
+  let html = "";
+  let last = 0;
+  for (const m of text.matchAll(LINKABLE)) {
+    const [found, url, email, phone, short] = m;
+    const digits = (phone ?? short ?? "").replace(/\D/g, "");
+    const href = url ? url : email ? `mailto:${email}` : short || digits.length === 9 || digits.length === 10 ? `tel:${digits}` : null;
+    if (!href) continue;
+    html += textHtml(text.slice(last, m.index));
+    html += `<a href="${escapeHtml(href)}"${url ? ' target="_blank"' : ""} style="${style}">${escapeHtml(found)}</a>`;
+    last = m.index + found.length;
+  }
+  return html + textHtml(text.slice(last));
+}
+
 function richHtml(value: Rich, linkColor: string) {
   return value
     .map((run) => {
-      let html = textHtml(run.text);
+      const linked = Boolean(run.href && /^https:\/\//.test(run.href));
+      let html = linked ? textHtml(run.text) : autolinkHtml(run.text, linkColor);
       if (run.italic) html = `<em style="font-style:italic;">${html}</em>`;
       if (run.bold) html = `<strong style="font-weight:bold;">${html}</strong>`;
       // run.href is al gecontroleerd (alleen https, zie cleanContent); toch nog eens: anders geen link.
-      if (run.href && /^https:\/\//.test(run.href))
-        html = `<a href="${escapeHtml(run.href)}" target="_blank" style="color:${linkColor};text-decoration:underline;">${html}</a>`;
+      if (linked) html = `<a href="${escapeHtml(run.href!)}" target="_blank" style="color:${linkColor};text-decoration:underline;">${html}</a>`;
       return html;
     })
     .join("");
