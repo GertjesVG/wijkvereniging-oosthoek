@@ -6,6 +6,7 @@ import { registrationNotice, toBrusselsInput } from "../inschrijving/periode";
 import type { AdminMe } from "../garage/api";
 import { garage } from "../garage/client";
 import { Activeren, Login } from "./Aanmelden";
+import { AppNotices, InstallButton } from "./AppBalk";
 import { AdminError, api, describeError, downloadExport, setUnauthorizedHandler } from "./client";
 import { GpsPanel } from "./GpsPanel";
 import { RegistrationItem } from "./RegistrationItem";
@@ -734,7 +735,7 @@ function Navigation({ route, me, open, onClose }: { route: Route; me: AdminMe; o
       <div className={`nav-backdrop ${open ? "is-open" : ""}`} onClick={onClose} aria-hidden="true" />
       <nav id="side-nav" className={`side-nav ${open ? "is-open" : ""}`} aria-label="Onderdelen van het beheer">
         <div className="side-nav-brand">
-          {!ownWijk && <img src={LOGO} alt="" width="44" height="48" />}
+          {ownWijk ? <WijkLogo id={me.associationId} /> : <img src={LOGO} alt="" width="44" height="48" />}
           <span>
             <strong>{ownWijk ?? "Wijkvereniging Oosthoek"}</strong>
             <small>Beheeromgeving</small>
@@ -782,9 +783,17 @@ function Navigation({ route, me, open, onClose }: { route: Route; me: AdminMe; o
             </div>
           ))}
         </div>
+        <InstallButton variant="menu" />
       </nav>
     </>
   );
+}
+
+// Het eigen logo van een andere wijk (Instellingen › Wijken), zodra het opgeladen is; zonder logo alleen de wijknaam.
+function WijkLogo({ id }: { id: string | null }) {
+  const [missing, setMissing] = useState(false);
+  if (!id || missing) return null;
+  return <img src={`/api/garageverkoop/logo/${encodeURIComponent(id)}`} alt="" width="44" height="48" onError={() => setMissing(true)} />;
 }
 
 const lazyView = (node: ReactNode) => <Suspense fallback={<p className="muted">Laden…</p>}>{node}</Suspense>;
@@ -1043,14 +1052,24 @@ export function App() {
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
-  if (!activating) return <Beheer />;
+  // AppNotices: "Nieuwe versie beschikbaar" en "Geen internetverbinding", boven elk scherm.
+  if (!activating)
+    return (
+      <>
+        <AppNotices />
+        <Beheer />
+      </>
+    );
   return (
-    <Activeren
-      onDone={() => {
-        // Weg uit het adres (ook de code uit ?code=…) en verder naar het beheer.
-        if (isActivation()) window.history.replaceState(null, "", window.location.pathname);
-        setActivating(false);
-      }}
-    />
+    <>
+      <AppNotices />
+      <Activeren
+        onDone={() => {
+          // Weg uit het adres (ook de code uit ?code=…) en verder naar het beheer.
+          if (isActivation()) window.history.replaceState(null, "", window.location.pathname);
+          setActivating(false);
+        }}
+      />
+    </>
   );
 }

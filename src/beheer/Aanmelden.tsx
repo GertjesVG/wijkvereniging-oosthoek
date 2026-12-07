@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import type { ActivationResult } from "../garage/api";
 import { garage } from "../garage/client";
 import { CopyButton } from "./garage/ui";
+import { InstallButton } from "./AppBalk";
 import { ErrorNote, useAction } from "./ui";
 
 // Twee duidelijk gescheiden manieren, elk met een eigen formulier: zo vult de browser bij het verenigingswachtwoord geen
@@ -105,6 +106,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
         <p className="muted small">
           Een uitnodiging gekregen? <a href="#activeren">Activeer je account</a>.
         </p>
+        <InstallButton variant="login" />
       </form>
     </main>
   );

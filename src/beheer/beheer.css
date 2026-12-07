@@ -2046,3 +2046,126 @@ a:hover {
 .login-mode-hint {
   margin: 0;
 }
+
+/* Wijkbeheer als app: knop "App installeren" en de meldingen bovenaan (AppBalk.tsx) */
+.app-install {
+  display: grid;
+  gap: 8px;
+}
+.app-install-btn {
+  width: 100%;
+  min-height: 48px;
+}
+.app-install-login {
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.app-install-login .app-install-btn {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.app-install-hint {
+  margin: 0;
+}
+.app-install-menu {
+  margin-top: 22px;
+  padding: 16px 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.app-install-menu .app-install-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--brand-dark);
+}
+.app-install-menu .app-install-btn:hover:not(:disabled) {
+  background: #ffdf5c;
+}
+.app-install-help {
+  position: relative;
+  padding: 12px 40px 12px 14px;
+  background: var(--accent-soft);
+  border: 1px solid #ecd98a;
+  border-radius: 10px;
+  color: var(--ink);
+  text-align: left;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.app-install-help ol {
+  margin: 0 0 8px;
+  padding-left: 22px;
+}
+.app-install-help li + li {
+  margin-top: 4px;
+}
+.app-install-help p {
+  margin: 0;
+}
+.app-install-help svg {
+  vertical-align: -3px;
+}
+.app-install-close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+/* Onderaan vast in beeld, zodat menu en uitlogknop bovenaan vrij blijven; de pagina krijgt evenveel ruimte onderaan. */
+.app-notices {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--accent);
+}
+.app-notices:has(.app-notice-offline) {
+  background: var(--bad);
+}
+body:has(.app-notices) {
+  padding-bottom: 76px;
+}
+.app-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 10px 16px;
+  font-weight: 600;
+  text-align: center;
+}
+.app-notice-offline {
+  background: var(--bad);
+  color: #fff;
+}
+.app-notice-update {
+  background: var(--accent);
+  color: var(--brand-dark);
+}
+.app-notice-update > span {
+  display: grid;
+  text-align: left;
+  line-height: 1.25;
+}
+.app-notice-update small {
+  font-weight: 500;
+}
+@media print {
+  .app-notices,
+  .app-install {
+    display: none;
+  }
+}
