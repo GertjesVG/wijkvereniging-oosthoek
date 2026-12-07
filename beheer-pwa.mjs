@@ -20,6 +20,7 @@ export const VERSION_PLACEHOLDER = "__WIJKBEHEER_VERSIE__";
 // Iconen: het volledige officiële logo op wit (public/assets, online onder /sinterklaas/assets/). "maskable" heeft extra
 // rand, zodat Android het rond of afgerond mag uitsnijden zonder iets van het logo te verliezen.
 const ICONS = "/sinterklaas/assets/";
+const SITE = "https://wijkvereniging-oosthoek.pages.dev";
 export const manifest = () => ({
   id: APP_SCOPE,
   name: APP_NAME,
@@ -33,6 +34,8 @@ export const manifest = () => ({
   orientation: "any",
   theme_color: THEME_COLOR,
   background_color: BACKGROUND_COLOR,
+  // Zo kan de browser het beheer laten weten dat de app al op het toestel staat (navigator.getInstalledRelatedApps).
+  related_applications: [{ platform: "webapp", url: `${SITE}${APP_SCOPE}manifest.webmanifest` }],
   icons: [
     { src: `${ICONS}oosthoek-icoon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
     { src: `${ICONS}oosthoek-icoon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },

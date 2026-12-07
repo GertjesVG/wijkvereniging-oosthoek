@@ -51,20 +51,22 @@ test("versie: zelfde bestanden = zelfde versie, ander bestand = andere versie; i
   assert.equal(isNewer("v1", undefined), false);
 });
 
-test("installatieknop: alleen als het kan en de app nog niet geïnstalleerd is", () => {
+test("installatieknop: in elke browser, behalve als het beheer als app geopend is", () => {
   const chrome = { userAgent: "Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/143 Mobile Safari/537.36", platform: "Linux armv81", touchPoints: 5 };
   const iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) Version/26.1 Mobile/15E148 Safari/604.1", platform: "iPhone", touchPoints: 5 };
   const ipad = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.1 Safari/605.1.15", platform: "MacIntel", touchPoints: 5 };
   const mac = { ...ipad, touchPoints: 0 };
   const firefox = { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0", platform: "Win32", touchPoints: 0 };
   assert.equal(installWay({ ...chrome, standalone: false, prompt: true }), "knop");
-  assert.equal(installWay({ ...chrome, standalone: false, prompt: false }), null, "browser biedt het (nog) niet aan");
-  assert.equal(installWay({ ...chrome, standalone: true, prompt: true }), null, "al geïnstalleerd");
+  // Biedt de browser zijn eigen venster niet aan, dan blijft de knop en toont hij de weg via het browsermenu.
+  assert.equal(installWay({ ...chrome, standalone: false, prompt: false }), "android");
+  assert.equal(installWay({ ...chrome, standalone: true, prompt: true }), null, "geopend als app");
   assert.equal(installWay({ ...iphone, standalone: false, prompt: false }), "ios");
   assert.equal(installWay({ ...ipad, standalone: false, prompt: false }), "ios");
   assert.equal(installWay({ ...iphone, standalone: true, prompt: false }), null);
-  assert.equal(installWay({ ...mac, standalone: false, prompt: false }), null);
-  assert.equal(installWay({ ...firefox, standalone: false, prompt: false }), null);
+  assert.equal(installWay({ ...mac, standalone: false, prompt: false }), "computer");
+  assert.equal(installWay({ ...firefox, standalone: false, prompt: false }), "computer");
+  assert.deepEqual(manifest().related_applications, [{ platform: "webapp", url: "https://wijkvereniging-oosthoek.pages.dev/beheer/manifest.webmanifest" }]);
 });
 
 test("beheer blijft buiten elke cache: Cache-Control no-store op /beheer/*", () => {

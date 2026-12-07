@@ -7,10 +7,14 @@ export type InstallWay =
   | "knop"
   // iPhone en iPad: installeren gaat via de deelknop van de browser; de knop toont drie korte stappen.
   | "ios"
-  // Al geïnstalleerd, of een browser die niet kan installeren: geen knop.
+  // Elke andere browser (of een browser die zijn eigen venster niet aanbiedt): de knop toont de weg via het browsermenu.
+  | "android"
+  | "computer"
+  // Geopend als app: geen knop.
   | null;
 
-export type AppState = { install: InstallWay; update: boolean; offline: boolean };
+// installed = de app staat al op dit toestel, maar het beheer is nu in de gewone browser geopend.
+export type AppState = { install: InstallWay; installed: boolean; update: boolean; offline: boolean };
 
 // Het uitgestelde installatievenster van de browser (niet-standaard gebeurtenis "beforeinstallprompt").
 type InstallPrompt = Event & { prompt: () => Promise<unknown>; userChoice?: Promise<{ outcome: "accepted" | "dismissed" }> };
@@ -21,7 +25,8 @@ export function installWay(input: { standalone: boolean; prompt: boolean; userAg
   if (input.prompt) return "knop";
   // iPad meldt zich sinds iPadOS 13 als "MacIntel" met een aanraakscherm.
   const ios = /iPad|iPhone|iPod/.test(input.userAgent) || (input.platform === "MacIntel" && input.touchPoints > 1);
-  return ios ? "ios" : null;
+  if (ios) return "ios";
+  return /Android/.test(input.userAgent) ? "android" : "computer";
 }
 
 // Is er een andere versie gepubliceerd dan de versie die nu open staat? Zonder gekende versie (ontwikkeling): nooit.
@@ -33,7 +38,7 @@ const CHECK_EVERY_MS = 15 * 60 * 1000;
 let prompt: InstallPrompt | null = null;
 let installed = false;
 let update = false;
-let state: AppState = { install: null, update: false, offline: false };
+let state: AppState = { install: null, installed: false, update: false, offline: false };
 const listeners = new Set<() => void>();
 
 function isStandalone() {
@@ -45,20 +50,22 @@ function isStandalone() {
 }
 
 function refresh() {
+  const standalone = isStandalone();
   const next: AppState = {
     install: installed
       ? null
       : installWay({
-          standalone: isStandalone(),
+          standalone,
           prompt: prompt !== null,
           userAgent: navigator.userAgent,
           platform: navigator.platform,
           touchPoints: navigator.maxTouchPoints,
         }),
+    installed: installed && !standalone,
     update,
     offline: !navigator.onLine,
   };
-  if (next.install === state.install && next.update === state.update && next.offline === state.offline) return;
+  if (next.install === state.install && next.installed === state.installed && next.update === state.update && next.offline === state.offline) return;
   state = next;
   listeners.forEach((listener) => listener());
 }
@@ -136,6 +143,18 @@ export function startApp() {
   });
   window.setInterval(() => void checkVersion(), CHECK_EVERY_MS);
   refresh();
+  // Staat de app al op dit toestel (Chrome en Edge op Android weten dat)? Dan geen knop, wel de weg naar de app.
+  const related = (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> }).getInstalledRelatedApps;
+  if (related)
+    related
+      .call(navigator)
+      .then((apps) => {
+        if (apps.length > 0) {
+          installed = true;
+          refresh();
+        }
+      })
+      .catch(() => undefined);
   // De serviceworker alleen in de gepubliceerde build (in ontwikkeling bestaat sw.js niet). Hij bewaart alleen de pagina
   // "geen internetverbinding".
   if (import.meta.env.PROD && "serviceWorker" in navigator) {
